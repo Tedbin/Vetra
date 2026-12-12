@@ -298,7 +298,96 @@ class VaultPresentersTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun vaultListPresenterQuickCopyAndBatchOperations() = runTest {
+        val handle = InMemoryFeatureVaultHandle()
+        val events = MutableSharedFlow<VaultListEvent>(extraBufferCapacity = 16)
+        var persisted = 0
+        var copiedLabel: String? = null
+        var copiedSecret: String? = null
+
+        moleculeFlow(RecompositionMode.Immediate) {
+            VaultListPresenter(
+                handle = handle,
+                events = events,
+                onPersistMutation = { persisted += 1 },
+                initialNowEpochSec = 1_700_000_000L,
+                ioDispatcher = Dispatchers.Unconfined,
+                enableTicker = false,
+            )
+        }.test {
+            var state = awaitItem()
+            while (state.entries.size < 2) {
+                state = awaitItem()
+            }
+
+            events.tryEmit(
+                VaultListEvent.QuickCopyPassword(
+                    entryUuid = "e-1",
+                    entryTitle = "招商银行",
+                    onSecretReady = { label, secret ->
+                        copiedLabel = label
+                        copiedSecret = secret
+                    },
+                ),
+            )
+            // QuickCopyPassword intentionally does not emit secret state; with Unconfined it completes immediately.
+            assertEquals("招商银行", copiedLabel)
+            assertEquals("s3cr3t!", copiedSecret)
+
+            events.tryEmit(VaultListEvent.BatchMoveEntries(listOf("e-1", "e-2"), "g-work"))
+            while (persisted < 1) {
+                state = awaitItem()
+            }
+            assertTrue(handle.items.all { it.groupUuid == "g-work" })
+
+            events.tryEmit(VaultListEvent.BatchAddTag(listOf("e-1"), "banking"))
+            while (persisted < 2) {
+                state = awaitItem()
+            }
+            assertEquals(listOf("e-1" to "banking"), handle.batchTagged)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun entryDetailPresenterProtectedFieldRevealAndHideSecrets() = runTest {
+        val handle = InMemoryFeatureVaultHandle()
+        val events = MutableSharedFlow<EntryDetailEvent>(extraBufferCapacity = 16)
+
+        moleculeFlow(RecompositionMode.Immediate) {
+            EntryDetailPresenter(
+                entryUuid = "e-1",
+                handle = handle,
+                events = events,
+                initialNowEpochSec = 1_700_000_000L,
+                ioDispatcher = Dispatchers.Unconfined,
+                enableTicker = false,
+            )
+        }.test {
+            var state = awaitItem()
+            while (state.detail == null) {
+                state = awaitItem()
+            }
+            assertTrue(state.revealedProtectedFields.isEmpty())
+
+            events.tryEmit(EntryDetailEvent.ToggleRevealProtectedField("CardCvv"))
+            while ("CardCvv" !in state.revealedProtectedFields) {
+                state = awaitItem()
+            }
+            assertEquals("s3cr3t!", state.revealedProtectedFields["CardCvv"])
+
+            events.tryEmit(EntryDetailEvent.HideSecrets)
+            while (state.revealedProtectedFields.isNotEmpty()) {
+                state = awaitItem()
+            }
+            assertTrue(state.revealedProtectedFields.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
+
 
 private class InMemoryFeatureVaultHandle : VaultHandle by FakeVaultHandle("test") {
     var emptiedRecycleBin = false
@@ -365,6 +454,21 @@ private class InMemoryFeatureVaultHandle : VaultHandle by FakeVaultHandle("test"
         }
     }
 
+    override fun batchMoveEntries(entryUuids: List<String>, targetGroupUuid: String): Int {
+        entryUuids.forEach { moveEntry(it, targetGroupUuid) }
+        return entryUuids.size
+    }
+
+    override fun batchDeleteEntries(entryUuids: List<String>, permanent: Boolean): Int {
+        entryUuids.forEach { deleteEntry(it, permanent) }
+        return entryUuids.size
+    }
+
+    val batchTagged = mutableListOf<Pair<String, String>>()
+    override fun batchAddTag(entryUuids: List<String>, tag: String): Int {
+        entryUuids.forEach { batchTagged.add(it to tag) }
+        return entryUuids.size
+    }
     var setFavoriteCalls = 0
     var updateEntryCalls = 0
     var lastUpdatedDraft: EntryDraft? = null

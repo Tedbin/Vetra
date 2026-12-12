@@ -23,48 +23,64 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import java.net.URLDecoder
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraGlassCard
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
-import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.designsystem.VetraOtpCountdownRing
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.formatOtpCode
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
+import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.model.VaultHealthReport
+import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import dev.tedbin.vetra.feature.vault.QrScannerSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Top-level Authenticator tab backed by real VaultHandle TOTP + Steam Guard entries.
- * Upgraded further in M5-C with QR scanner, Steam login approval, and SDA manifest import.
+ * Top-level Authenticator tab backed by real VaultHandle TOTP + Steam Guard entries,
+ * plus 100% offline `otpauth://` and Google Authenticator `otpauth-migration://` import.
  */
 @Composable
 internal fun AuthenticatorTabScreen(
+    controller: VetraVaultController,
     handle: VaultHandle,
     isScreenRecordingActive: Boolean,
+    persistMutation: suspend () -> Unit,
     onCopyCode: (label: String, code: String) -> Unit,
     onOpenSteamGuard: () -> Unit,
     onOpenEntry: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val haptics = rememberVetraHaptics()
+    val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf("ALL") }
     var entries by remember { mutableStateOf<List<EntrySummary>>(emptyList()) }
     var otpByUuid by remember { mutableStateOf<Map<String, OtpCodeSnapshot>>(emptyMap()) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+    var showQrSheet by remember { mutableStateOf(false) }
+    var qrStatus by remember { mutableStateOf<String?>(null) }
+    var qrError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(handle) {
+    LaunchedEffect(handle, reloadNonce) {
         entries = withContext(Dispatchers.IO) {
             runCatching {
                 handle.listEntries(includeRecycleBin = false)
@@ -110,8 +126,17 @@ internal fun AuthenticatorTabScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.semantics { heading() },
             )
-            OutlinedButton(onClick = onOpenSteamGuard) {
-                Text(stringResource(R.string.authenticator_open_steam_guard))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        qrStatus = null
+                        qrError = null
+                        showQrSheet = true
+                    },
+                ) { Text("QR / URI") }
+                OutlinedButton(onClick = onOpenSteamGuard) {
+                    Text(stringResource(R.string.authenticator_open_steam_guard))
+                }
             }
         }
 
@@ -198,6 +223,74 @@ internal fun AuthenticatorTabScreen(
                 item { Spacer(modifier = Modifier.height(84.dp)) }
             }
         }
+    }
+
+    if (showQrSheet) {
+        QrScannerSheet(
+            isScreenRecordingActive = isScreenRecordingActive,
+            statusMessage = qrStatus,
+            errorMessage = qrError,
+            onSubmitUri = { uriChars ->
+                scope.launch {
+                    val uriBytes = uriChars.toZeroizableUtf8Bytes()
+                    uriChars.fill('\u0000')
+                    try {
+                        val imported = withContext(Dispatchers.IO) {
+                            val rootGroupUuid = handle.listGroups().firstOrNull { !it.isRecycleBin }?.uuid.orEmpty()
+                            val prefix = String(uriBytes.copyOf(minOf(uriBytes.size, 32)), Charsets.UTF_8)
+                            when {
+                                prefix.startsWith("otpauth-migration://", ignoreCase = true) -> {
+                                    val accounts = controller.vaultEngine.parseOtpauthMigrationUri(uriBytes)
+                                    var count = 0
+                                    try {
+                                        accounts.forEach { acc ->
+                                            val label = acc.issuer.ifBlank { acc.accountName.ifBlank { "Imported TOTP" } }
+                                            handle.createEntry(
+                                                EntryDraft(
+                                                    groupUuid = rootGroupUuid,
+                                                    kind = EntryKind.TotpOnly,
+                                                    title = label,
+                                                    username = acc.accountName,
+                                                    totpUriUtf8 = acc.otpauthUriUtf8,
+                                                ),
+                                            )
+                                            count += 1
+                                        }
+                                    } finally {
+                                        accounts.forEach { it.otpauthUriUtf8.fill(0) }
+                                    }
+                                    count
+                                }
+                                prefix.startsWith("otpauth://", ignoreCase = true) -> {
+                                    val (parsedTitle, parsedUser) = parseOtpauthLabelFromNonSecretPath(uriBytes)
+                                    handle.createEntry(
+                                        EntryDraft(
+                                            groupUuid = rootGroupUuid,
+                                            kind = EntryKind.TotpOnly,
+                                            title = parsedTitle,
+                                            username = parsedUser,
+                                            totpUriUtf8 = uriBytes,
+                                        ),
+                                    )
+                                    1
+                                }
+                                else -> throw IllegalArgumentException("Unsupported URI scheme. Expected otpauth:// or otpauth-migration://")
+                            }
+                        }
+                        persistMutation()
+                        reloadNonce += 1
+                        qrStatus = context.getString(R.string.authenticator_qr_imported, imported)
+                        qrError = null
+                        showQrSheet = false
+                    } catch (t: Throwable) {
+                        qrError = t.message ?: context.getString(R.string.authenticator_qr_error)
+                    } finally {
+                        uriBytes.fill(0)
+                    }
+                }
+            },
+            onDismiss = { showQrSheet = false },
+        )
     }
 }
 
@@ -296,5 +389,24 @@ internal fun SecurityCenterTabScreen(
         }
 
         Spacer(modifier = Modifier.height(84.dp))
+    }
+}
+
+/**
+ * Extracts only the non-secret label segment (`otpauth://totp/<issuer>:<account>`) before `?`
+ * so the `secret=` query parameter is never decoded into an immutable JVM String.
+ */
+private fun parseOtpauthLabelFromNonSecretPath(uriBytes: ByteArray): Pair<String, String> {
+    val qIdx = uriBytes.indexOf('?'.code.toByte()).let { if (it < 0) uriBytes.size else it }
+    val pathPart = String(uriBytes, 0, qIdx, Charsets.UTF_8)
+    val rawLabel = pathPart.substringAfter("://", "").substringAfter('/', "")
+    val decoded = runCatching { URLDecoder.decode(rawLabel, "UTF-8") }.getOrDefault(rawLabel).trim()
+    if (decoded.isEmpty()) return "Imported TOTP" to ""
+    return if (':' in decoded) {
+        val issuer = decoded.substringBefore(':').trim()
+        val account = decoded.substringAfter(':').trim()
+        issuer.ifBlank { account.ifBlank { "Imported TOTP" } } to account
+    } else {
+        decoded to ""
     }
 }

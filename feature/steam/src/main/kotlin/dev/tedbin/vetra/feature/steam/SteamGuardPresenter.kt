@@ -9,6 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.model.SteamGuardMetadata
+import dev.tedbin.vetra.core.model.SteamTokenPatch
+import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -35,12 +37,18 @@ sealed interface SteamGuardEvent {
     data object AlignSteamTime : SteamGuardEvent
     data object RefreshConfirmations : SteamGuardEvent
     data class RespondConfirmation(val item: SteamConfirmationItem, val allow: Boolean) : SteamGuardEvent
+    data class SignQrLoginChallenge(val challengeChars: CharArray) : SteamGuardEvent
+    data class UpdateSessionTokens(
+        val accessTokenChars: CharArray?,
+        val refreshTokenChars: CharArray?,
+    ) : SteamGuardEvent
 }
 
 @Composable
 fun SteamGuardPresenter(
     handle: VaultHandle,
     events: Flow<SteamGuardEvent>,
+    onPersistMutation: suspend () -> Unit = {},
     timeAligner: SteamTimeAligner = remember { SteamTimeAligner() },
     confirmationClient: SteamConfirmationClient = remember { SteamConfirmationClient() },
     initialNowEpochSec: Long = System.currentTimeMillis() / 1000L,
@@ -166,6 +174,60 @@ fun SteamGuardPresenter(
                         errorMessage = err.message ?: "Confirmation request failed"
                     }
                     isBusy = false
+                }
+                is SteamGuardEvent.SignQrLoginChallenge -> {
+                    val account = accounts.firstOrNull { it.entryUuid == selectedUuid }
+                    var payloadBytes: ByteArray? = null
+                    var sigBytes: ByteArray? = null
+                    isBusy = true
+                    try {
+                        if (account == null) return@collect
+                        payloadBytes = event.challengeChars.toZeroizableUtf8Bytes()
+                        val bytes = payloadBytes
+                        sigBytes = withContext(ioDispatcher) {
+                            handle.signSteamLoginApproval(account.entryUuid, bytes)
+                        }
+                        statusMessage = "Signed Steam QR login challenge (${sigBytes.size} bytes)"
+                        errorMessage = null
+                    } catch (t: Throwable) {
+                        errorMessage = t.message ?: "Failed to sign Steam QR login challenge"
+                    } finally {
+                        event.challengeChars.fill('\u0000')
+                        payloadBytes?.fill(0)
+                        sigBytes?.fill(0)
+                        isBusy = false
+                    }
+                }
+                is SteamGuardEvent.UpdateSessionTokens -> {
+                    val account = accounts.firstOrNull { it.entryUuid == selectedUuid }
+                    var accessBytes: ByteArray? = null
+                    var refreshBytes: ByteArray? = null
+                    isBusy = true
+                    try {
+                        if (account == null) return@collect
+                        accessBytes = event.accessTokenChars?.toZeroizableUtf8Bytes()
+                        refreshBytes = event.refreshTokenChars?.toZeroizableUtf8Bytes()
+                        val aPatch = accessBytes?.let { SteamTokenPatch.Set(it) } ?: SteamTokenPatch.Keep
+                        val rPatch = refreshBytes?.let { SteamTokenPatch.Set(it) } ?: SteamTokenPatch.Keep
+                        withContext(ioDispatcher) {
+                            handle.updateSteamSessionTokens(
+                                entryUuid = account.entryUuid,
+                                accessToken = aPatch,
+                                refreshToken = rPatch,
+                            )
+                        }
+                        onPersistMutation()
+                        statusMessage = "Steam session tokens updated"
+                        errorMessage = null
+                    } catch (t: Throwable) {
+                        errorMessage = t.message ?: "Failed to update Steam session tokens"
+                    } finally {
+                        event.accessTokenChars?.fill('\u0000')
+                        event.refreshTokenChars?.fill('\u0000')
+                        accessBytes?.fill(0)
+                        refreshBytes?.fill(0)
+                        isBusy = false
+                    }
                 }
             }
         }

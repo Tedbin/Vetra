@@ -39,4 +39,6 @@
     <string name="security_action_dedup">Dedup &amp; Merge</string>
     <string name="security_action_passkeys">Passkey Overview</string>
     <string name="security_passkeys_count">%1$d Passkeys stored</string>
+    <string name="authenticator_qr_imported">Imported %1$d account(s)</string>
+    <string name="authenticator_qr_error">Failed to parse OTP URI</string>
 </resources>

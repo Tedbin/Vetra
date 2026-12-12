@@ -4,9 +4,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -14,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -24,12 +28,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraAmbientBackdrop
 import dev.tedbin.vetra.core.designsystem.VetraGlassCard
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
+import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.contentEqualsConstantTime
@@ -44,6 +52,7 @@ fun VaultUnlockScreen(
     isUnlocking: Boolean,
     errorMessage: String?,
     hasBiometricSlot: Boolean,
+    isScreenRecordingActive: Boolean = false,
     onUnlockWithPassword: (CharArray) -> Unit,
     onUnlockWithBiometric: () -> Unit,
     onPickKeyfile: () -> Unit,
@@ -56,56 +65,90 @@ fun VaultUnlockScreen(
     val passwordState = remember { TextFieldState() }
     var showCreateDialog by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text(
-            text = "Vetra",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
-            text = if (boundSafUriDisplay != null) {
-                "Active Vault: $activeVaultName (SAF synced)"
-            } else {
-                "Active Vault: $activeVaultName (Local private storage)"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        VetraGlassCard(glassState = glassState, modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Unlock Single-KDBX Vault",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                VetraSecurePasswordField(
-                    state = passwordState,
-                    label = "Master Password",
-                    enabled = !isUnlocking,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = !isUnlocking, onClick = onPickKeyfile) {
-                        Text(selectedKeyfileName?.let { "Keyfile: $it" } ?: "Attach Keyfile (Optional)")
-                    }
-                    if (selectedKeyfileName != null) {
-                        TextButton(enabled = !isUnlocking, onClick = onClearKeyfile) {
-                            Text("Clear")
+    VetraAmbientBackdrop(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Icon(
+                imageVector = VetraIcons.Vault,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(48.dp),
+            )
+            Text(
+                text = "Vetra",
+                style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                text = if (boundSafUriDisplay != null) {
+                    stringResource(R.string.unlock_vault_saf, activeVaultName)
+                } else {
+                    stringResource(R.string.unlock_vault_local, activeVaultName)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            VetraGlassCard(glassState = glassState, modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = stringResource(R.string.unlock_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (hasBiometricSlot) {
+                        Button(
+                            enabled = !isUnlocking,
+                            onClick = onUnlockWithBiometric,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(VetraIcons.Key, contentDescription = null)
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(stringResource(R.string.unlock_biometric_hero))
                         }
                     }
-                }
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
+                    VetraSecurePasswordField(
+                        state = passwordState,
+                        label = stringResource(R.string.unlock_master_password),
+                        enabled = !isUnlocking,
+                        isScreenRecordingActive = isScreenRecordingActive,
+                        revealLabel = stringResource(R.string.unlock_show),
+                        hideLabel = stringResource(R.string.unlock_hide),
                     )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            enabled = !isUnlocking,
+                            onClick = onPickKeyfile,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                selectedKeyfileName?.let { stringResource(R.string.unlock_keyfile_selected, it) }
+                                    ?: stringResource(R.string.unlock_attach_keyfile),
+                            )
+                        }
+                        if (selectedKeyfileName != null) {
+                            TextButton(enabled = !isUnlocking, onClick = onClearKeyfile) {
+                                Text(stringResource(R.string.unlock_clear))
+                            }
+                        }
+                    }
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     Button(
                         enabled = !isUnlocking,
                         onClick = {
@@ -113,32 +156,31 @@ fun VaultUnlockScreen(
                             passwordState.clearText()
                             onUnlockWithPassword(chars)
                         },
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (isUnlocking) "Unlocking..." else "Unlock")
-                    }
-                    if (hasBiometricSlot) {
-                        OutlinedButton(
-                            enabled = !isUnlocking,
-                            onClick = onUnlockWithBiometric,
-                        ) {
-                            Text("Biometric")
-                        }
+                        Text(
+                            stringResource(
+                                if (isUnlocking) R.string.unlock_unlocking else R.string.unlock_action,
+                            ),
+                        )
                     }
                 }
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(enabled = !isUnlocking, onClick = onPickVaultFile) {
-                Text("Open / Bind .kdbx")
-            }
-            OutlinedButton(enabled = !isUnlocking, onClick = { showCreateDialog = true }) {
-                Text("New Vault")
+
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(enabled = !isUnlocking, onClick = onPickVaultFile) {
+                    Text(stringResource(R.string.unlock_open_external))
+                }
+                OutlinedButton(enabled = !isUnlocking, onClick = { showCreateDialog = true }) {
+                    Text(stringResource(R.string.unlock_create_new))
+                }
             }
         }
     }
 
     if (showCreateDialog) {
         CreateVaultDialog(
+            isScreenRecordingActive = isScreenRecordingActive,
             onDismiss = { showCreateDialog = false },
             onConfirm = { name, chars, preset ->
                 showCreateDialog = false
@@ -150,6 +192,7 @@ fun VaultUnlockScreen(
 
 @Composable
 private fun CreateVaultDialog(
+    isScreenRecordingActive: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (vaultName: String, passwordChars: CharArray, kdfPreset: KdfPreset) -> Unit,
 ) {
@@ -165,18 +208,26 @@ private fun CreateVaultDialog(
             confirmState.clearText()
             onDismiss()
         },
-        title = { Text("Create New KDBX 4.1 Vault") },
+        title = { Text(stringResource(R.string.unlock_create_new)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = vaultName,
                     onValueChange = { vaultName = it },
-                    label = { Text("Vault Name") },
+                    label = { Text(stringResource(R.string.edit_title_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                VetraSecurePasswordField(state = pwState, label = "Master Password")
-                VetraSecurePasswordField(state = confirmState, label = "Confirm Password")
+                VetraSecurePasswordField(
+                    state = pwState,
+                    label = stringResource(R.string.unlock_master_password),
+                    isScreenRecordingActive = isScreenRecordingActive,
+                )
+                VetraSecurePasswordField(
+                    state = confirmState,
+                    label = stringResource(R.string.unlock_master_password),
+                    isScreenRecordingActive = isScreenRecordingActive,
+                )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -215,9 +266,7 @@ private fun CreateVaultDialog(
                         }
                     }
                 },
-            ) {
-                Text("Create")
-            }
+            ) { Text(stringResource(R.string.group_create)) }
         },
         dismissButton = {
             TextButton(
@@ -226,9 +275,7 @@ private fun CreateVaultDialog(
                     confirmState.clearText()
                     onDismiss()
                 },
-            ) {
-                Text("Cancel")
-            }
+            ) { Text(stringResource(R.string.group_cancel)) }
         },
     )
 }

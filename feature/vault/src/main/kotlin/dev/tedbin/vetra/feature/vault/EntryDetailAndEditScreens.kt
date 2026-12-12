@@ -10,22 +10,30 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraOtpCountdownRing
+import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
+import dev.tedbin.vetra.core.designsystem.formatOtpCode
+import dev.tedbin.vetra.core.designsystem.rememberHighlightedPassword
+import dev.tedbin.vetra.core.model.EntryKind
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -42,6 +50,9 @@ fun EntryDetailScreen(
 ) {
     val detail = state.detail
     var showMoveGroupDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(isScreenRecordingActive) {
+        if (isScreenRecordingActive) onEvent(EntryDetailEvent.HideSecrets)
+    }
 
     Column(
         modifier = modifier
@@ -54,23 +65,25 @@ fun EntryDetailScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            OutlinedButton(onClick = onBackClick) { Text("Back") }
+            OutlinedButton(onClick = onBackClick) { Text(stringResource(R.string.detail_back)) }
             if (detail != null && !state.isReadOnlyLegacyKdbx3) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         enabled = !state.isBusy,
                         onClick = { onEvent(EntryDetailEvent.ToggleFavorite) },
-                    ) {
-                        Text(if (detail.summary.isFavorite) "★ Fav" else "☆ Fav")
+                    ) { Text(if (detail.summary.isFavorite) "★" else "☆") }
+                    OutlinedButton(onClick = { onEditClick(detail.summary.uuid) }) {
+                        Text(stringResource(R.string.detail_edit))
                     }
-                    OutlinedButton(onClick = { onEditClick(detail.summary.uuid) }) { Text("Edit") }
                     OutlinedButton(
                         enabled = !state.isBusy,
-                        onClick = {
-                            onEvent(EntryDetailEvent.DeleteEntry(permanent = state.isInRecycleBin))
-                        },
+                        onClick = { onEvent(EntryDetailEvent.DeleteEntry(permanent = state.isInRecycleBin)) },
                     ) {
-                        Text(if (state.isInRecycleBin) "Delete Forever" else "Delete")
+                        Text(
+                            stringResource(
+                                if (state.isInRecycleBin) R.string.detail_delete_forever else R.string.detail_delete,
+                            ),
+                        )
                     }
                 }
             }
@@ -78,7 +91,7 @@ fun EntryDetailScreen(
 
         if (isScreenRecordingActive) {
             Text(
-                text = "Screen recording detected — sensitive fields masked.",
+                text = stringResource(R.string.detail_screen_recording_warning),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.labelMedium,
             )
@@ -91,7 +104,7 @@ fun EntryDetailScreen(
         }
 
         if (detail == null) {
-            Text("Select an entry to view details.", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.detail_select_prompt), style = MaterialTheme.typography.bodyLarge)
             return@Column
         }
 
@@ -101,14 +114,24 @@ fun EntryDetailScreen(
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.semantics { heading() },
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "${detail.summary.kind.name} · Group: $groupName",
+                text = "${detail.summary.kind.name} · $groupName",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (detail.summary.hasPasskey) {
-                Text("· Passkey Bound", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text("· Passkey", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            if (detail.summary.expires && detail.summary.expiryTimeEpochSec != null) {
+                Text(
+                    text = "· " + stringResource(
+                        R.string.detail_expires_on,
+                        formatEpochTimestamp(detail.summary.expiryTimeEpochSec!!),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
 
@@ -118,55 +141,100 @@ fun EntryDetailScreen(
                     Button(
                         enabled = !state.isBusy,
                         onClick = { onEvent(EntryDetailEvent.RestoreFromRecycleBin) },
-                    ) { Text("Restore from Recycle Bin") }
+                    ) { Text(stringResource(R.string.vault_restore)) }
                 }
                 if (state.groups.count { !it.isRecycleBin } > 1) {
                     OutlinedButton(
                         enabled = !state.isBusy,
                         onClick = { showMoveGroupDialog = true },
-                    ) { Text("Move Group") }
+                    ) { Text(stringResource(R.string.detail_move_group)) }
                 }
             }
+        }
+
+        when (detail.summary.kind) {
+            EntryKind.BankCard -> BankCardWalletView(
+                detail = detail,
+                revealedProtectedFields = state.revealedProtectedFields,
+                isScreenRecordingActive = isScreenRecordingActive,
+                onToggleRevealField = { onEvent(EntryDetailEvent.ToggleRevealProtectedField(it)) },
+                onQuickCopyProtected = { onEvent(EntryDetailEvent.QuickCopyProtectedField(it, onCopySensitive)) },
+                onCopyPlain = onCopySensitive,
+            )
+            EntryKind.IdentityDoc -> IdentityDocCardView(
+                detail = detail,
+                revealedProtectedFields = state.revealedProtectedFields,
+                isScreenRecordingActive = isScreenRecordingActive,
+                onToggleRevealField = { onEvent(EntryDetailEvent.ToggleRevealProtectedField(it)) },
+                onQuickCopyProtected = { onEvent(EntryDetailEvent.QuickCopyProtectedField(it, onCopySensitive)) },
+            )
+            EntryKind.SecureNote -> SecureNoteReaderView(detail = detail, onCopyNotes = { onCopySensitive("Notes", it) })
+            else -> Unit
         }
 
         if (detail.username.isNotBlank()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Username: ${detail.username}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.detail_username),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(text = detail.username, style = MaterialTheme.typography.bodyLarge)
+                    }
                     OutlinedButton(onClick = { onCopySensitive("Username", detail.username) }) {
-                        Text("Copy")
+                        Text(stringResource(R.string.detail_copy))
                     }
                 }
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        if (detail.summary.kind != EntryKind.BankCard &&
+            detail.summary.kind != EntryKind.IdentityDoc &&
+            detail.summary.kind != EntryKind.SecureNote
+        ) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
-                val masked = isScreenRecordingActive || state.revealedPassword == null
-                Text(
-                    text = if (masked) "Password: ••••••••" else "Password: ${state.revealedPassword}",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        enabled = !isScreenRecordingActive,
-                        onClick = { onEvent(EntryDetailEvent.ToggleRevealPassword) },
-                    ) {
-                        Text(if (state.revealedPassword == null) "Reveal" else "Hide")
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.detail_password),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val masked = isScreenRecordingActive || state.revealedPassword == null
+                    if (masked) {
+                        Text(text = "••••••••••••", style = VetraSecretTypography.passwordMono)
+                    } else {
+                        Text(
+                            text = rememberHighlightedPassword(state.revealedPassword!!),
+                            style = VetraSecretTypography.passwordMono,
+                        )
                     }
-                    state.revealedPassword?.takeIf { !isScreenRecordingActive }?.let { pw ->
-                        OutlinedButton(onClick = { onCopySensitive("Password", pw) }) {
-                            Text("Copy")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = !isScreenRecordingActive,
+                            onClick = { onEvent(EntryDetailEvent.ToggleRevealPassword) },
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (state.revealedPassword == null) R.string.detail_reveal else R.string.detail_hide,
+                                ),
+                            )
+                        }
+                        state.revealedPassword?.takeIf { !isScreenRecordingActive }?.let { pw ->
+                            OutlinedButton(onClick = { onCopySensitive("Password", pw) }) {
+                                Text(stringResource(R.string.detail_copy))
+                            }
                         }
                     }
                 }
@@ -174,140 +242,102 @@ fun EntryDetailScreen(
         }
 
         state.otpSnapshot?.let { otp ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val otpText = if (isScreenRecordingActive) "••••••" else otp.code
-                    Text(
-                        text = "TOTP: $otpText (${otp.remainingSec}s / ${otp.periodSec}s)",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    if (!isScreenRecordingActive) {
-                        OutlinedButton(onClick = { onCopySensitive("TOTP", otp.code) }) {
-                            Text("Copy OTP")
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.detail_totp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = if (isScreenRecordingActive) "••••••" else formatOtpCode(otp.code),
+                            style = VetraSecretTypography.otpHero,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (!isScreenRecordingActive) {
+                            OutlinedButton(onClick = { onCopySensitive("TOTP", otp.code) }) {
+                                Text(stringResource(R.string.detail_copy))
+                            }
                         }
                     }
+                    VetraOtpCountdownRing(
+                        remainingSeconds = otp.remainingSec.coerceAtLeast(0),
+                        periodSeconds = otp.periodSec.coerceAtLeast(1),
+                    )
                 }
             }
         }
 
         if (detail.summary.urls.isNotEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("URLs", style = MaterialTheme.typography.titleSmall)
-                    detail.summary.urls.forEach { u ->
-                        Text(u, style = MaterialTheme.typography.bodyMedium)
-                    }
+                    Text(stringResource(R.string.detail_urls), style = MaterialTheme.typography.titleSmall)
+                    detail.summary.urls.forEach { u -> Text(u, style = MaterialTheme.typography.bodyMedium) }
                 }
             }
         }
 
         if (detail.summary.tags.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                detail.summary.tags.forEach { tag ->
-                    Text("#$tag", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                }
+                detail.summary.tags.forEach { tag -> AssistChip(onClick = {}, label = { Text("#$tag") }) }
             }
         }
 
-        if (detail.notes.isNotBlank()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+        if (detail.notes.isNotBlank() && detail.summary.kind != EntryKind.SecureNote) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Notes", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.detail_notes), style = MaterialTheme.typography.titleSmall)
                     Text(detail.notes, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
 
-        val visibleFields = detail.customFields.filter { !it.isProtected && !it.plainValue.isNullOrBlank() }
-        if (visibleFields.isNotEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Custom Fields", style = MaterialTheme.typography.titleSmall)
-                    visibleFields.forEach { f ->
-                        Text("${f.key}: ${f.plainValue}", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("Attachments (${detail.attachments.size})", style = MaterialTheme.typography.titleSmall)
-                    if (!state.isReadOnlyLegacyKdbx3) {
-                        OutlinedButton(
-                            enabled = !state.isBusy,
-                            onClick = { onAddAttachment(detail.summary.uuid) },
-                        ) { Text("Add File") }
-                    }
-                }
-                if (detail.attachments.isEmpty()) {
-                    Text("No attachments.", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    detail.attachments.forEach { att ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = { onPreviewAttachment(detail.summary.uuid, att.name) },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text("${att.name} (${att.sizeBytes} B)")
-                            }
-                            if (!state.isReadOnlyLegacyKdbx3) {
-                                OutlinedButton(
-                                    enabled = !state.isBusy,
-                                    onClick = { onEvent(EntryDetailEvent.DeleteAttachment(att.name)) },
-                                ) { Text("Remove") }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (detail.historyTimestampsEpochSec.isNotEmpty()) {
-            Text("History (${detail.historyTimestampsEpochSec.size})", style = MaterialTheme.typography.titleSmall)
-            detail.historyTimestampsEpochSec.forEachIndexed { idx, ts ->
-                OutlinedButton(
-                    enabled = !state.isBusy && !state.isReadOnlyLegacyKdbx3,
-                    onClick = { onEvent(EntryDetailEvent.RestoreHistory(ts)) },
-                ) {
-                    Text("Restore snapshot #$idx ($ts)")
-                }
-            }
-        }
-    }
-
-    if (showMoveGroupDialog && detail != null) {
-        AlertDialog(
-            onDismissRequest = { showMoveGroupDialog = false },
-            title = { Text("Move to Group") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.groups.filter { !it.isRecycleBin }.forEach { group ->
-                        OutlinedButton(
-                            onClick = {
-                                onEvent(EntryDetailEvent.MoveToGroup(group.uuid))
-                                showMoveGroupDialog = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(group.name)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showMoveGroupDialog = false }) { Text("Close") }
-            },
+        EntryDetailCustomFieldsCard(
+            detail = detail,
+            revealedProtectedFields = state.revealedProtectedFields,
+            isScreenRecordingActive = isScreenRecordingActive,
+            onEvent = onEvent,
+            onCopySensitive = onCopySensitive,
+        )
+        EntryDetailAttachmentsCard(
+            detail = detail,
+            isBusy = state.isBusy,
+            isReadOnly = state.isReadOnlyLegacyKdbx3,
+            onAddAttachment = onAddAttachment,
+            onPreviewAttachment = onPreviewAttachment,
+            onDeleteAttachment = { onEvent(EntryDetailEvent.DeleteAttachment(it)) },
+        )
+        EntryDetailHistorySection(
+            detail = detail,
+            isBusy = state.isBusy,
+            isReadOnly = state.isReadOnlyLegacyKdbx3,
+            onPreviewHistory = { onEvent(EntryDetailEvent.PreviewHistory(it)) },
+            onRestoreHistory = { onEvent(EntryDetailEvent.RestoreHistory(it)) },
         )
     }
+
+    EntryDetailDialogs(
+        previewingHistory = state.previewingHistory,
+        showMoveGroupDialog = showMoveGroupDialog && detail != null,
+        groups = state.groups,
+        isReadOnly = state.isReadOnlyLegacyKdbx3,
+        onDismissHistory = { onEvent(EntryDetailEvent.DismissHistoryPreview) },
+        onRestoreHistory = { onEvent(EntryDetailEvent.RestoreHistory(it)) },
+        onMoveToGroup = { onEvent(EntryDetailEvent.MoveToGroup(it)) },
+        onDismissMoveGroup = { showMoveGroupDialog = false },
+    )
 }

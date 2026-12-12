@@ -39,4 +39,6 @@
     <string name="security_action_dedup">去重与合并</string>
     <string name="security_action_passkeys">通行密钥总览</string>
     <string name="security_passkeys_count">已存储 %1$d 个通行密钥</string>
+    <string name="authenticator_qr_imported">已导入 %1$d 个账号</string>
+    <string name="authenticator_qr_error">解析 OTP URI 失败</string>
 </resources>

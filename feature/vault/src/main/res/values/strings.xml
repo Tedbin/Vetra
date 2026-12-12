@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vault_title">Vault</string>
+    <string name="vault_title_readonly">Vault (KDBX 3.1 Read-Only)</string>
+    <string name="vault_search_hint">Search title, URL, Pinyin</string>
+    <string name="vault_groups_button">Groups</string>
+    <string name="vault_lock_button">Lock</string>
+    <string name="vault_upgrade_kdbx3_hint">Legacy KDBX 3.1 is read-only.</string>
+    <string name="vault_upgrade_kdbx3_action">Upgrade to KDBX 4.1</string>
+    <string name="vault_filter_all">All</string>
+    <string name="vault_filter_favorites">Favorites</string>
+    <string name="vault_kind_login">Login</string>
+    <string name="vault_kind_totp">TOTP</string>
+    <string name="vault_kind_passkey">Passkey</string>
+    <string name="vault_kind_steam">Steam</string>
+    <string name="vault_kind_card">Card</string>
+    <string name="vault_kind_identity">Identity</string>
+    <string name="vault_kind_note">Note</string>
+    <string name="vault_empty_entries">No matching entries. Tap + to create one.</string>
+    <string name="vault_copy_password">Copy</string>
+    <string name="vault_copied_snackbar">Copied to clipboard (auto-clears)</string>
+    <string name="vault_selected_count">%1$d selected</string>
+    <string name="vault_batch_move">Move</string>
+    <string name="vault_batch_tag">Tag</string>
+    <string name="vault_batch_delete">Delete</string>
+    <string name="vault_empty_recycle_bin">Empty Recycle Bin</string>
+    <string name="vault_restore">Restore</string>
+
+    <!-- Group Tree Sheet -->
+    <string name="group_sheet_title">Groups &amp; Folders</string>
+    <string name="group_all_items">All Items</string>
+    <string name="group_new_group">New Group</string>
+    <string name="group_name_label">Group Name</string>
+    <string name="group_rename">Rename</string>
+    <string name="group_delete">Delete</string>
+    <string name="group_create">Create</string>
+    <string name="group_cancel">Cancel</string>
+    <string name="group_save">Save</string>
+    <string name="group_tag_label">Tag Name</string>
+
+    <!-- Unlock -->
+    <string name="unlock_title">Unlock Vault</string>
+    <string name="unlock_vault_saf">Active Vault: %1$s (SAF synced)</string>
+    <string name="unlock_vault_local">Active Vault: %1$s (Local private storage)</string>
+    <string name="unlock_master_password">Master Password</string>
+    <string name="unlock_show">Show</string>
+    <string name="unlock_hide">Hide</string>
+    <string name="unlock_biometric_hero">Unlock with Biometrics</string>
+    <string name="unlock_action">Unlock</string>
+    <string name="unlock_unlocking">Unlocking…</string>
+    <string name="unlock_attach_keyfile">Attach Keyfile (Optional)</string>
+    <string name="unlock_keyfile_selected">Keyfile: %1$s</string>
+    <string name="unlock_clear">Clear</string>
+    <string name="unlock_open_external">Open External .kdbx</string>
+    <string name="unlock_create_new">Create New Vault</string>
+
+    <!-- Entry Detail & Cards -->
+    <string name="detail_back">Back</string>
+    <string name="detail_edit">Edit</string>
+    <string name="detail_delete">Delete</string>
+    <string name="detail_delete_forever">Delete Forever</string>
+    <string name="detail_move_group">Move Group</string>
+    <string name="detail_screen_recording_warning">Screen recording detected — sensitive fields masked.</string>
+    <string name="detail_select_prompt">Select an entry to view details.</string>
+    <string name="detail_username">Username</string>
+    <string name="detail_password">Password</string>
+    <string name="detail_reveal">Reveal</string>
+    <string name="detail_hide">Hide</string>
+    <string name="detail_copy">Copy</string>
+    <string name="detail_totp">One-Time Password</string>
+    <string name="detail_urls">Websites &amp; URLs</string>
+    <string name="detail_tags">Tags</string>
+    <string name="detail_notes">Notes</string>
+    <string name="detail_custom_fields">Custom Fields</string>
+    <string name="detail_protected_badge">Protected</string>
+    <string name="detail_attachments">Attachments</string>
+    <string name="detail_add_attachment">Add Attachment</string>
+    <string name="detail_history">History Snapshots</string>
+    <string name="detail_preview_diff">Preview</string>
+    <string name="detail_restore_version">Restore</string>
+    <string name="detail_expires_on">Expires: %1$s</string>
+
+    <!-- Bank Card & Identity & Note -->
+    <string name="card_number">Card Number</string>
+    <string name="card_holder">Cardholder</string>
+    <string name="card_expiry">Expires (MM/YY)</string>
+    <string name="card_cvv">CVV / Security Code</string>
+    <string name="card_pin">PIN</string>
+    <string name="card_brand">Brand (Visa / Mastercard)</string>
+    <string name="card_bank">Issuing Bank</string>
+    <string name="card_billing">Billing Address</string>
+    <string name="card_tap_reveal">Tap card to reveal</string>
+    <string name="id_doc_type">Document Type</string>
+    <string name="id_full_name">Full Name</string>
+    <string name="id_doc_number">Document Number</string>
+    <string name="id_country">Issuing Country</string>
+    <string name="id_authority">Issuing Authority</string>
+    <string name="id_issue_date">Issue Date</string>
+    <string name="id_birth_date">Date of Birth</string>
+    <string name="note_format_plain">Plain Text</string>
+    <string name="note_format_markdown">Markdown</string>
+
+    <!-- Entry Edit & Generator -->
+    <string name="edit_new_entry">New Entry</string>
+    <string name="edit_edit_entry">Edit Entry</string>
+    <string name="edit_title_label">Title</string>
+    <string name="edit_password_hint">Leave blank to keep existing</string>
+    <string name="edit_totp_label">TOTP Secret or otpauth:// URI</string>
+    <string name="edit_clear_totp">Clear existing TOTP</string>
+    <string name="edit_icon_picker">Icon</string>
+    <string name="edit_expiry_label">Expiration</string>
+    <string name="edit_expiry_never">Never</string>
+    <string name="edit_expiry_30d">30 days</string>
+    <string name="edit_expiry_90d">90 days</string>
+    <string name="edit_expiry_365d">1 year</string>
+    <string name="edit_add_custom_field">Add Field</string>
+    <string name="edit_field_key">Field Name</string>
+    <string name="edit_field_value">Field Value</string>
+    <string name="edit_field_protected">Protect in memory</string>
+    <string name="edit_save">Save</string>
+    <string name="edit_cancel">Cancel</string>
+    <string name="gen_title">Password Generator (%1$d bits)</string>
+    <string name="gen_mode_random">Random</string>
+    <string name="gen_mode_passphrase">Passphrase</string>
+    <string name="gen_generate">Generate</string>
+    <string name="gen_regenerate">Regenerate</string>
+    <string name="gen_apply">Apply</string>
+    <string name="gen_words_count">Words: %1$d</string>
+    <string name="gen_capitalize">Capitalize</string>
+    <string name="gen_include_number">Include Number</string>
+
+    <!-- Offline QR / OTP Importer -->
+    <string name="qr_sheet_title">Offline OTP &amp; QR Import</string>
+    <string name="qr_sheet_subtitle">100% offline parser supporting otpauth://, otpauth-migration://, and Steam QR links.</string>
+    <string name="qr_uri_label">Paste or scan QR URI</string>
+    <string name="qr_import_action">Parse &amp; Import</string>
+    <string name="qr_parsed_count">Found %1$d account(s)</string>
+    <string name="gen_length">Length: %1$d</string>
+    <string name="qr_error_empty">URI cannot be empty</string>
+    <string name="history_title_field">Title: %1$s</string>
+    <string name="history_username_field">Username: %1$s</string>
+    <string name="history_urls_field">URLs: %1$s</string>
+    <string name="history_notes_field">Notes: %1$s</string>
+    <string name="history_has_password_field">Has password: %1$s</string>
+</resources>

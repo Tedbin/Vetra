@@ -71,6 +71,7 @@ class MainActivity(
         vetraApp = application as VetraApplication
         controller = vetraApp.vaultController
         prefsState.value = controller.prefsStore.read()
+        docLaunchers.restorePersistedKeyfileIfBound()
         clipboardManager = SensitiveClipboardManager(applicationContext)
         screenRecordingGuard = ScreenRecordingGuard(windowManager, mainExecutor)
         diagnosticLog.record(DiagnosticCategory.LIFECYCLE, "MainActivity created")
@@ -108,7 +109,7 @@ class MainActivity(
                     onUnlockWithBiometric = { handleUnlockWithBiometric() },
                     onCreateNewVault = { name, chars, preset -> handleCreateNewVault(name, chars, preset) },
                     onPickKeyfile = { docLaunchers.launchPickKeyfile() },
-                    onClearKeyfile = { docLaunchers.clearSelectedKeyfile() },
+                    onClearKeyfile = { docLaunchers.clearSelectedKeyfile(clearPersisted = true) },
                     onPickExternalKdbx = { docLaunchers.launchPickExternalKdbx() },
                     onLockVault = { vetraApp.lockVaultProcessWide("User locked vault") },
                     onCopySensitive = { label, secret ->

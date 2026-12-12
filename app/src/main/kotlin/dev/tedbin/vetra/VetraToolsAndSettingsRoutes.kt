@@ -88,8 +88,10 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     entry<AuthenticatorKey> {
         val handle = unlockedHandle ?: return@entry
         AuthenticatorTabScreen(
+            controller = controller,
             handle = handle,
             isScreenRecordingActive = isScreenRecordingActive,
+            persistMutation = persistMutation,
             onCopyCode = onCopySensitive,
             onOpenSteamGuard = { backStack.add(SteamKey) },
             onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
@@ -111,7 +113,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
         LaunchedEffect(steamReloadNonce) {
             if (steamReloadNonce > 0) events.tryEmit(SteamGuardEvent.RefreshAccounts)
         }
-        val steamState = SteamGuardPresenter(handle = handle, events = events)
+        val steamState = SteamGuardPresenter(handle = handle, events = events, onPersistMutation = persistMutation)
         SteamGuardScreen(
             state = steamState,
             isScreenRecordingActive = isScreenRecordingActive,

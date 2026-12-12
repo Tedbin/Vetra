@@ -1,5 +1,6 @@
 package dev.tedbin.vetra
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableIntStateOf
@@ -15,6 +16,10 @@ import java.util.Arrays
  * Encapsulates all SAF OpenDocument / CreateDocument ActivityResult launchers and
  * ephemeral keyfile / encrypted `.maFile` byte buffers so [MainActivity] stays focused
  * on lifecycle, security flags, and composition.
+ *
+ * Security invariant: Only the non-secret SAF URI + display name of a bound keyfile are
+ * persisted via [VetraPreferencesStore.updateBoundKeyfile]; raw keyfile bytes are kept
+ * strictly in memory and zeroized on lock/destroy/clear.
  */
 class VetraDocumentLaunchers(
     private val activity: FragmentActivity,
@@ -49,7 +54,7 @@ class VetraDocumentLaunchers(
                 .onSuccess { name ->
                     onPrefsUpdated()
                     onResetHighMemoryAck()
-                    clearSelectedKeyfile()
+                    clearSelectedKeyfile(clearPersisted = true)
                     onSettingsStatus("Switched to $name")
                 }
                 .onFailure { err ->
@@ -65,6 +70,12 @@ class VetraDocumentLaunchers(
         if (uri == null) return@registerForActivityResult
         activity.lifecycleScope.launch {
             val controller = controllerProvider()
+            runCatching {
+                activity.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
             val loaded = withContext(Dispatchers.IO) {
                 val bytes = readUriBytesCapped(uri, 1024 * 1024)
                 val name = if (bytes != null) controller.queryDisplayName(uri) else null
@@ -72,9 +83,12 @@ class VetraDocumentLaunchers(
             }
             val (bytes, name) = loaded
             if (bytes != null) {
-                clearSelectedKeyfile()
+                val displayName = controller.sanitizeDisplayName(name, fallback = "keyfile")
+                clearSelectedKeyfile(clearPersisted = false)
                 selectedKeyfileBytes = bytes
-                selectedKeyfileNameState.value = controller.sanitizeDisplayName(name, fallback = "keyfile")
+                selectedKeyfileNameState.value = displayName
+                controller.prefsStore.updateBoundKeyfile(uri.toString(), displayName)
+                onPrefsUpdated()
             } else {
                 onUnlockError("Unable to read keyfile (max 1 MiB)")
             }
@@ -162,6 +176,29 @@ class VetraDocumentLaunchers(
         }
     }
 
+    /**
+     * Auto-loads a previously bound keyfile URI (read-only SAF permission) into memory
+     * on unlock screen entry so users do not need to re-pick their keyfile every launch.
+     */
+    fun restorePersistedKeyfileIfBound() {
+        val controller = controllerProvider()
+        val prefs = controller.prefsStore.read()
+        val uriStr = prefs.boundKeyfileUri ?: return
+        if (selectedKeyfileBytes != null) return
+        val parsedUri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return
+        activity.lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) { readUriBytesCapped(parsedUri, 1024 * 1024) }
+            if (bytes != null) {
+                selectedKeyfileBytes?.fill(0)
+                selectedKeyfileBytes = bytes
+                selectedKeyfileNameState.value = prefs.boundKeyfileDisplayName ?: "keyfile"
+            } else {
+                controller.prefsStore.updateBoundKeyfile(null, null)
+                onPrefsUpdated()
+            }
+        }
+    }
+
     fun launchPickKeyfile() {
         vetraAppProvider().suppressNextBackgroundLockOnce()
         pickKeyfileLauncher.launch(arrayOf("*/*"))
@@ -224,14 +261,18 @@ class VetraDocumentLaunchers(
         pendingEncryptedMaFileNameState.value = null
     }
 
-    fun clearSelectedKeyfile() {
+    fun clearSelectedKeyfile(clearPersisted: Boolean = false) {
         selectedKeyfileBytes?.fill(0)
         selectedKeyfileBytes = null
         selectedKeyfileNameState.value = null
+        if (clearPersisted) {
+            controllerProvider().prefsStore.updateBoundKeyfile(null, null)
+            onPrefsUpdated()
+        }
     }
 
     fun close() {
-        clearSelectedKeyfile()
+        clearSelectedKeyfile(clearPersisted = false)
         dismissMaFilePassphrase()
     }
 

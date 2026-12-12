@@ -11,6 +11,7 @@ import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
+import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -45,11 +46,21 @@ sealed interface VaultListEvent {
     data class SelectKind(val kind: EntryKind?) : VaultListEvent
     data class ToggleFavoritesOnly(val enabled: Boolean) : VaultListEvent
     data class RefreshOtps(val nowEpochSec: Long, val steamOffsetSec: Long = 0L) : VaultListEvent
-    data class CreateGroup(val name: String, val parentUuid: String? = null) : VaultListEvent
+    data class CreateGroup(val name: String, val parentUuid: String? = null, val iconKey: String? = null) : VaultListEvent
+    data class RenameGroup(val groupUuid: String, val newName: String, val iconKey: String? = null) : VaultListEvent
+    data class MoveGroup(val groupUuid: String, val newParentUuid: String) : VaultListEvent
     data class DeleteGroup(val groupUuid: String) : VaultListEvent
     data object EmptyRecycleBin : VaultListEvent
     data class RestoreEntry(val entryUuid: String) : VaultListEvent
     data class ToggleFavorite(val entryUuid: String) : VaultListEvent
+    data class BatchMoveEntries(val entryUuids: List<String>, val targetGroupUuid: String) : VaultListEvent
+    data class BatchDeleteEntries(val entryUuids: List<String>, val permanent: Boolean) : VaultListEvent
+    data class BatchAddTag(val entryUuids: List<String>, val tag: String) : VaultListEvent
+    data class QuickCopyPassword(
+        val entryUuid: String,
+        val entryTitle: String,
+        val onSecretReady: (label: String, secret: String) -> Unit,
+    ) : VaultListEvent
 }
 
 @Composable
@@ -100,84 +111,145 @@ fun VaultListPresenter(
                     if (handle.isLocked() || trimmed.isEmpty()) return@collect
                     isBusy = true
                     runCatching {
-                        withContext(ioDispatcher) {
-                            handle.createGroup(event.parentUuid, trimmed)
-                        }
+                        withContext(ioDispatcher) { handle.createGroup(event.parentUuid, trimmed, event.iconKey) }
                         onPersistMutation()
                         statusMessage = "Group \"$trimmed\" created"
                         errorMessage = null
                         refreshTick += 1
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to create group"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to create group" }
+                    isBusy = false
+                }
+                is VaultListEvent.RenameGroup -> {
+                    val trimmed = event.newName.trim()
+                    if (handle.isLocked() || trimmed.isEmpty()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) { handle.updateGroup(event.groupUuid, trimmed, event.iconKey) }
+                        onPersistMutation()
+                        statusMessage = "Group renamed"
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to rename group" }
+                    isBusy = false
+                }
+                is VaultListEvent.MoveGroup -> {
+                    if (handle.isLocked()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) { handle.moveGroup(event.groupUuid, event.newParentUuid) }
+                        onPersistMutation()
+                        statusMessage = "Group moved"
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to move group" }
                     isBusy = false
                 }
                 is VaultListEvent.DeleteGroup -> {
                     if (handle.isLocked()) return@collect
                     isBusy = true
                     runCatching {
-                        withContext(ioDispatcher) {
-                            handle.deleteGroup(event.groupUuid)
-                        }
+                        withContext(ioDispatcher) { handle.deleteGroup(event.groupUuid) }
                         onPersistMutation()
-                        if (selectedGroupUuid == event.groupUuid) {
-                            selectedGroupUuid = null
-                        }
+                        if (selectedGroupUuid == event.groupUuid) selectedGroupUuid = null
                         statusMessage = "Group deleted"
                         errorMessage = null
                         refreshTick += 1
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to delete group"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to delete group" }
                     isBusy = false
                 }
                 VaultListEvent.EmptyRecycleBin -> {
                     if (handle.isLocked()) return@collect
                     isBusy = true
                     runCatching {
-                        withContext(ioDispatcher) {
-                            handle.emptyRecycleBin()
-                        }
+                        withContext(ioDispatcher) { handle.emptyRecycleBin() }
                         onPersistMutation()
-                        statusMessage = "Recycle bin emptied"
+                        statusMessage = "Recycle Bin emptied"
                         errorMessage = null
                         refreshTick += 1
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to empty recycle bin"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to empty Recycle Bin" }
                     isBusy = false
                 }
                 is VaultListEvent.RestoreEntry -> {
                     if (handle.isLocked()) return@collect
                     isBusy = true
                     runCatching {
-                        withContext(ioDispatcher) {
-                            handle.restoreEntry(event.entryUuid)
-                        }
+                        withContext(ioDispatcher) { handle.restoreEntry(event.entryUuid) }
                         onPersistMutation()
                         statusMessage = "Entry restored"
                         errorMessage = null
                         refreshTick += 1
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to restore entry"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to restore entry" }
                     isBusy = false
                 }
                 is VaultListEvent.ToggleFavorite -> {
                     if (handle.isLocked()) return@collect
+                    val current = entries.firstOrNull { it.uuid == event.entryUuid } ?: return@collect
                     isBusy = true
                     runCatching {
-                        withContext(ioDispatcher) {
-                            val detail = handle.getEntryDetail(event.entryUuid)
-                            handle.setEntryFavorite(event.entryUuid, !detail.summary.isFavorite)
-                        }
+                        withContext(ioDispatcher) { handle.setEntryFavorite(event.entryUuid, !current.isFavorite) }
                         onPersistMutation()
                         errorMessage = null
                         refreshTick += 1
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to update favorite"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to toggle favorite" }
                     isBusy = false
+                }
+                is VaultListEvent.BatchMoveEntries -> {
+                    if (handle.isLocked() || event.entryUuids.isEmpty()) return@collect
+                    isBusy = true
+                    runCatching {
+                        val moved = withContext(ioDispatcher) {
+                            handle.batchMoveEntries(event.entryUuids, event.targetGroupUuid)
+                        }
+                        onPersistMutation()
+                        statusMessage = "Moved $moved entries"
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Batch move failed" }
+                    isBusy = false
+                }
+                is VaultListEvent.BatchDeleteEntries -> {
+                    if (handle.isLocked() || event.entryUuids.isEmpty()) return@collect
+                    isBusy = true
+                    runCatching {
+                        val count = withContext(ioDispatcher) {
+                            handle.batchDeleteEntries(event.entryUuids, event.permanent)
+                        }
+                        onPersistMutation()
+                        statusMessage = "Deleted $count entries"
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Batch delete failed" }
+                    isBusy = false
+                }
+                is VaultListEvent.BatchAddTag -> {
+                    val trimmed = event.tag.trim()
+                    if (handle.isLocked() || event.entryUuids.isEmpty() || trimmed.isEmpty()) return@collect
+                    isBusy = true
+                    runCatching {
+                        val count = withContext(ioDispatcher) { handle.batchAddTag(event.entryUuids, trimmed) }
+                        onPersistMutation()
+                        statusMessage = "Tagged $count entries"
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Batch tag failed" }
+                    isBusy = false
+                }
+                is VaultListEvent.QuickCopyPassword -> {
+                    if (handle.isLocked()) return@collect
+                    val raw = runCatching {
+                        withContext(ioDispatcher) {
+                            handle.revealSecretUtf8(event.entryUuid, SecretFieldKey.Password)
+                        }
+                    }.getOrNull()
+                    if (raw != null) {
+                        try {
+                            if (raw.isNotEmpty()) {
+                                event.onSecretReady(event.entryTitle, raw.decodeToString())
+                            }
+                        } finally {
+                            raw.fill(0)
+                        }
+                    }
                 }
             }
         }
@@ -191,25 +263,23 @@ fun VaultListPresenter(
             return@LaunchedEffect
         }
         runCatching {
-            val (loadedGroups, queried) = withContext(ioDispatcher) {
+            val (loadedGroups, loadedEntries) = withContext(ioDispatcher) {
                 val g = handle.listGroups()
+                val includeRecycleBin = selectedGroupUuid != null &&
+                    g.any { it.uuid == selectedGroupUuid && it.isRecycleBin }
                 val e = handle.listEntries(
                     groupUuid = selectedGroupUuid,
                     kindFilter = selectedKind,
                     query = searchQuery.takeIf { it.isNotBlank() },
-                    includeRecycleBin = false,
+                    includeRecycleBin = includeRecycleBin,
                 )
-                g to e
+                g to if (favoritesOnly) e.filter { it.isFavorite } else e
             }
             groups = loadedGroups
-            entries = if (favoritesOnly) {
-                queried.filter { it.isFavorite }
-            } else {
-                queried
-            }
+            entries = loadedEntries
             errorMessage = null
         }.onFailure { err ->
-            errorMessage = err.message ?: "Failed to load vault entries"
+            errorMessage = err.message ?: "Failed to query vault"
         }
     }
 
@@ -218,16 +288,16 @@ fun VaultListPresenter(
             otpByEntryUuid = emptyMap()
             return@LaunchedEffect
         }
-        val totpUuids = entries.filter { it.hasTotp }.map { it.uuid }
-        if (totpUuids.isEmpty()) {
+        val totpIds = entries.filter { it.hasTotp }.map { it.uuid }
+        if (totpIds.isEmpty()) {
             otpByEntryUuid = emptyMap()
-        } else {
-            runCatching {
-                val snapshots = withContext(ioDispatcher) {
-                    handle.computeOtpBatch(totpUuids, otpNowSec, otpSteamOffset)
-                }
-                otpByEntryUuid = snapshots.associateBy { it.entryUuid }
+            return@LaunchedEffect
+        }
+        runCatching {
+            val batch = withContext(ioDispatcher) {
+                handle.computeOtpBatch(totpIds, otpNowSec, otpSteamOffset)
             }
+            otpByEntryUuid = batch.associateBy { it.entryUuid }
         }
     }
 
@@ -240,7 +310,6 @@ fun VaultListPresenter(
         searchQuery = searchQuery,
         otpByEntryUuid = otpByEntryUuid,
         isReadOnlyLegacyKdbx3 = handle.isReadOnlyLegacyKdbx3(),
-        isLoading = false,
         isBusy = isBusy,
         statusMessage = statusMessage,
         errorMessage = errorMessage,

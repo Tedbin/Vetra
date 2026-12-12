@@ -90,6 +90,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             isUnlocking = isUnlocking,
             errorMessage = unlockError,
             hasBiometricSlot = hasBiometricSlot,
+            isScreenRecordingActive = isScreenRecordingActive,
             onUnlockWithPassword = onUnlockWithPassword,
             onUnlockWithBiometric = onUnlockWithBiometric,
             onPickKeyfile = onPickKeyfile,
@@ -136,6 +137,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                         backStack.clear()
                         backStack.add(SettingsKey)
                     },
+                    isScreenRecordingActive = isScreenRecordingActive,
+                    onCopySensitive = onCopySensitive,
                 )
             },
             detailPane = {
@@ -275,6 +278,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             defaultGroupUuid = key.groupUuid ?: existing?.summary?.groupUuid ?: "",
             availableGroups = groups,
             existingDetail = existing,
+            isScreenRecordingActive = isScreenRecordingActive,
             state = editState,
             onEvent = { events.tryEmit(it) },
             onCancelClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
