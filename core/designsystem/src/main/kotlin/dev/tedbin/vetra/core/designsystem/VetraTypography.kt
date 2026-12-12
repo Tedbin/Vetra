@@ -1,0 +1,154 @@
+package dev.tedbin.vetra.core.designsystem
+
+import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
+
+/**
+ * Monospace secret typography with OpenType tabular figures and slashed zero (`tnum, zero`)
+ * to eliminate `0/O` and `1/l/I` ambiguity.
+ */
+@Immutable
+object VetraSecretTypography {
+    val otpHero: TextStyle = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
+        letterSpacing = 3.sp,
+        fontFeatureSettings = "tnum, zero",
+    )
+
+    val otpInline: TextStyle = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 1.sp,
+        fontFeatureSettings = "tnum, zero",
+    )
+
+    val passwordMono: TextStyle = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.4.sp,
+        fontFeatureSettings = "tnum, zero",
+    )
+
+    val cardNumberMono: TextStyle = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = 2.sp,
+        fontFeatureSettings = "tnum, zero",
+    )
+}
+
+val VetraTypography: Typography = Typography(
+    headlineLarge = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.3).sp,
+    ),
+    headlineSmall = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+    ),
+    titleLarge = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+    ),
+    titleMedium = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+    ),
+    titleSmall = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+    ),
+    bodyLarge = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+    ),
+    bodyMedium = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+    ),
+    bodySmall = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    ),
+    labelLarge = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+    ),
+    labelMedium = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    ),
+    labelSmall = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+    ),
+)
+
+/**
+ * Formats OTP codes for rapid visual scanning:
+ * - 6 digits -> `123 456`
+ * - 8 digits -> `1234 5678`
+ * - 5-char Steam Guard or other lengths -> returned verbatim (e.g. `R7X9K`).
+ */
+fun formatOtpCode(rawCode: String): String {
+    val clean = rawCode.trim()
+    return when {
+        clean.length == 6 && clean.all(Char::isDigit) -> "${clean.substring(0, 3)} ${clean.substring(3)}"
+        clean.length == 8 && clean.all(Char::isDigit) -> "${clean.substring(0, 4)} ${clean.substring(4)}"
+        else -> clean
+    }
+}
+
+/**
+ * Highlights letters, digits, and symbols using WCAG AA (>= 4.5:1) colors from
+ * [LocalVetraExtendedColors]. Computed ephemerally for display only; never persisted.
+ */
+@Composable
+fun rememberHighlightedPassword(password: String): AnnotatedString {
+    val extended = LocalVetraExtendedColors.current
+    return remember(password, extended) {
+        buildAnnotatedString {
+            for (ch in password) {
+                val color = when {
+                    ch.isDigit() -> extended.passwordDigit
+                    ch.isLetter() -> extended.passwordLetter
+                    else -> extended.passwordSymbol
+                }
+                withStyle(SpanStyle(color = color)) {
+                    append(ch)
+                }
+            }
+        }
+    }
+}

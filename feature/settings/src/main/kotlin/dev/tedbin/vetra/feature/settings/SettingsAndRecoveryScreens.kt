@@ -4,16 +4,16 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -23,15 +23,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.designsystem.VetraColorPalette
+import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.HardwareKeystoreTier
-import dev.tedbin.vetra.core.session.contentEqualsConstantTime
-import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
 @Immutable
 data class SettingsUiState(
@@ -44,6 +46,12 @@ data class SettingsUiState(
     val activeVaultName: String = "Default Vault",
     val boundSafUriDisplay: String? = null,
     val selectedRekeyKeyfileName: String? = null,
+    val themeMode: VetraThemeMode = VetraThemeMode.SYSTEM,
+    val amoledBlack: Boolean = false,
+    val colorPalette: VetraColorPalette = VetraColorPalette.DYNAMIC_MONET,
+    val glassEffectEnabled: Boolean = true,
+    val languageTag: String = "",
+    val faviconFetchEnabled: Boolean = false,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
@@ -61,6 +69,12 @@ fun SettingsScreen(
     onClearRekeyKeyfile: () -> Unit = {},
     onClipboardDelayChanged: (Int) -> Unit,
     onAutoLockTimeoutChanged: (Int) -> Unit,
+    onThemeModeChanged: (VetraThemeMode) -> Unit = {},
+    onAmoledBlackChanged: (Boolean) -> Unit = {},
+    onColorPaletteChanged: (VetraColorPalette) -> Unit = {},
+    onGlassEffectChanged: (Boolean) -> Unit = {},
+    onLanguageTagChanged: (String) -> Unit = {},
+    onFaviconFetchChanged: (Boolean) -> Unit = {},
     onOpenAutofillSettings: () -> Unit,
     onOpenCredentialProviderSettings: () -> Unit,
     onOpenSteamGuard: () -> Unit,
@@ -69,30 +83,52 @@ fun SettingsScreen(
     onExportStandardKdbx: () -> Unit,
     onSwitchVaultFile: () -> Unit,
     onClearDiagnosticLog: () -> Unit,
-    onBackClick: () -> Unit,
+    onBackClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    var showAppearanceSheet by remember { mutableStateOf(false) }
     var showDiagnostics by remember { mutableStateOf(false) }
-    var showRekeyForm by remember { mutableStateOf(false) }
-    var selectedKdfPreset by remember { mutableStateOf(KdfPreset.Argon2idBalanced) }
-    var rekeyValidationError by remember { mutableStateOf<String?>(null) }
-    // Plain remember (never rememberSaveable) so new master passwords never enter Bundles.
-    val newPasswordState = remember { TextFieldState() }
-    val confirmPasswordState = remember { TextFieldState() }
+
+    val themeModeLabel = stringResource(
+        when (state.themeMode) {
+            VetraThemeMode.SYSTEM -> R.string.settings_theme_system
+            VetraThemeMode.LIGHT -> R.string.settings_theme_light
+            VetraThemeMode.DARK -> R.string.settings_theme_dark
+        },
+    )
+    val paletteLabel = stringResource(
+        when (state.colorPalette) {
+            VetraColorPalette.DYNAMIC_MONET -> R.string.settings_palette_monet
+            VetraColorPalette.VETRA_TEAL -> R.string.settings_palette_teal
+            VetraColorPalette.OBSIDIAN_INDIGO -> R.string.settings_palette_indigo
+            VetraColorPalette.AMBER_VAULT -> R.string.settings_palette_amber
+            VetraColorPalette.ROSE_QUARTZ -> R.string.settings_palette_rose
+        },
+    )
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        OutlinedButton(onClick = onBackClick) { Text("Back") }
-        Text(
-            text = "Settings & Security",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { heading() },
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (onBackClick != null) {
+                OutlinedButton(onClick = onBackClick) {
+                    Icon(VetraIcons.Back, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
+            Text(
+                text = stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
 
         state.statusMessage?.let { msg ->
             Text(text = msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
@@ -101,243 +137,135 @@ fun SettingsScreen(
             Text(text = err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        SettingsSectionHeader(stringResource(R.string.settings_section_appearance))
+        SettingsSegmentedCard(index = 0, count = 1, onClick = { showAppearanceSheet = true }) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Biometric Unlock (Class 3 CryptoObject)", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = "Hardware Keystore Tier: ${state.hardwareKeystoreTier.name}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = if (state.hasBiometricEnrolled) {
-                        "Status: Enrolled for ${state.activeVaultName}"
-                    } else {
-                        "Status: Not enrolled"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        enabled = !state.isBusy && state.hardwareKeystoreTier != HardwareKeystoreTier.UNAVAILABLE,
-                        onClick = onEnrollBiometric,
-                    ) {
-                        Text(if (state.hasBiometricEnrolled) "Re-Enroll Biometric" else "Enroll Biometric")
-                    }
-                    if (state.hasBiometricEnrolled) {
-                        OutlinedButton(
-                            enabled = !state.isBusy,
-                            onClick = onDisableBiometric,
-                        ) {
-                            Text("Disable")
-                        }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = VetraIcons.Palette,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Column {
+                        Text(stringResource(R.string.settings_appearance_title), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = stringResource(R.string.settings_appearance_summary, themeModeLabel, paletteLabel),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
+                Icon(
+                    imageVector = VetraIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+        SettingsSecuritySection(
+            state = state,
+            onEnrollBiometric = onEnrollBiometric,
+            onDisableBiometric = onDisableBiometric,
+            onRekeyMasterPassword = onRekeyMasterPassword,
+            onPickRekeyKeyfile = onPickRekeyKeyfile,
+            onClearRekeyKeyfile = onClearRekeyKeyfile,
+            onClipboardDelayChanged = onClipboardDelayChanged,
+            onAutoLockTimeoutChanged = onAutoLockTimeoutChanged,
+        )
+
+        SettingsSectionHeader(stringResource(R.string.settings_section_system))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SettingsSegmentedCard(index = 0, count = 2) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Master Key & Rekey", style = MaterialTheme.typography.titleSmall)
-                    OutlinedButton(
-                        enabled = !state.isBusy && !state.isReadOnlyLegacyKdbx3,
-                        onClick = {
-                            showRekeyForm = !showRekeyForm
-                            rekeyValidationError = null
-                            if (!showRekeyForm) {
-                                newPasswordState.clearText()
-                                confirmPasswordState.clearText()
-                            }
-                        },
-                    ) {
-                        Text(if (showRekeyForm) "Cancel" else "Change Master Password")
-                    }
+                    OutlinedButton(onClick = onOpenAutofillSettings) { Text(stringResource(R.string.settings_autofill)) }
+                    OutlinedButton(onClick = onOpenCredentialProviderSettings) { Text(stringResource(R.string.settings_passkeys)) }
                 }
-                if (state.isReadOnlyLegacyKdbx3) {
+            }
+            SettingsSegmentedCard(index = 1, count = 2) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.settings_section_vault), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "Upgrade KDBX 3.1 to KDBX 4.1 first to change master password.",
+                        text = state.boundSafUriDisplay?.let {
+                            stringResource(R.string.settings_saf_binding, it)
+                        } ?: stringResource(R.string.settings_local_storage),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (showRekeyForm && !state.isReadOnlyLegacyKdbx3) {
-                    VetraSecurePasswordField(
-                        state = newPasswordState,
-                        label = "New Master Password",
-                        enabled = !state.isBusy,
-                    )
-                    VetraSecurePasswordField(
-                        state = confirmPasswordState,
-                        label = "Confirm New Master Password",
-                        enabled = !state.isBusy,
                     )
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        KdfPreset.entries.forEach { preset ->
-                            FilterChip(
-                                selected = selectedKdfPreset == preset,
-                                onClick = { selectedKdfPreset = preset },
-                                label = { Text(preset.name.removePrefix("Argon2")) },
-                            )
-                        }
+                        Button(onClick = onOpenSteamGuard) { Text(stringResource(R.string.settings_steam_guard)) }
+                        Button(onClick = onOpenDedup) { Text(stringResource(R.string.settings_dedup)) }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = !state.isBusy, onClick = onPickRekeyKeyfile) {
-                            Text(state.selectedRekeyKeyfileName?.let { "Keyfile: $it" } ?: "Attach Keyfile (Optional)")
-                        }
-                        if (state.selectedRekeyKeyfileName != null) {
-                            OutlinedButton(enabled = !state.isBusy, onClick = onClearRekeyKeyfile) {
-                                Text("Clear")
-                            }
-                        }
-                    }
-                    Text(
-                        text = if (state.selectedRekeyKeyfileName == null) {
-                            "No keyfile attached: new composite key will use Master Password only."
-                        } else {
-                            "New composite key will require both Master Password and ${state.selectedRekeyKeyfileName}."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    rekeyValidationError?.let { err ->
-                        Text(text = err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Button(
-                        enabled = !state.isBusy,
-                        onClick = {
-                            val pwSeq = newPasswordState.text
-                            val confirmSeq = confirmPasswordState.text
-                            when {
-                                pwSeq.isEmpty() -> rekeyValidationError = "New password cannot be empty"
-                                !pwSeq.contentEqualsConstantTime(confirmSeq) -> rekeyValidationError = "Passwords do not match"
-                                else -> {
-                                    val chars = pwSeq.toZeroizableCharArray()
-                                    newPasswordState.clearText()
-                                    confirmPasswordState.clearText()
-                                    rekeyValidationError = null
-                                    showRekeyForm = false
-                                    onRekeyMasterPassword(chars, selectedKdfPreset)
-                                }
-                            }
-                        },
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Apply New Master Key")
+                        OutlinedButton(onClick = onOpenWalRecovery) { Text(stringResource(R.string.settings_wal_recovery)) }
+                        OutlinedButton(onClick = onExportStandardKdbx) { Text(stringResource(R.string.settings_export_kdbx)) }
                     }
+                    OutlinedButton(onClick = onSwitchVaultFile) { Text(stringResource(R.string.settings_switch_vault)) }
                 }
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("Anti-Surveillance & Auto-Lock", style = MaterialTheme.typography.titleSmall)
+        SettingsSectionHeader(stringResource(R.string.settings_section_diagnostics))
+        SettingsSegmentedCard(index = 0, count = 1) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = if (state.isScreenRecordingActive) {
-                        "Screen Recording: ACTIVE (secrets masked)"
-                    } else {
-                        "Screen Recording Shield: Armed (FLAG_SECURE)"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text("Clipboard Auto-Clear (EXTRA_IS_SENSITIVE)", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(15, 30, 60).forEach { sec ->
-                        FilterChip(
-                            selected = state.clipboardClearDelaySec == sec,
-                            onClick = { onClipboardDelayChanged(sec) },
-                            label = { Text("${sec}s") },
-                        )
-                    }
-                }
-                Text("Background Auto-Lock Timeout", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(0 to "Immediate", 30 to "30s", 60 to "1 min", 300 to "5 min").forEach { (sec, label) ->
-                        FilterChip(
-                            selected = state.autoLockBackgroundTimeoutSec == sec,
-                            onClick = { onAutoLockTimeoutChanged(sec) },
-                            label = { Text(label) },
-                        )
-                    }
-                }
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("System Integration (Android 15–17)", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onOpenAutofillSettings) { Text("Autofill Settings") }
-                    OutlinedButton(onClick = onOpenCredentialProviderSettings) { Text("Passkey Settings") }
-                }
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("Vault & Storage Tools", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = state.boundSafUriDisplay?.let { "SAF Binding: $it" } ?: "Storage: App Private KDBX",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onOpenSteamGuard) { Text("Steam Guard") }
-                    Button(onClick = onOpenDedup) { Text("Dedup & Audit") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onOpenWalRecovery) { Text("WAL Recovery") }
-                    OutlinedButton(onClick = onExportStandardKdbx) { Text("Export KDBX 4.1") }
-                }
-                OutlinedButton(onClick = onSwitchVaultFile) { Text("Switch / Bind External .kdbx") }
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Sanitized Diagnostic Log (${state.diagnosticSizeBytes} / 524288 B)",
+                    text = stringResource(R.string.settings_diagnostics_title, state.diagnosticSizeBytes),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { showDiagnostics = !showDiagnostics }) {
-                        Text(if (showDiagnostics) "Hide Preview" else "Preview Log")
+                        Text(
+                            stringResource(
+                                if (showDiagnostics) R.string.settings_hide_preview else R.string.settings_preview_log,
+                            ),
+                        )
                     }
-                    OutlinedButton(onClick = onClearDiagnosticLog) { Text("Clear") }
+                    OutlinedButton(onClick = onClearDiagnosticLog) { Text(stringResource(R.string.settings_clear)) }
                 }
                 if (showDiagnostics) {
                     Text(
-                        text = state.diagnosticPreviewText.ifBlank { "(No diagnostic events recorded)" },
+                        text = state.diagnosticPreviewText.ifBlank { stringResource(R.string.settings_diagnostics_empty) },
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(84.dp))
+    }
+
+    if (showAppearanceSheet) {
+        AppearanceSettingsSheet(
+            themeMode = state.themeMode,
+            amoledBlack = state.amoledBlack,
+            colorPalette = state.colorPalette,
+            glassEffectEnabled = state.glassEffectEnabled,
+            languageTag = state.languageTag,
+            faviconFetchEnabled = state.faviconFetchEnabled,
+            onThemeModeChanged = onThemeModeChanged,
+            onAmoledBlackChanged = onAmoledBlackChanged,
+            onColorPaletteChanged = onColorPaletteChanged,
+            onGlassEffectChanged = onGlassEffectChanged,
+            onLanguageTagChanged = onLanguageTagChanged,
+            onFaviconFetchChanged = onFaviconFetchChanged,
+            onDismiss = { showAppearanceSheet = false },
+        )
     }
 }

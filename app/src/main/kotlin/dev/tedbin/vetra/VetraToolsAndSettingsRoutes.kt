@@ -7,9 +7,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.navigation3.runtime.EntryProviderScope
+import dev.tedbin.vetra.core.designsystem.VetraColorPalette
+import dev.tedbin.vetra.core.designsystem.VetraGlassState
+import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.model.KdfPreset
+import dev.tedbin.vetra.core.navigation.AuthenticatorKey
 import dev.tedbin.vetra.core.navigation.DedupKey
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
+import dev.tedbin.vetra.core.navigation.SecurityCenterKey
 import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.SteamKey
 import dev.tedbin.vetra.core.navigation.VetraRoute
@@ -32,17 +37,18 @@ import dev.tedbin.vetra.feature.steam.SteamGuardPresenter
 import dev.tedbin.vetra.feature.steam.SteamGuardScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Navigation 3 entries for Tools, Settings, and WAL Recovery / SAF Conflict Resolution.
+ * Navigation 3 entries for Authenticator, Security Center, Steam Guard, Dedup, Settings, and WAL Recovery.
  */
 internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     controller: VetraVaultController,
     unlockedHandle: VaultHandle?,
     backStack: MutableList<VetraRoute>,
+    glassState: VetraGlassState,
     scope: CoroutineScope,
     diagnosticLog: SanitizedDiagnosticLog,
     prefs: VetraSecurityPreferences,
@@ -64,6 +70,12 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     onPickExternalKdbx: () -> Unit,
     onClipboardDelayChanged: (Int) -> Unit,
     onAutoLockTimeoutChanged: (Int) -> Unit,
+    onThemeModeChanged: (VetraThemeMode) -> Unit,
+    onAmoledBlackChanged: (Boolean) -> Unit,
+    onColorPaletteChanged: (VetraColorPalette) -> Unit,
+    onGlassEffectChanged: (Boolean) -> Unit,
+    onLanguageTagChanged: (String) -> Unit,
+    onFaviconFetchChanged: (Boolean) -> Unit,
     onOpenAutofillSettings: () -> Unit,
     onOpenCredentialProviderSettings: () -> Unit,
     onExportStandardKdbx: () -> Unit,
@@ -73,6 +85,26 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     onSubmitMaFilePassphrase: (CharArray) -> Unit,
     onDismissMaFilePassphrase: () -> Unit,
 ) {
+    entry<AuthenticatorKey> {
+        val handle = unlockedHandle ?: return@entry
+        AuthenticatorTabScreen(
+            handle = handle,
+            isScreenRecordingActive = isScreenRecordingActive,
+            onCopyCode = onCopySensitive,
+            onOpenSteamGuard = { backStack.add(SteamKey) },
+            onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
+        )
+    }
+
+    entry<SecurityCenterKey> {
+        val handle = unlockedHandle ?: return@entry
+        SecurityCenterTabScreen(
+            handle = handle,
+            glassState = glassState,
+            onOpenDedup = { backStack.add(DedupKey) },
+        )
+    }
+
     entry<SteamKey> {
         val handle = unlockedHandle ?: return@entry
         val events = remember(handle) { MutableSharedFlow<SteamGuardEvent>(extraBufferCapacity = 16) }
@@ -109,6 +141,11 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     entry<SettingsKey> {
         var diagRefreshTick by remember { mutableIntStateOf(0) }
         val preview = remember(diagRefreshTick) { diagnosticLog.exportText() }
+        val themeMode = runCatching { VetraThemeMode.valueOf(prefs.themeMode) }
+            .getOrDefault(VetraThemeMode.SYSTEM)
+        val colorPalette = runCatching { VetraColorPalette.valueOf(prefs.colorPalette) }
+            .getOrDefault(VetraColorPalette.DYNAMIC_MONET)
+
         SettingsScreen(
             state = SettingsUiState(
                 hardwareKeystoreTier = hardwareTier,
@@ -120,6 +157,12 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 activeVaultName = prefs.boundVaultDisplayName,
                 boundSafUriDisplay = prefs.boundSafUri,
                 selectedRekeyKeyfileName = selectedKeyfileName,
+                themeMode = themeMode,
+                amoledBlack = prefs.amoledBlack,
+                colorPalette = colorPalette,
+                glassEffectEnabled = prefs.glassEffectEnabled,
+                languageTag = prefs.languageTag,
+                faviconFetchEnabled = prefs.faviconFetchEnabled,
                 statusMessage = settingsStatusMessage,
                 errorMessage = settingsErrorMessage,
                 diagnosticSizeBytes = diagnosticLog.currentSizeBytes(),
@@ -132,6 +175,12 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onClearRekeyKeyfile = onClearKeyfile,
             onClipboardDelayChanged = onClipboardDelayChanged,
             onAutoLockTimeoutChanged = onAutoLockTimeoutChanged,
+            onThemeModeChanged = onThemeModeChanged,
+            onAmoledBlackChanged = onAmoledBlackChanged,
+            onColorPaletteChanged = onColorPaletteChanged,
+            onGlassEffectChanged = onGlassEffectChanged,
+            onLanguageTagChanged = onLanguageTagChanged,
+            onFaviconFetchChanged = onFaviconFetchChanged,
             onOpenAutofillSettings = onOpenAutofillSettings,
             onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
             onOpenSteamGuard = { backStack.add(SteamKey) },
@@ -143,7 +192,11 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 diagnosticLog.clear()
                 diagRefreshTick += 1
             },
-            onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+            onBackClick = if (backStack.size > 1) {
+                { backStack.removeAt(backStack.lastIndex) }
+            } else {
+                null
+            },
         )
     }
 

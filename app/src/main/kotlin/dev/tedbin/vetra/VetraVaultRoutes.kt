@@ -1,12 +1,27 @@
 package dev.tedbin.vetra
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.EntryProviderScope
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
+import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.KdfPreset
@@ -36,8 +51,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Navigation 3 entries for the core Vault flow: Unlock, VaultList (with adaptive two-pane),
- * EntryDetail, and EntryEdit.
+ * Navigation 3 entries for the core Vault flow: Unlock, VaultList (with adaptive two-pane
+ * brand empty state to avoid automatic secret exposure), EntryDetail, and EntryEdit.
  */
 internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
     controller: VetraVaultController,
@@ -117,12 +132,43 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                         }
                     },
                     onLockClick = onLockVault,
-                    onOpenSettingsClick = { backStack.add(SettingsKey) },
+                    onOpenSettingsClick = {
+                        backStack.clear()
+                        backStack.add(SettingsKey)
+                    },
                 )
             },
             detailPane = {
-                val selected = twoPaneSelectedEntryUuid ?: listState.entries.firstOrNull()?.uuid
-                if (selected != null) {
+                val selected = twoPaneSelectedEntryUuid
+                if (selected == null) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = VetraIcons.Vault,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                modifier = Modifier.size(52.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.two_pane_empty_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = stringResource(R.string.two_pane_empty_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                } else {
                     val detailEvents = remember(handle, selected) {
                         MutableSharedFlow<EntryDetailEvent>(extraBufferCapacity = 16)
                     }

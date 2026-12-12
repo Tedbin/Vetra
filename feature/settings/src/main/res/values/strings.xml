@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Settings</string>
+    <string name="settings_back">Back</string>
+
+    <string name="settings_section_appearance">Appearance &amp; Language</string>
+    <string name="settings_appearance_title">Theme, Palette &amp; LiquidGlass</string>
+    <string name="settings_appearance_summary">%1$s · %2$s</string>
+    <string name="settings_appearance_sheet_title">Appearance &amp; Theme</string>
+    <string name="settings_appearance_preview_title">Live Preview</string>
+    <string name="settings_appearance_preview_subtitle">Vault Glass · M3E Surface</string>
+    <string name="settings_theme_mode">Theme Mode</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_amoled_black">AMOLED Pure Black</string>
+    <string name="settings_amoled_black_desc">Use #000000 canvas in dark mode while preserving elevated cards</string>
+    <string name="settings_color_palette">Color Palette</string>
+    <string name="settings_palette_monet">Dynamic Monet</string>
+    <string name="settings_palette_teal">Vetra Teal</string>
+    <string name="settings_palette_indigo">Obsidian Indigo</string>
+    <string name="settings_palette_amber">Amber Vault</string>
+    <string name="settings_palette_rose">Rose Quartz</string>
+    <string name="settings_glass_effect">LiquidGlass Effect</string>
+    <string name="settings_glass_effect_desc">Frosted floating chrome (auto-disabled in Battery Saver or Reduced Motion)</string>
+    <string name="settings_language">App Language</string>
+    <string name="settings_language_system">Follow System</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_zh">简体中文</string>
+    <string name="settings_favicon_fetch">Fetch Website Icons (Favicon)</string>
+    <string name="settings_favicon_fetch_desc">Opt-in HTTPS-only website icons cached locally (off by default)</string>
+
+    <string name="settings_section_security">Security &amp; Unlock</string>
+    <string name="settings_biometric_title">Biometric Unlock (Class 3 CryptoObject)</string>
+    <string name="settings_biometric_tier">Hardware Keystore Tier: %1$s</string>
+    <string name="settings_biometric_enrolled">Enrolled for %1$s</string>
+    <string name="settings_biometric_not_enrolled">Not enrolled</string>
+    <string name="settings_biometric_enroll">Enroll Biometric</string>
+    <string name="settings_biometric_reenroll">Re-Enroll Biometric</string>
+    <string name="settings_biometric_disable">Disable</string>
+    <string name="settings_master_key_title">Master Key &amp; Rekey</string>
+    <string name="settings_change_master_pw">Change Master Password</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_kdbx3_readonly_hint">Upgrade KDBX 3.1 to KDBX 4.1 first to change master password.</string>
+    <string name="settings_new_master_pw">New Master Password</string>
+    <string name="settings_confirm_master_pw">Confirm New Master Password</string>
+    <string name="settings_attach_keyfile">Attach Keyfile (Optional)</string>
+    <string name="settings_keyfile_selected">Keyfile: %1$s</string>
+    <string name="settings_clear">Clear</string>
+    <string name="settings_rekey_no_keyfile_hint">No keyfile attached: new composite key uses Master Password only.</string>
+    <string name="settings_rekey_with_keyfile_hint">New composite key requires both Master Password and %1$s.</string>
+    <string name="settings_rekey_empty_error">New password cannot be empty</string>
+    <string name="settings_rekey_mismatch_error">Passwords do not match</string>
+    <string name="settings_apply_master_key">Apply New Master Key</string>
+    <string name="settings_anti_surveillance_title">Anti-Surveillance &amp; Auto-Lock</string>
+    <string name="settings_screen_recording_active">Screen Recording: ACTIVE (secrets masked)</string>
+    <string name="settings_screen_recording_armed">Screen Recording Shield: Armed (FLAG_SECURE)</string>
+    <string name="settings_clipboard_delay">Clipboard Auto-Clear (EXTRA_IS_SENSITIVE)</string>
+    <string name="settings_autolock_timeout">Background Auto-Lock Timeout</string>
+    <string name="settings_timeout_immediate">Immediate</string>
+    <string name="settings_timeout_1m">1 min</string>
+    <string name="settings_timeout_5m">5 min</string>
+
+    <string name="settings_section_system">System Integration (Android 15–17)</string>
+    <string name="settings_autofill">Autofill Settings</string>
+    <string name="settings_passkeys">Passkey Settings</string>
+
+    <string name="settings_section_vault">Vault &amp; Storage Tools</string>
+    <string name="settings_saf_binding">SAF Binding: %1$s</string>
+    <string name="settings_local_storage">Storage: App Private KDBX</string>
+    <string name="settings_steam_guard">Steam Guard</string>
+    <string name="settings_dedup">Dedup &amp; Audit</string>
+    <string name="settings_wal_recovery">WAL Recovery</string>
+    <string name="settings_export_kdbx">Export KDBX 4.1</string>
+    <string name="settings_switch_vault">Switch / Bind External .kdbx</string>
+
+    <string name="settings_section_diagnostics">Diagnostics &amp; About</string>
+    <string name="settings_diagnostics_title">Sanitized Diagnostic Log (%1$d / 524288 B)</string>
+    <string name="settings_preview_log">Preview Log</string>
+    <string name="settings_hide_preview">Hide Preview</string>
+    <string name="settings_diagnostics_empty">(No diagnostic events recorded)</string>
+    <string name="settings_done">Done</string>
+    <string name="settings_password_show">Show</string>
+    <string name="settings_password_hide">Hide</string>
+</resources>

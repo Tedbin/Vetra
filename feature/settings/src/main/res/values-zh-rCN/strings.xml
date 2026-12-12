@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">设置</string>
+    <string name="settings_back">返回</string>
+
+    <string name="settings_section_appearance">外观与语言</string>
+    <string name="settings_appearance_title">主题、配色与毛玻璃</string>
+    <string name="settings_appearance_summary">%1$s · %2$s</string>
+    <string name="settings_appearance_sheet_title">外观与主题</string>
+    <string name="settings_appearance_preview_title">实时效果预览</string>
+    <string name="settings_appearance_preview_subtitle">LiquidGlass · M3E 卡片层级</string>
+    <string name="settings_theme_mode">主题模式</string>
+    <string name="settings_theme_system">跟随系统</string>
+    <string name="settings_theme_light">浅色</string>
+    <string name="settings_theme_dark">深色</string>
+    <string name="settings_amoled_black">AMOLED 纯黑模式</string>
+    <string name="settings_amoled_black_desc">深色下使用 #000000 纯黑底色，保留三阶卡片层次</string>
+    <string name="settings_color_palette">主题调色板</string>
+    <string name="settings_palette_monet">动态取色</string>
+    <string name="settings_palette_teal">深海青金</string>
+    <string name="settings_palette_indigo">曜石靛蓝</string>
+    <string name="settings_palette_amber">金库琥珀</string>
+    <string name="settings_palette_rose">蔷薇石英</string>
+    <string name="settings_glass_effect">LiquidGlass 毛玻璃</string>
+    <string name="settings_glass_effect_desc">悬浮壳层使用毛玻璃效果（省电/减弱动画下自动降级）</string>
+    <string name="settings_language">应用语言</string>
+    <string name="settings_language_system">跟随系统</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_zh">简体中文</string>
+    <string name="settings_favicon_fetch">获取网站图标（Favicon）</string>
+    <string name="settings_favicon_fetch_desc">仅通过 HTTPS 按需拉取并缓存于本地（默认关闭）</string>
+
+    <string name="settings_section_security">安全与解锁</string>
+    <string name="settings_biometric_title">生物识别解锁（Class 3 CryptoObject）</string>
+    <string name="settings_biometric_tier">硬件密钥库等级：%1$s</string>
+    <string name="settings_biometric_enrolled">已为 %1$s 绑定</string>
+    <string name="settings_biometric_not_enrolled">尚未绑定</string>
+    <string name="settings_biometric_enroll">绑定生物识别</string>
+    <string name="settings_biometric_reenroll">重新绑定生物识别</string>
+    <string name="settings_biometric_disable">停用</string>
+    <string name="settings_master_key_title">主密钥与修改密码</string>
+    <string name="settings_change_master_pw">修改主密码</string>
+    <string name="settings_cancel">取消</string>
+    <string name="settings_kdbx3_readonly_hint">请先将 KDBX 3.1 升级为 KDBX 4.1 后再修改主密码。</string>
+    <string name="settings_new_master_pw">新主密码</string>
+    <string name="settings_confirm_master_pw">确认新主密码</string>
+    <string name="settings_attach_keyfile">附加密钥文件（可选）</string>
+    <string name="settings_keyfile_selected">密钥文件：%1$s</string>
+    <string name="settings_clear">清除</string>
+    <string name="settings_rekey_no_keyfile_hint">未附加密钥文件：新复合密钥仅使用主密码。</string>
+    <string name="settings_rekey_with_keyfile_hint">新复合密钥将同时需要主密码与 %1$s。</string>
+    <string name="settings_rekey_empty_error">新密码不能为空</string>
+    <string name="settings_rekey_mismatch_error">两次输入的密码不一致</string>
+    <string name="settings_apply_master_key">应用新主密钥</string>
+    <string name="settings_anti_surveillance_title">防偷窥与自动锁库</string>
+    <string name="settings_screen_recording_active">录屏状态：正在录屏（敏感内容已遮蔽）</string>
+    <string name="settings_screen_recording_armed">防录屏护盾：已启用（FLAG_SECURE）</string>
+    <string name="settings_clipboard_delay">剪贴板自动清空（EXTRA_IS_SENSITIVE）</string>
+    <string name="settings_autolock_timeout">后台自动锁库超时</string>
+    <string name="settings_timeout_immediate">立即锁库</string>
+    <string name="settings_timeout_1m">1 分钟</string>
+    <string name="settings_timeout_5m">5 分钟</string>
+
+    <string name="settings_section_system">系统集成（Android 15–17）</string>
+    <string name="settings_autofill">自动填充设置</string>
+    <string name="settings_passkeys">通行密钥设置</string>
+
+    <string name="settings_section_vault">密码库与存储工具</string>
+    <string name="settings_saf_binding">SAF 绑定：%1$s</string>
+    <string name="settings_local_storage">存储位置：应用私有 KDBX</string>
+    <string name="settings_steam_guard">Steam 令牌</string>
+    <string name="settings_dedup">去重与审计</string>
+    <string name="settings_wal_recovery">WAL 恢复向导</string>
+    <string name="settings_export_kdbx">导出标准 KDBX 4.1</string>
+    <string name="settings_switch_vault">切换 / 绑定外部 .kdbx</string>
+
+    <string name="settings_section_diagnostics">诊断与关于</string>
+    <string name="settings_diagnostics_title">脱敏诊断日志（%1$d / 524288 B）</string>
+    <string name="settings_preview_log">预览日志</string>
+    <string name="settings_hide_preview">隐藏预览</string>
+    <string name="settings_diagnostics_empty">（暂无诊断事件记录）</string>
+    <string name="settings_done">完成</string>
+    <string name="settings_password_show">显示</string>
+    <string name="settings_password_hide">隐藏</string>
+</resources>

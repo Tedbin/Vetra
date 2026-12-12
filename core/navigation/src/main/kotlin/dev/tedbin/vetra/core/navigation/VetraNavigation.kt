@@ -15,6 +15,16 @@ import com.slack.circuit.overlay.OverlayHost
 import kotlinx.serialization.Serializable
 
 /**
+ * 4-Tab golden top-level navigation model (Blueprint Section 3.1).
+ */
+enum class VetraTopLevelTab(val rootRoute: VetraRoute) {
+    VAULT(VaultListKey),
+    AUTHENTICATOR(AuthenticatorKey),
+    SECURITY(SecurityCenterKey),
+    SETTINGS(SettingsKey),
+}
+
+/**
  * Type-safe Nav3 routes for Vetra.
  *
  * Security invariant: routes NEVER carry plaintext passwords, secrets, or entry drafts so
@@ -35,6 +45,18 @@ data class UnlockKey(val pendingTargetUuid: String? = null) : VetraRoute {
 data object VaultListKey : VetraRoute
 
 @Serializable
+data object AuthenticatorKey : VetraRoute
+
+@Serializable
+data object SecurityCenterKey : VetraRoute
+
+@Serializable
+data object PasskeyManagerKey : VetraRoute
+
+@Serializable
+data class ScannerKey(val mode: String = "TOTP") : VetraRoute
+
+@Serializable
 data class EntryDetailKey(val entryUuid: String) : VetraRoute
 
 @Serializable
@@ -52,6 +74,19 @@ data object SettingsKey : VetraRoute
 @Serializable
 data class WalRecoveryKey(val vaultId: String) : VetraRoute {
     override val requiresUnlockedVault: Boolean = false
+}
+
+fun VetraRoute.toTopLevelTabOrNull(): VetraTopLevelTab? = when (this) {
+    VaultListKey -> VetraTopLevelTab.VAULT
+    AuthenticatorKey, SteamKey -> VetraTopLevelTab.AUTHENTICATOR
+    SecurityCenterKey, DedupKey, PasskeyManagerKey -> VetraTopLevelTab.SECURITY
+    SettingsKey -> VetraTopLevelTab.SETTINGS
+    else -> null
+}
+
+fun VetraRoute.showsTopLevelChrome(): Boolean = when (this) {
+    VaultListKey, AuthenticatorKey, SecurityCenterKey, SettingsKey -> true
+    else -> false
 }
 
 /**
@@ -78,6 +113,10 @@ fun sanitizeBackStackForLockState(
 internal fun encodeVetraRoute(route: VetraRoute): String = when (route) {
     is UnlockKey -> "unlock:${route.pendingTargetUuid.orEmpty()}"
     VaultListKey -> "vault_list"
+    AuthenticatorKey -> "authenticator"
+    SecurityCenterKey -> "security_center"
+    PasskeyManagerKey -> "passkey_manager"
+    is ScannerKey -> "scanner:${route.mode}"
     is EntryDetailKey -> "entry_detail:${route.entryUuid}"
     is EntryEditKey -> "entry_edit:${route.entryUuid.orEmpty()}|${route.groupUuid.orEmpty()}"
     SteamKey -> "steam"
@@ -88,6 +127,10 @@ internal fun encodeVetraRoute(route: VetraRoute): String = when (route) {
 
 internal fun decodeVetraRoute(token: String): VetraRoute? = when {
     token == "vault_list" -> VaultListKey
+    token == "authenticator" -> AuthenticatorKey
+    token == "security_center" -> SecurityCenterKey
+    token == "passkey_manager" -> PasskeyManagerKey
+    token.startsWith("scanner:") -> ScannerKey(token.removePrefix("scanner:").ifEmpty { "TOTP" })
     token == "steam" -> SteamKey
     token == "dedup" -> DedupKey
     token == "settings" -> SettingsKey

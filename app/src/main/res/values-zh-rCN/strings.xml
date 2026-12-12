@@ -1,6 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Vetra 密码库</string>
+    <string name="app_name">Vetra</string>
     <string name="autofill_service_label">Vetra 自动填充</string>
     <string name="passkey_service_label">Vetra 通行密钥</string>
+
+    <!-- 4-Tab Navigation -->
+    <string name="nav_tab_vault">密码库</string>
+    <string name="nav_tab_authenticator">验证器</string>
+    <string name="nav_tab_security">安全</string>
+    <string name="nav_tab_settings">设置</string>
+    <string name="nav_action_lock">锁库</string>
+    <string name="nav_action_add_entry">新建</string>
+    <string name="nav_action_add_token">添加令牌</string>
+    <string name="nav_action_resolve">处理</string>
+    <string name="conflict_banner_default">云端与本地修改产生分歧</string>
+
+    <!-- Expanded Two-Pane Empty State -->
+    <string name="two_pane_empty_title">选择一条凭据以查看详情</string>
+    <string name="two_pane_empty_subtitle">在您主动打开条目之前，所有敏感信息将保持遮蔽以防肩窥。</string>
+
+    <!-- Top-Level Authenticator & Security Center Bridge -->
+    <string name="authenticator_title">验证器</string>
+    <string name="authenticator_filter_all">全部</string>
+    <string name="authenticator_filter_totp">TOTP</string>
+    <string name="authenticator_filter_steam">Steam</string>
+    <string name="authenticator_open_steam_guard">打开 Steam 令牌</string>
+    <string name="authenticator_empty">暂无 TOTP 或 Steam 令牌。可在条目中添加 TOTP 密钥或导入 Steam .maFile。</string>
+    <string name="authenticator_copied">验证码已复制</string>
+
+    <string name="security_center_title">安全中心</string>
+    <string name="security_score_label">密码库健康评分</string>
+    <string name="security_metric_weak">弱密码</string>
+    <string name="security_metric_reused">复用密码</string>
+    <string name="security_metric_old">超期未改</string>
+    <string name="security_metric_expiring">已过期或即将过期</string>
+    <string name="security_metric_http">不安全 HTTP</string>
+    <string name="security_metric_no_2fa">缺少两步验证</string>
+    <string name="security_action_dedup">去重与合并</string>
+    <string name="security_action_passkeys">通行密钥总览</string>
+    <string name="security_passkeys_count">已存储 %1$d 个通行密钥</string>
 </resources>

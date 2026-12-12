@@ -1,8 +1,10 @@
 package dev.tedbin.vetra
 
+import android.app.LocaleManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.LocaleList
 import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
@@ -14,7 +16,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraTheme
+import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.DiagnosticCategory
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
 import dev.tedbin.vetra.core.session.ScreenRecordingGuard
@@ -72,12 +77,23 @@ class MainActivity(
 
         setContent {
             val isScreenRecording by screenRecordingGuard.isScreenRecording.collectAsState()
-            VetraTheme {
+            val prefs = prefsState.value
+            val themeMode = runCatching { VetraThemeMode.valueOf(prefs.themeMode) }
+                .getOrDefault(VetraThemeMode.SYSTEM)
+            val colorPalette = runCatching { VetraColorPalette.valueOf(prefs.colorPalette) }
+                .getOrDefault(VetraColorPalette.DYNAMIC_MONET)
+
+            VetraTheme(
+                themeMode = themeMode,
+                amoledBlack = prefs.amoledBlack,
+                colorPalette = colorPalette,
+                glassEnabled = prefs.glassEffectEnabled,
+            ) {
                 VetraNavHost(
                     controller = controller,
                     sessionController = sessionController,
                     diagnosticLog = diagnosticLog,
-                    prefs = prefsState.value,
+                    prefs = prefs,
                     isScreenRecordingActive = isScreenRecording,
                     selectedKeyfileName = docLaunchers.selectedKeyfileNameState.value,
                     pendingEncryptedMaFileName = docLaunchers.pendingEncryptedMaFileNameState.value,
@@ -90,19 +106,7 @@ class MainActivity(
                     unlockError = unlockErrorState.value,
                     onUnlockWithPassword = { chars -> handleUnlockWithPassword(chars) },
                     onUnlockWithBiometric = { handleUnlockWithBiometric() },
-                    onCreateNewVault = { name, chars, preset ->
-                        lifecycleScope.launch {
-                            isUnlockingState.value = true
-                            unlockErrorState.value = null
-                            controller.createNewVault(name, chars, docLaunchers.selectedKeyfileBytes, preset)
-                                .onSuccess {
-                                    prefsState.value = controller.prefsStore.read()
-                                    docLaunchers.clearSelectedKeyfile()
-                                }
-                                .onFailure { err -> unlockErrorState.value = err.message ?: "Create failed" }
-                            isUnlockingState.value = false
-                        }
-                    },
+                    onCreateNewVault = { name, chars, preset -> handleCreateNewVault(name, chars, preset) },
                     onPickKeyfile = { docLaunchers.launchPickKeyfile() },
                     onClearKeyfile = { docLaunchers.clearSelectedKeyfile() },
                     onPickExternalKdbx = { docLaunchers.launchPickExternalKdbx() },
@@ -115,36 +119,35 @@ class MainActivity(
                         )
                     },
                     onEnrollBiometric = { handleEnrollBiometric() },
-                    onDisableBiometric = {
-                        lifecycleScope.launch {
-                            withContext(Dispatchers.IO) {
-                                controller.biometricKeyStore.clearSlot(prefsState.value.activeVaultId)
-                            }
-                            biometricRefreshNonce.intValue += 1
-                            settingsStatusState.value = "Biometric unlock disabled"
-                            settingsErrorState.value = null
-                        }
-                    },
-                    onRekeyMasterPassword = { newChars, preset ->
-                        lifecycleScope.launch {
-                            settingsStatusState.value = null
-                            settingsErrorState.value = null
-                            val keyfileCopy = docLaunchers.selectedKeyfileBytes?.copyOf()
-                            controller.rekeyMasterPassword(newChars, keyfileCopy, preset)
-                                .onSuccess {
-                                    docLaunchers.clearSelectedKeyfile()
-                                    biometricRefreshNonce.intValue += 1
-                                    settingsStatusState.value = "Master key updated (re-enroll biometric if needed)"
-                                }
-                                .onFailure { err -> settingsErrorState.value = err.message ?: "Rekey failed" }
-                        }
-                    },
+                    onDisableBiometric = { handleDisableBiometric() },
+                    onRekeyMasterPassword = { newChars, preset -> handleRekey(newChars, preset) },
                     onClipboardDelayChanged = { sec ->
                         controller.prefsStore.updateClipboardClearDelaySec(sec)
                         prefsState.value = controller.prefsStore.read()
                     },
                     onAutoLockTimeoutChanged = { sec ->
                         controller.prefsStore.updateAutoLockBackgroundTimeoutSec(sec)
+                        prefsState.value = controller.prefsStore.read()
+                    },
+                    onThemeModeChanged = { mode ->
+                        controller.prefsStore.updateAppearance(themeMode = mode.name)
+                        prefsState.value = controller.prefsStore.read()
+                    },
+                    onAmoledBlackChanged = { enabled ->
+                        controller.prefsStore.updateAppearance(amoledBlack = enabled)
+                        prefsState.value = controller.prefsStore.read()
+                    },
+                    onColorPaletteChanged = { palette ->
+                        controller.prefsStore.updateAppearance(colorPalette = palette.name)
+                        prefsState.value = controller.prefsStore.read()
+                    },
+                    onGlassEffectChanged = { enabled ->
+                        controller.prefsStore.updateAppearance(glassEffectEnabled = enabled)
+                        prefsState.value = controller.prefsStore.read()
+                    },
+                    onLanguageTagChanged = { tag -> applyAppLanguage(tag) },
+                    onFaviconFetchChanged = { enabled ->
+                        controller.prefsStore.updateFaviconFetchEnabled(enabled)
                         prefsState.value = controller.prefsStore.read()
                     },
                     onOpenAutofillSettings = { openSystemAutofillSettings() },
@@ -188,6 +191,59 @@ class MainActivity(
         docLaunchers.close()
         clipboardManager.close()
         super.onDestroy()
+    }
+
+    private fun applyAppLanguage(languageTag: String) {
+        controller.prefsStore.updateAppearance(languageTag = languageTag)
+        prefsState.value = controller.prefsStore.read()
+        val localeManager = getSystemService(LocaleManager::class.java)
+        if (localeManager != null) {
+            localeManager.applicationLocales = if (languageTag.isBlank()) {
+                LocaleList.getEmptyLocaleList()
+            } else {
+                LocaleList.forLanguageTags(languageTag)
+            }
+        }
+    }
+
+    private fun handleCreateNewVault(name: String, chars: CharArray, preset: KdfPreset) {
+        lifecycleScope.launch {
+            isUnlockingState.value = true
+            unlockErrorState.value = null
+            controller.createNewVault(name, chars, docLaunchers.selectedKeyfileBytes, preset)
+                .onSuccess {
+                    prefsState.value = controller.prefsStore.read()
+                    docLaunchers.clearSelectedKeyfile()
+                }
+                .onFailure { err -> unlockErrorState.value = err.message ?: "Create failed" }
+            isUnlockingState.value = false
+        }
+    }
+
+    private fun handleDisableBiometric() {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                controller.biometricKeyStore.clearSlot(prefsState.value.activeVaultId)
+            }
+            biometricRefreshNonce.intValue += 1
+            settingsStatusState.value = "Biometric unlock disabled"
+            settingsErrorState.value = null
+        }
+    }
+
+    private fun handleRekey(newChars: CharArray, preset: KdfPreset) {
+        lifecycleScope.launch {
+            settingsStatusState.value = null
+            settingsErrorState.value = null
+            val keyfileCopy = docLaunchers.selectedKeyfileBytes?.copyOf()
+            controller.rekeyMasterPassword(newChars, keyfileCopy, preset)
+                .onSuccess {
+                    docLaunchers.clearSelectedKeyfile()
+                    biometricRefreshNonce.intValue += 1
+                    settingsStatusState.value = "Master key updated (re-enroll biometric if needed)"
+                }
+                .onFailure { err -> settingsErrorState.value = err.message ?: "Rekey failed" }
+        }
     }
 
     private fun handleUnlockWithPassword(chars: CharArray) {

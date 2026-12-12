@@ -3,4 +3,40 @@
     <string name="app_name">Vetra</string>
     <string name="autofill_service_label">Vetra Autofill</string>
     <string name="passkey_service_label">Vetra Passkeys</string>
+
+    <!-- 4-Tab Navigation -->
+    <string name="nav_tab_vault">Vault</string>
+    <string name="nav_tab_authenticator">Authenticator</string>
+    <string name="nav_tab_security">Security</string>
+    <string name="nav_tab_settings">Settings</string>
+    <string name="nav_action_lock">Lock</string>
+    <string name="nav_action_add_entry">New</string>
+    <string name="nav_action_add_token">Add Token</string>
+    <string name="nav_action_resolve">Resolve</string>
+    <string name="conflict_banner_default">Cloud &amp; local edits diverged</string>
+
+    <!-- Expanded Two-Pane Empty State -->
+    <string name="two_pane_empty_title">Select an item to view</string>
+    <string name="two_pane_empty_subtitle">Secrets stay concealed until you explicitly open an entry.</string>
+
+    <!-- Top-Level Authenticator & Security Center Bridge -->
+    <string name="authenticator_title">Authenticator</string>
+    <string name="authenticator_filter_all">All</string>
+    <string name="authenticator_filter_totp">TOTP</string>
+    <string name="authenticator_filter_steam">Steam</string>
+    <string name="authenticator_open_steam_guard">Open Steam Guard</string>
+    <string name="authenticator_empty">No TOTP or Steam Guard tokens yet. Add a TOTP secret to an entry or import a Steam .maFile.</string>
+    <string name="authenticator_copied">Code copied</string>
+
+    <string name="security_center_title">Security Center</string>
+    <string name="security_score_label">Vault Health Score</string>
+    <string name="security_metric_weak">Weak Passwords</string>
+    <string name="security_metric_reused">Reused Passwords</string>
+    <string name="security_metric_old">Old Passwords</string>
+    <string name="security_metric_expiring">Expired / Expiring</string>
+    <string name="security_metric_http">Insecure HTTP</string>
+    <string name="security_metric_no_2fa">Missing 2FA</string>
+    <string name="security_action_dedup">Dedup &amp; Merge</string>
+    <string name="security_action_passkeys">Passkey Overview</string>
+    <string name="security_passkeys_count">%1$d Passkeys stored</string>
 </resources>
