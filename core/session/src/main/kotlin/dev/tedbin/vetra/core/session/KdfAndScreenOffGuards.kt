@@ -9,6 +9,7 @@ import dev.tedbin.vetra.core.model.KdbxHeaderInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -85,6 +86,10 @@ class ScreenOffLockReceiver(
                 pendingResult.finish()
             }
         }
+    }
+
+    fun close() {
+        scope.cancel()
     }
 
     companion object {

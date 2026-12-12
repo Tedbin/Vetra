@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.net.URI
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.HttpsURLConnection
 
@@ -28,7 +27,7 @@ class HttpsAssetLinksFetcher(
             val cleanHost = normalizeRpIdHost(rpId)
                 ?: error("Invalid RP ID host")
             val uri = URI("https", cleanHost, "/.well-known/assetlinks.json", null)
-            val conn = (URL(uri.toASCIIString()).openConnection() as? HttpsURLConnection)
+            val conn = (uri.toURL().openConnection() as? HttpsURLConnection)
                 ?: error("HTTPS connection required for DAL verification")
             conn.instanceFollowRedirects = false
             conn.requestMethod = "GET"
@@ -69,13 +68,14 @@ class HttpsAssetLinksFetcher(
  * - HTTPS-only `/.well-known/assetlinks.json` retrieval (no redirects, 64 KiB cap)
  * - Exact `delegate_permission/common.get_login_creds` relation
  * - `namespace == "android_app"`, exact `package_name`, and normalized 64-hex SHA-256 cert fingerprint
- * - Bounded TTL cache (15 min verified, 2 min rejected)
+ * - Bounded TTL cache (max 256 entries; 15 min verified, 2 min rejected)
  */
 class DalVerifier(
     private val fetcher: AssetLinksFetcher = HttpsAssetLinksFetcher(),
     private val clockEpochMs: () -> Long = { System.currentTimeMillis() },
     private val verifiedTtlMs: Long = 15L * 60L * 1000L,
     private val rejectedTtlMs: Long = 2L * 60L * 1000L,
+    private val maxCacheEntries: Int = MAX_CACHE_ENTRIES,
 ) {
     private data class CacheEntry(
         val result: DalVerificationResult,
@@ -118,6 +118,7 @@ class DalVerifier(
             DalVerificationResult.Rejected("No matching DAL statement for $cleanPkg on $cleanHost")
         }
         val ttl = if (verified) verifiedTtlMs else rejectedTtlMs
+        pruneCacheIfNeeded(now)
         cache[cacheKey] = CacheEntry(result, now + ttl)
         return result
     }
@@ -126,8 +127,18 @@ class DalVerifier(
         cache.clear()
     }
 
+    private fun pruneCacheIfNeeded(now: Long) {
+        if (cache.size < maxCacheEntries) return
+        cache.entries.removeIf { it.value.expiresAtMs <= now }
+        while (cache.size >= maxCacheEntries) {
+            val oldestKey = cache.entries.minByOrNull { it.value.expiresAtMs }?.key ?: break
+            cache.remove(oldestKey)
+        }
+    }
+
     companion object {
         const val REQUIRED_RELATION = "delegate_permission/common.get_login_creds"
+        const val MAX_CACHE_ENTRIES = 256
 
         fun normalizeSha256Fingerprint(raw: String): String? {
             val cleaned = raw.replace(":", "").replace(" ", "").trim().uppercase()
@@ -157,13 +168,17 @@ class DalVerifier(
 internal fun normalizeRpIdHost(rpId: String): String? {
     val trimmed = rpId.trim().lowercase().trimEnd('.')
     if (trimmed.isEmpty() || trimmed.length > 253) return null
-    if (trimmed.contains('/') || trimmed.contains(':') || trimmed.contains('@') || trimmed.contains(' ')) {
-        return null
-    }
     if (trimmed.all { it.isDigit() || it == '.' }) return null
     if (!trimmed.contains('.')) return null
     val labels = trimmed.split('.')
-    if (labels.any { it.isEmpty() || it.length > 63 || it.startsWith('-') || it.endsWith('-') }) {
+    if (labels.any { label ->
+            label.isEmpty() ||
+                label.length > 63 ||
+                label.startsWith('-') ||
+                label.endsWith('-') ||
+                !label.all { ch -> ch in 'a'..'z' || ch in '0'..'9' || ch == '-' }
+        }
+    ) {
         return null
     }
     return trimmed
@@ -197,15 +212,19 @@ internal fun parseAssetLinksStatements(json: String): List<AssetLinkStatement>? 
     }
 }
 
-private class MinimalJsonParser(private val src: String) {
+private class MinimalJsonParser(
+    private val src: String,
+    private val maxDepth: Int = 16,
+) {
     private var pos = 0
 
-    fun parseValue(): Any? {
+    fun parseValue(depth: Int = 0): Any? {
+        if (depth > maxDepth) error("JSON nesting depth exceeds $maxDepth")
         skipWs()
         if (pos >= src.length) error("Unexpected EOF")
         return when (src[pos]) {
-            '[' -> parseArray()
-            '{' -> parseObject()
+            '[' -> parseArray(depth + 1)
+            '{' -> parseObject(depth + 1)
             '"' -> parseString()
             't' -> parseLiteral("true", true)
             'f' -> parseLiteral("false", false)
@@ -214,7 +233,7 @@ private class MinimalJsonParser(private val src: String) {
         }
     }
 
-    private fun parseArray(): List<Any?> {
+    private fun parseArray(depth: Int): List<Any?> {
         expect('[')
         val list = mutableListOf<Any?>()
         skipWs()
@@ -223,7 +242,7 @@ private class MinimalJsonParser(private val src: String) {
             return list
         }
         while (true) {
-            list.add(parseValue())
+            list.add(parseValue(depth))
             skipWs()
             when (peek()) {
                 ',' -> pos++
@@ -236,7 +255,7 @@ private class MinimalJsonParser(private val src: String) {
         }
     }
 
-    private fun parseObject(): Map<String, Any?> {
+    private fun parseObject(depth: Int): Map<String, Any?> {
         expect('{')
         val map = LinkedHashMap<String, Any?>()
         skipWs()
@@ -249,7 +268,7 @@ private class MinimalJsonParser(private val src: String) {
             val key = parseString()
             skipWs()
             expect(':')
-            val value = parseValue()
+            val value = parseValue(depth)
             map[key] = value
             skipWs()
             when (peek()) {
@@ -280,6 +299,7 @@ private class MinimalJsonParser(private val src: String) {
                         'r' -> sb.append('\r')
                         't' -> sb.append('\t')
                         'u' -> {
+                            if (pos + 4 > src.length) error("Truncated unicode escape")
                             val hex = src.substring(pos, pos + 4)
                             sb.append(hex.toInt(16).toChar())
                             pos += 4

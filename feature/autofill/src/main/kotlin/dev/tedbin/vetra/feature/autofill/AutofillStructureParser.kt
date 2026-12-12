@@ -8,6 +8,7 @@ import android.view.autofill.AutofillId
 data class ParsedAutofillForm(
     val packageName: String?,
     val webDomain: String?,
+    val webScheme: String? = null,
     val usernameIds: List<AutofillId>,
     val passwordIds: List<AutofillId>,
     val otpIds: List<AutofillId>,
@@ -17,6 +18,9 @@ data class ParsedAutofillForm(
 
     val hasFillableFields: Boolean
         get() = usernameIds.isNotEmpty() || passwordIds.isNotEmpty() || otpIds.isNotEmpty()
+
+    val isHttpsWebDomain: Boolean
+        get() = !webDomain.isNullOrBlank() && webScheme.equals("https", ignoreCase = true)
 }
 
 enum class AutofillFieldKind {
@@ -88,13 +92,19 @@ object AutofillStructureParser {
         val passwordIds = mutableListOf<AutofillId>()
         val otpIds = mutableListOf<AutofillId>()
         var webDomain: String? = null
+        var webScheme: String? = null
         val pkgName = structure.activityComponent?.packageName
 
         for (i in 0 until structure.windowNodeCount) {
             val root = structure.getWindowNodeAt(i).rootViewNode ?: continue
             traverseNode(
                 node = root,
-                onDomain = { domain -> if (webDomain == null && domain.isNotBlank()) webDomain = domain },
+                onDomain = { domain, scheme ->
+                    if (webDomain == null && domain.isNotBlank()) {
+                        webDomain = domain
+                        webScheme = scheme
+                    }
+                },
                 usernameIds = usernameIds,
                 passwordIds = passwordIds,
                 otpIds = otpIds,
@@ -103,6 +113,7 @@ object AutofillStructureParser {
         return ParsedAutofillForm(
             packageName = pkgName,
             webDomain = webDomain,
+            webScheme = webScheme,
             usernameIds = usernameIds,
             passwordIds = passwordIds,
             otpIds = otpIds,
@@ -111,12 +122,15 @@ object AutofillStructureParser {
 
     private fun traverseNode(
         node: AssistStructure.ViewNode,
-        onDomain: (String) -> Unit,
+        onDomain: (String, String?) -> Unit,
         usernameIds: MutableList<AutofillId>,
         passwordIds: MutableList<AutofillId>,
         otpIds: MutableList<AutofillId>,
     ) {
-        node.webDomain?.let(onDomain)
+        val domain = node.webDomain
+        if (!domain.isNullOrBlank()) {
+            onDomain(domain, node.webScheme)
+        }
         val autofillId = node.autofillId
         if (autofillId != null && node.visibility == View.VISIBLE) {
             val attrs = node.htmlInfo?.attributes.orEmpty()

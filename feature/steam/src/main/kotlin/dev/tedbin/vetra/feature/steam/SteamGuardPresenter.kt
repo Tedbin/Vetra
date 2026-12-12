@@ -10,7 +10,11 @@ import androidx.compose.runtime.setValue
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.model.SteamGuardMetadata
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class SteamGuardUiState(
@@ -40,6 +44,8 @@ fun SteamGuardPresenter(
     timeAligner: SteamTimeAligner = remember { SteamTimeAligner() },
     confirmationClient: SteamConfirmationClient = remember { SteamConfirmationClient() },
     initialNowEpochSec: Long = System.currentTimeMillis() / 1000L,
+    enableTicker: Boolean = true,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): SteamGuardUiState {
     var accounts by remember(handle) { mutableStateOf<List<SteamGuardMetadata>>(emptyList()) }
     var selectedUuid by remember(handle) { mutableStateOf<String?>(null) }
@@ -52,6 +58,14 @@ fun SteamGuardPresenter(
     var nowEpochSec by remember(handle) { mutableStateOf(initialNowEpochSec) }
     var reloadTick by remember(handle) { mutableStateOf(0) }
 
+    LaunchedEffect(handle, enableTicker) {
+        if (!enableTicker) return@LaunchedEffect
+        while (true) {
+            delay(1_000L)
+            nowEpochSec = System.currentTimeMillis() / 1000L
+        }
+    }
+
     LaunchedEffect(handle, reloadTick) {
         if (handle.isLocked()) {
             accounts = emptyList()
@@ -60,7 +74,7 @@ fun SteamGuardPresenter(
             return@LaunchedEffect
         }
         runCatching {
-            val loaded = handle.listSteamAccounts()
+            val loaded = withContext(ioDispatcher) { handle.listSteamAccounts() }
             accounts = loaded
             if (selectedUuid == null || loaded.none { it.entryUuid == selectedUuid }) {
                 selectedUuid = loaded.firstOrNull()?.entryUuid
@@ -77,11 +91,13 @@ fun SteamGuardPresenter(
             return@LaunchedEffect
         }
         runCatching {
-            val snapshots = handle.computeOtpBatch(
-                entryUuids = accounts.map { it.entryUuid },
-                nowEpochSec = nowEpochSec,
-                steamTimeOffsetSec = timeOffsetSec,
-            )
+            val snapshots = withContext(ioDispatcher) {
+                handle.computeOtpBatch(
+                    entryUuids = accounts.map { it.entryUuid },
+                    nowEpochSec = nowEpochSec,
+                    steamTimeOffsetSec = timeOffsetSec,
+                )
+            }
             codes = snapshots.associateBy { it.entryUuid }
         }
     }
@@ -111,12 +127,13 @@ fun SteamGuardPresenter(
                 SteamGuardEvent.RefreshConfirmations -> {
                     val account = accounts.firstOrNull { it.entryUuid == selectedUuid } ?: return@collect
                     isBusy = true
+                    val aligned = timeAligner.alignedNowEpochSec(timeOffsetSec)
                     confirmationClient.fetchConfirmations(
                         handle = handle,
                         entryUuid = account.entryUuid,
                         steamId = account.steamId,
                         deviceId = account.deviceId,
-                        alignedTimeSec = nowEpochSec + timeOffsetSec,
+                        alignedTimeSec = aligned,
                     ).onSuccess { list ->
                         confirmations = list
                         statusMessage = "${list.size} pending confirmation(s)"
@@ -129,6 +146,7 @@ fun SteamGuardPresenter(
                 is SteamGuardEvent.RespondConfirmation -> {
                     val account = accounts.firstOrNull { it.entryUuid == selectedUuid } ?: return@collect
                     isBusy = true
+                    val aligned = timeAligner.alignedNowEpochSec(timeOffsetSec)
                     confirmationClient.respondToConfirmation(
                         handle = handle,
                         entryUuid = account.entryUuid,
@@ -136,7 +154,7 @@ fun SteamGuardPresenter(
                         deviceId = account.deviceId,
                         confirmation = event.item,
                         allow = event.allow,
-                        alignedTimeSec = nowEpochSec + timeOffsetSec,
+                        alignedTimeSec = aligned,
                     ).onSuccess { ok ->
                         if (ok) {
                             confirmations = confirmations.filterNot { it.id == event.item.id }

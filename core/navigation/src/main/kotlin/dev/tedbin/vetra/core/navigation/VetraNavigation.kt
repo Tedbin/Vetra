@@ -2,7 +2,11 @@ package dev.tedbin.vetra.core.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.navigation3.runtime.NavKey
 import com.slack.circuit.overlay.ContentWithOverlays
 import com.slack.circuit.overlay.LocalOverlayHost
@@ -69,6 +73,62 @@ fun sanitizeBackStackForLockState(
         ?: (top as? UnlockKey)?.pendingTargetUuid
     backStack.clear()
     backStack.add(UnlockKey(pendingTargetUuid = safeTargetUuid))
+}
+
+internal fun encodeVetraRoute(route: VetraRoute): String = when (route) {
+    is UnlockKey -> "unlock:${route.pendingTargetUuid.orEmpty()}"
+    VaultListKey -> "vault_list"
+    is EntryDetailKey -> "entry_detail:${route.entryUuid}"
+    is EntryEditKey -> "entry_edit:${route.entryUuid.orEmpty()}|${route.groupUuid.orEmpty()}"
+    SteamKey -> "steam"
+    DedupKey -> "dedup"
+    SettingsKey -> "settings"
+    is WalRecoveryKey -> "wal_recovery:${route.vaultId}"
+}
+
+internal fun decodeVetraRoute(token: String): VetraRoute? = when {
+    token == "vault_list" -> VaultListKey
+    token == "steam" -> SteamKey
+    token == "dedup" -> DedupKey
+    token == "settings" -> SettingsKey
+    token.startsWith("unlock:") -> UnlockKey(token.removePrefix("unlock:").ifEmpty { null })
+    token.startsWith("entry_detail:") -> {
+        val uuid = token.removePrefix("entry_detail:")
+        if (uuid.isNotEmpty()) EntryDetailKey(uuid) else null
+    }
+    token.startsWith("entry_edit:") -> {
+        val parts = token.removePrefix("entry_edit:").split("|", limit = 2)
+        EntryEditKey(
+            entryUuid = parts.getOrNull(0)?.ifEmpty { null },
+            groupUuid = parts.getOrNull(1)?.ifEmpty { null },
+        )
+    }
+    token.startsWith("wal_recovery:") -> {
+        val id = token.removePrefix("wal_recovery:")
+        if (id.isNotEmpty()) WalRecoveryKey(id) else null
+    }
+    else -> null
+}
+
+/**
+ * Process-death-safe Nav3 back stack persisted via `rememberSaveable` storing only opaque route
+ * tokens (zero secrets) and immediately sanitized when restored while locked.
+ */
+@Composable
+fun rememberSaveableVetraBackStack(
+    initialRoute: VetraRoute = UnlockKey(),
+): SnapshotStateList<VetraRoute> = rememberSaveable(
+    saver = Saver<SnapshotStateList<VetraRoute>, ArrayList<String>>(
+        save = { stack -> ArrayList(stack.map(::encodeVetraRoute)) },
+        restore = { tokens ->
+            val restored = tokens.mapNotNull(::decodeVetraRoute)
+            mutableStateListOf<VetraRoute>().apply {
+                if (restored.isEmpty()) add(initialRoute) else addAll(restored)
+            }
+        },
+    ),
+) {
+    mutableStateListOf(initialRoute)
 }
 
 /**

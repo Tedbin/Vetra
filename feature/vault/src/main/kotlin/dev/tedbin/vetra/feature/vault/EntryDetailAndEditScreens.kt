@@ -7,7 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -25,6 +26,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryKind
 
 @Composable
@@ -168,21 +170,25 @@ fun EntryDetailScreen(
 fun EntryEditScreen(
     existingEntryUuid: String?,
     defaultGroupUuid: String,
-    initialTitle: String = "",
-    initialUsername: String = "",
-    initialUrl: String = "",
-    initialNotes: String = "",
+    existingDetail: EntryDetail? = null,
+    initialTitle: String = existingDetail?.summary?.title ?: "",
+    initialUsername: String = existingDetail?.username ?: "",
+    initialUrl: String = existingDetail?.summary?.urls?.firstOrNull() ?: "",
+    initialNotes: String = existingDetail?.notes ?: "",
     state: EntryEditUiState,
     onEvent: (EntryEditEvent) -> Unit,
     onCancelClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var title by remember(existingEntryUuid) { mutableStateOf(initialTitle) }
-    var username by remember(existingEntryUuid) { mutableStateOf(initialUsername) }
-    var url by remember(existingEntryUuid) { mutableStateOf(initialUrl) }
-    var notes by remember(existingEntryUuid) { mutableStateOf(initialNotes) }
-    val passwordState = rememberTextFieldState()
-    val totpState = rememberTextFieldState()
+    val formKey = existingDetail?.summary?.uuid ?: existingEntryUuid
+    var title by remember(formKey) { mutableStateOf(initialTitle) }
+    var username by remember(formKey) { mutableStateOf(initialUsername) }
+    var url by remember(formKey) { mutableStateOf(initialUrl) }
+    var notes by remember(formKey) { mutableStateOf(initialNotes) }
+    // Use plain remember (never rememberTextFieldState / rememberSaveable) so entry secrets
+    // are NEVER serialized into Android SavedState Bundles.
+    val passwordState = remember(formKey) { TextFieldState() }
+    val totpState = remember(formKey) { TextFieldState() }
 
     Column(
         modifier = modifier
@@ -244,21 +250,29 @@ fun EntryEditScreen(
             Button(
                 enabled = !state.isSaving,
                 onClick = {
-                    val pwText = passwordState.text.toString()
-                    val totpText = totpState.text.toString()
+                    val pwChars = passwordState.text.toString().takeIf { it.isNotEmpty() }?.toCharArray()
+                    val totpChars = totpState.text.toString().takeIf { it.isNotEmpty() }?.toCharArray()
+                    passwordState.clearText()
+                    totpState.clearText()
+                    val extraUrls = existingDetail?.summary?.urls?.drop(1).orEmpty()
+                    val mergedUrls = (listOfNotNull(url.takeIf { it.isNotBlank() }) + extraUrls).distinct()
                     onEvent(
                         EntryEditEvent.Save(
                             existingEntryUuid = existingEntryUuid,
                             groupUuid = defaultGroupUuid,
-                            kind = EntryKind.Login,
+                            kind = existingDetail?.summary?.kind ?: EntryKind.Login,
                             title = title,
                             username = username,
-                            passwordChars = pwText.takeIf { it.isNotEmpty() }?.toCharArray(),
-                            totpUriChars = totpText.takeIf { it.isNotEmpty() }?.toCharArray(),
-                            urls = listOfNotNull(url.takeIf { it.isNotBlank() }),
-                            tags = emptyList(),
+                            passwordChars = pwChars,
+                            totpUriChars = totpChars,
+                            urls = mergedUrls,
+                            tags = existingDetail?.summary?.tags ?: emptyList(),
                             notes = notes,
-                            isFavorite = false,
+                            isFavorite = existingDetail?.summary?.isFavorite ?: false,
+                            plainCustomFields = existingDetail?.customFields
+                                ?.filter { !it.isProtected && it.plainValue != null }
+                                ?.associate { it.key to it.plainValue!! }
+                                ?: emptyMap(),
                         ),
                     )
                 },

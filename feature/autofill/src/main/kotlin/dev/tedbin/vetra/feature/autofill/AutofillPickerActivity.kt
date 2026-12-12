@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.feature.autofill
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
@@ -52,6 +53,12 @@ class AutofillPickerActivity : ComponentActivity() {
                         )
                         Button(
                             onClick = {
+                                val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                }
+                                if (launchIntent != null) {
+                                    startActivity(launchIntent)
+                                }
                                 setResult(RESULT_CANCELED)
                                 finish()
                             },

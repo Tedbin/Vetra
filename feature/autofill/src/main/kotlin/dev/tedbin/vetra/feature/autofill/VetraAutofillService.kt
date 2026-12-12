@@ -3,9 +3,11 @@ package dev.tedbin.vetra.feature.autofill
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
 import android.service.autofill.Dataset
+import android.service.autofill.Field
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
@@ -14,21 +16,39 @@ import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
+import dev.tedbin.vetra.core.dalverifier.TrustedBrowserRegistry
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.session.VaultSessionController
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.security.MessageDigest
 
 /**
  * Android 15–17 AutofillService for Vetra.
  *
  * Security & performance invariants:
  * - Self-package ignore: immediately returns `null` when filling Vetra's own package.
+ * - Origin trust boundary: `webDomain` is only honored when `webScheme == "https"` AND
+ *   the calling package's signing certificate SHA-256 matches [TrustedBrowserRegistry].
+ *   Untrusted apps are restricted to exact `androidapp://<packageName>` matches.
  * - Binder 1MB cap: strictly bounds datasets to [AutofillUrlMatcher.MAX_AUTOFILL_DATASETS] (12).
- * - Locked vault: returns a single authentication dataset launching [AutofillPickerActivity].
+ * - Offloads Rust FFI calls off the Binder thread onto `Dispatchers.IO` with cancellation support.
+ * - Uses non-deprecated `Dataset.Builder.setField(...)` and guards against empty `FillResponse`.
  * - Secret hygiene: password byte buffers are zeroized immediately in `finally`.
  */
 class VetraAutofillService : AutofillService() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
+    }
 
     override fun onFillRequest(
         request: FillRequest,
@@ -50,46 +70,91 @@ class VetraAutofillService : AutofillService() {
             return
         }
 
-        val sessionController = sessionProvider?.invoke()
-        val handle = sessionController?.session?.value?.vaultHandle
-        if (handle == null || handle.isLocked()) {
-            val response = buildLockedAuthResponse(this, parsed)
-            callback.onSuccess(response)
-            return
-        }
+        val job = serviceScope.launch {
+            if (cancellationSignal.isCanceled) {
+                callback.onSuccess(null)
+                return@launch
+            }
+            val trustedWebDomain = resolveTrustedWebDomain(parsed)
+            val sessionController = sessionProvider?.invoke()
+            val handle = sessionController?.session?.value?.vaultHandle
+            if (handle == null || handle.isLocked()) {
+                val response = buildLockedAuthResponse(this@VetraAutofillService, parsed, trustedWebDomain)
+                callback.onSuccess(response)
+                return@launch
+            }
 
-        val matches = runCatching {
-            handle.matchAutofill(parsed.packageName, parsed.webDomain)
-                .take(AutofillUrlMatcher.MAX_AUTOFILL_DATASETS)
-        }.getOrElse {
-            callback.onSuccess(null)
-            return
-        }
+            val matches = runCatching {
+                val candidates = handle.matchAutofill(parsed.packageName, trustedWebDomain)
+                AutofillUrlMatcher.filterAndCapMatches(
+                    entries = candidates,
+                    packageName = parsed.packageName,
+                    webDomain = trustedWebDomain,
+                    maxResults = AutofillUrlMatcher.MAX_AUTOFILL_DATASETS,
+                )
+            }.getOrElse {
+                callback.onSuccess(null)
+                return@launch
+            }
 
-        if (matches.isEmpty()) {
-            callback.onSuccess(null)
-            return
-        }
+            if (matches.isEmpty()) {
+                callback.onSuccess(null)
+                return@launch
+            }
 
-        val responseBuilder = FillResponse.Builder()
-        for (entry in matches) {
-            val dataset = buildEntryDataset(this, parsed, handle, entry) ?: continue
-            responseBuilder.addDataset(dataset)
+            val responseBuilder = FillResponse.Builder()
+            var addedDatasets = 0
+            for (entry in matches) {
+                if (cancellationSignal.isCanceled) {
+                    callback.onSuccess(null)
+                    return@launch
+                }
+                val dataset = buildEntryDataset(this@VetraAutofillService, parsed, handle, entry) ?: continue
+                responseBuilder.addDataset(dataset)
+                addedDatasets += 1
+            }
+            if (addedDatasets == 0) {
+                callback.onSuccess(null)
+            } else {
+                callback.onSuccess(responseBuilder.build())
+            }
         }
-        callback.onSuccess(responseBuilder.build())
+        cancellationSignal.setOnCancelListener { job.cancel() }
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
         callback.onSuccess()
     }
 
+    private fun resolveTrustedWebDomain(form: ParsedAutofillForm): String? {
+        if (!form.isHttpsWebDomain) return null
+        val pkg = form.packageName?.takeIf { it.isNotBlank() } ?: return null
+        val certSha256 = resolveSigningCertSha256(pkg) ?: return null
+        return if (TrustedBrowserRegistry.isTrustedBrowser(pkg, certSha256)) {
+            AutofillUrlMatcher.extractNormalizedHost(form.webDomain)
+        } else {
+            null
+        }
+    }
+
+    private fun resolveSigningCertSha256(targetPackage: String): String? = runCatching {
+        val pkgInfo = packageManager.getPackageInfo(
+            targetPackage,
+            PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+        )
+        val signer = pkgInfo.signingInfo?.apkContentsSigners?.firstOrNull() ?: return null
+        val digest = MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())
+        digest.joinToString("") { "%02X".format(it) }
+    }.getOrNull()
+
     private fun buildLockedAuthResponse(
         context: Context,
         form: ParsedAutofillForm,
+        trustedWebDomain: String?,
     ): FillResponse {
         val authIntent = Intent(context, AutofillPickerActivity::class.java).apply {
             putExtra(AutofillPickerActivity.EXTRA_PACKAGE_NAME, form.packageName)
-            putExtra(AutofillPickerActivity.EXTRA_WEB_DOMAIN, form.webDomain)
+            putExtra(AutofillPickerActivity.EXTRA_WEB_DOMAIN, trustedWebDomain)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
@@ -104,8 +169,9 @@ class VetraAutofillService : AutofillService() {
 
         val datasetBuilder = Dataset.Builder(presentations)
             .setAuthentication(pendingIntent.intentSender)
+        val emptyField = Field.Builder().build()
         for (id in form.allTargetIds) {
-            datasetBuilder.setValue(id, null)
+            datasetBuilder.setField(id, emptyField)
         }
         return FillResponse.Builder()
             .addDataset(datasetBuilder.build())
@@ -118,16 +184,23 @@ class VetraAutofillService : AutofillService() {
         handle: VaultHandle,
         entry: EntrySummary,
     ): Dataset? {
-        val presentation = buildFallbackRemoteView(context, entry.title, entry.subtitle)
+        val username = runCatching { handle.getEntryDetail(entry.uuid).username }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+            ?: ""
+        val displaySubtitle = username.ifBlank { entry.subtitle }
+        val presentation = buildFallbackRemoteView(context, entry.title, displaySubtitle)
         val presentations = Presentations.Builder()
             .setMenuPresentation(presentation)
             .build()
         val builder = Dataset.Builder(presentations)
         var filledAny = false
 
-        if (form.usernameIds.isNotEmpty() && entry.subtitle.isNotEmpty()) {
-            val usernameValue = AutofillValue.forText(entry.subtitle)
-            form.usernameIds.forEach { builder.setValue(it, usernameValue) }
+        if (form.usernameIds.isNotEmpty() && username.isNotEmpty()) {
+            val field = Field.Builder()
+                .setValue(AutofillValue.forText(username))
+                .build()
+            form.usernameIds.forEach { builder.setField(it, field) }
             filledAny = true
         }
         if (form.passwordIds.isNotEmpty()) {
@@ -136,8 +209,10 @@ class VetraAutofillService : AutofillService() {
             }.getOrNull()
             if (pwBytes != null) {
                 try {
-                    val pwValue = AutofillValue.forText(pwBytes.decodeToString())
-                    form.passwordIds.forEach { builder.setValue(it, pwValue) }
+                    val field = Field.Builder()
+                        .setValue(AutofillValue.forText(pwBytes.decodeToString()))
+                        .build()
+                    form.passwordIds.forEach { builder.setField(it, field) }
                     filledAny = true
                 } finally {
                     pwBytes.fill(0)
@@ -150,8 +225,10 @@ class VetraAutofillService : AutofillService() {
                     .firstOrNull()?.code
             }.getOrNull()
             if (!otp.isNullOrEmpty()) {
-                val otpValue = AutofillValue.forText(otp)
-                form.otpIds.forEach { builder.setValue(it, otpValue) }
+                val field = Field.Builder()
+                    .setValue(AutofillValue.forText(otp))
+                    .build()
+                form.otpIds.forEach { builder.setField(it, field) }
                 filledAny = true
             }
         }

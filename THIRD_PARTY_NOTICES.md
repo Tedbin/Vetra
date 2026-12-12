@@ -5,9 +5,12 @@ This project incorporates and links against the following open-source software:
 
 ## Rust Crates & Vendored Libraries
 - **keepass-rs** (vendored & hardened in `rust/vendor/keepass-rs`) — MIT License
-- **argon2 / blake2 / aes / chacha20 / twofish / sha2 / hmac / p256 / zeroize / rand_core** (RustCrypto) — MIT OR Apache-2.0
+- **rust-argon2** — MIT OR Apache-2.0
+- **sha1 / sha2 / hmac / aes / cbc / cipher / aes-gcm / p256 / zeroize** (RustCrypto) — MIT OR Apache-2.0
+- **ed25519-dalek** (dalek-cryptography) — BSD-3-Clause
 - **uniffi** (Mozilla) — MPL-2.0
-- **flate2 / miniz_oxide / base64 / xmltree / uuid / chrono / thiserror / serde / serde_json / zeroize** — MIT OR Apache-2.0
+- **ciborium / base64 / hex / getrandom / serde / serde_json / chrono / uuid / unicode-normalization / thiserror** — MIT OR Apache-2.0
+- **flate2 / miniz_oxide / xmltree / blake2 / chacha20 / twofish / rand_core** (transitive via `keepass-rs`) — MIT OR Apache-2.0
 
 ## Android / Kotlin Libraries
 - **AndroidX (Core, Activity, Lifecycle, Compose, Material 3, Navigation 3, WorkManager, DataStore, Credentials, Biometric)** — Apache-2.0

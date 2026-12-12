@@ -1,10 +1,17 @@
 package dev.tedbin.vetra.feature.passkey
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbEndpoint
+import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.nfc.NfcAdapter
+import android.nfc.NfcManager
 import android.nfc.tech.IsoDep
 import android.os.Bundle
 import android.view.View
@@ -23,9 +30,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.provider.PendingIntentHandler
 import dev.tedbin.vetra.core.designsystem.VetraTheme
 import dev.tedbin.vetra.feature.passkeyhardware.Ctap2Protocol
 import dev.tedbin.vetra.feature.passkeyhardware.NfcIsoDepCtapTransport
+import dev.tedbin.vetra.feature.passkeyhardware.UsbHidCtapTransport
 
 /**
  * Lightweight modal host for Credential Provider actions and hardware FIDO2 (NFC / USB-C) keys.
@@ -33,22 +44,47 @@ import dev.tedbin.vetra.feature.passkeyhardware.NfcIsoDepCtapTransport
  * Manifest & security invariants:
  * - `launchMode="standard"`, `taskAffinity=""`, `excludeFromRecents="true"`.
  * - `FLAG_SECURE` + `IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS`.
- * - NFC uses `NfcAdapter.enableReaderMode` with `FLAG_READER_SKIP_NDEF_CHECK` to prevent system
- *   NDEF tag dispatch from hijacking the hardware key tap.
- * - USB uses an explicit-package `PendingIntent` (`setPackage(packageName)`) for `UsbManager.requestPermission`.
+ * - Uses `NfcManager.defaultAdapter` with `FLAG_READER_SKIP_NDEF_CHECK` to prevent NDEF hijacking.
+ * - Filters USB devices by `USB_CLASS_HID`, requests permission via explicit-package `PendingIntent`,
+ *   and receives permission results via `RECEIVER_NOT_EXPORTED` receiver.
+ * - Bridges Credential Manager `PendingIntentHandler` cancellation/responses cleanly.
  */
 class CredentialHardwareHostActivity : ComponentActivity() {
 
     private var nfcAdapter: NfcAdapter? = null
     private val statusText = mutableStateOf("Tap your NFC security key or connect via USB-C")
+    private var mode: String = MODE_ASSERT
+
+    private val usbPermissionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_USB_PERMISSION) return
+            val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+            val device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+            if (!granted || device == null) {
+                statusText.value = "USB security key permission denied"
+                return
+            }
+            probeUsbFidoDevice(device)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-        nfcAdapter = NfcAdapter.getDefaultAdapter(this)
+        nfcAdapter = getSystemService(NfcManager::class.java)?.defaultAdapter
 
-        val mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_ASSERT
+        mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_ASSERT
+        val rpId = intent.getStringExtra(EXTRA_RP_ID)
+        // Inspect incoming Credential Manager PendingIntent payload if present
+        PendingIntentHandler.retrieveProviderGetCredentialRequest(intent)
+        PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent)
+
+        registerReceiver(
+            usbPermissionReceiver,
+            IntentFilter(ACTION_USB_PERMISSION),
+            Context.RECEIVER_NOT_EXPORTED,
+        )
 
         setContent {
             VetraTheme {
@@ -60,28 +96,34 @@ class CredentialHardwareHostActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            text = "Vetra Passkey ($mode)",
+                            text = if (rpId.isNullOrBlank()) "Vetra Passkey ($mode)" else "Vetra Passkey · $rpId",
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
                             text = statusText.value,
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Button(onClick = { requestFirstUsbFidoPermission() }) {
-                            Text("Connect USB Security Key")
+                        if (mode == MODE_UNLOCK) {
+                            Button(onClick = { launchMainAppForUnlock() }) {
+                                Text("Open Vetra to Unlock")
+                            }
+                        } else {
+                            Button(onClick = { requestFirstUsbFidoPermission() }) {
+                                Text("Connect USB Security Key")
+                            }
                         }
-                        OutlinedButton(
-                            onClick = {
-                                setResult(RESULT_CANCELED)
-                                finish()
-                            },
-                        ) {
+                        OutlinedButton(onClick = { cancelAndFinish() }) {
                             Text("Cancel")
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(usbPermissionReceiver) }
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -114,10 +156,41 @@ class CredentialHardwareHostActivity : ComponentActivity() {
         super.onPause()
     }
 
+    private fun launchMainAppForUnlock() {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        if (launchIntent != null) {
+            startActivity(launchIntent)
+        }
+        cancelAndFinish()
+    }
+
+    private fun cancelAndFinish() {
+        val resultIntent = Intent()
+        when (mode) {
+            MODE_CREATE -> PendingIntentHandler.setCreateCredentialException(
+                resultIntent,
+                CreateCredentialCancellationException("User cancelled passkey creation"),
+            )
+            else -> PendingIntentHandler.setGetCredentialException(
+                resultIntent,
+                GetCredentialCancellationException("User cancelled passkey request"),
+            )
+        }
+        setResult(RESULT_OK, resultIntent)
+        finish()
+    }
+
     private fun requestFirstUsbFidoPermission() {
         val usbManager = getSystemService(UsbManager::class.java) ?: return
-        val device: UsbDevice = usbManager.deviceList.values.firstOrNull() ?: run {
-            statusText.value = "No USB security key detected"
+        val device: UsbDevice = usbManager.deviceList.values.firstOrNull { findFidoHidInterface(it) != null }
+            ?: run {
+                statusText.value = "No USB HID FIDO2 security key detected"
+                return
+            }
+        if (usbManager.hasPermission(device)) {
+            probeUsbFidoDevice(device)
             return
         }
         val explicitIntent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
@@ -131,9 +204,56 @@ class CredentialHardwareHostActivity : ComponentActivity() {
         statusText.value = "Requested USB permission for ${device.deviceName}"
     }
 
+    private fun probeUsbFidoDevice(device: UsbDevice) {
+        val usbManager = getSystemService(UsbManager::class.java) ?: return
+        val hidInterface = findFidoHidInterface(device) ?: run {
+            statusText.value = "Device has no FIDO2 HID interface"
+            return
+        }
+        var epIn: UsbEndpoint? = null
+        var epOut: UsbEndpoint? = null
+        for (i in 0 until hidInterface.endpointCount) {
+            val ep = hidInterface.getEndpoint(i)
+            if (ep.type == UsbConstants.USB_ENDPOINT_XFER_INT) {
+                if (ep.direction == UsbConstants.USB_DIR_IN) epIn = ep
+                if (ep.direction == UsbConstants.USB_DIR_OUT) epOut = ep
+            }
+        }
+        if (epIn == null || epOut == null) {
+            statusText.value = "FIDO2 HID endpoints unavailable"
+            return
+        }
+        val conn = usbManager.openDevice(device) ?: run {
+            statusText.value = "Unable to open USB security key"
+            return
+        }
+        runCatching {
+            conn.claimInterface(hidInterface, true)
+            UsbHidCtapTransport(conn, epIn, epOut).use { transport ->
+                val info = transport.transceiveCtap2(Ctap2Protocol.buildGetInfoCommand())
+                statusText.value = "USB FIDO2 Key ready (status=${info.status})"
+            }
+        }.onFailure { err ->
+            runCatching { conn.close() }
+            statusText.value = "USB FIDO2 error: ${err.message}"
+        }
+    }
+
+    private fun findFidoHidInterface(device: UsbDevice): UsbInterface? {
+        for (i in 0 until device.interfaceCount) {
+            val intf = device.getInterface(i)
+            if (intf.interfaceClass == UsbConstants.USB_CLASS_HID) {
+                return intf
+            }
+        }
+        return null
+    }
+
     companion object {
         const val EXTRA_MODE = "vetra.passkey.extra.MODE"
         const val EXTRA_ENTRY_UUID = "vetra.passkey.extra.ENTRY_UUID"
+        const val EXTRA_VERIFIED_ORIGIN = "vetra.passkey.extra.VERIFIED_ORIGIN"
+        const val EXTRA_RP_ID = "vetra.passkey.extra.RP_ID"
         const val MODE_UNLOCK = "unlock"
         const val MODE_ASSERT = "assert"
         const val MODE_CREATE = "create"

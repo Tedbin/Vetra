@@ -25,7 +25,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class DedupUiState(
@@ -48,6 +51,7 @@ fun DedupPresenter(
     handle: VaultHandle,
     events: Flow<DedupEvent>,
     onPersistMutation: suspend () -> Unit = {},
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): DedupUiState {
     var clusters by remember(handle) { mutableStateOf<List<DuplicateCluster>>(emptyList()) }
     var isBusy by remember(handle) { mutableStateOf(false) }
@@ -61,7 +65,7 @@ fun DedupPresenter(
             return@LaunchedEffect
         }
         runCatching {
-            clusters = VaultDedupAnalyzer.analyze(handle)
+            clusters = withContext(ioDispatcher) { VaultDedupAnalyzer.analyze(handle) }
             errorMessage = null
         }.onFailure { err ->
             errorMessage = err.message ?: "Deduplication scan failed"
@@ -77,8 +81,10 @@ fun DedupPresenter(
                     isBusy = true
                     runCatching {
                         val toRecycle = cluster.entries.filterNot { it.uuid == event.primaryEntryUuid }
-                        toRecycle.forEach { entry ->
-                            handle.deleteEntry(entry.uuid, permanent = false)
+                        withContext(ioDispatcher) {
+                            toRecycle.forEach { entry ->
+                                handle.deleteEntry(entry.uuid, permanent = false)
+                            }
                         }
                         onPersistMutation()
                         statusMessage = "Moved ${toRecycle.size} duplicate(s) to Recycle Bin"

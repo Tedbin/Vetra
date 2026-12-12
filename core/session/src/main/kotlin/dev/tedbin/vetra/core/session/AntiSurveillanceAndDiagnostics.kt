@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,10 +26,16 @@ import java.util.function.Consumer
 class SensitiveClipboardManager(
     private val context: Context,
     private val clearDelayMs: Long = DEFAULT_CLEAR_DELAY_MS,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    scope: CoroutineScope? = null,
 ) {
+    private val ownsScope = (scope == null)
+    private val activeScope: CoroutineScope =
+        scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    @Volatile
     private var clearJob: Job? = null
 
+    @Synchronized
     fun copySensitive(label: String, secret: String) {
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return
         val clip = ClipData.newPlainText(label, secret).apply {
@@ -38,17 +45,27 @@ class SensitiveClipboardManager(
         }
         cm.setPrimaryClip(clip)
         clearJob?.cancel()
-        clearJob = scope.launch {
+        clearJob = activeScope.launch {
             delay(clearDelayMs)
             clearNow()
         }
     }
 
+    @Synchronized
     fun clearNow() {
         clearJob?.cancel()
         clearJob = null
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return
         runCatching { cm.clearPrimaryClip() }
+    }
+
+    @Synchronized
+    fun close() {
+        clearJob?.cancel()
+        clearJob = null
+        if (ownsScope) {
+            activeScope.cancel()
+        }
     }
 
     companion object {
@@ -101,8 +118,9 @@ enum class DiagnosticCategory {
  *
  * Security invariants:
  * - Only accepts explicitly allowlisted [DiagnosticCategory] tags.
- * - Scrubs any accidental secret patterns (`otpauth://`, `steamLoginSecure`, `password=`,
- *   `KPEX_`, or long high-entropy base64/hex substrings) before writing to memory.
+ * - Scrubs any accidental secret patterns (`otpauth://`, `steamLoginSecure`, `Authorization: Bearer`,
+ *   JWTs, `password=`, quoted secrets, `KPEX_`, or long high-entropy base64/hex substrings)
+ *   before writing to memory.
  * - Strictly caps total retained UTF-8 bytes at [MAX_BUFFER_BYTES] (512 KiB).
  */
 class SanitizedDiagnosticLog(
@@ -144,9 +162,13 @@ class SanitizedDiagnosticLog(
         private val SENSITIVE_PATTERNS = listOf(
             Regex("""otpauth://\S+""", RegexOption.IGNORE_CASE),
             Regex("""steamLoginSecure=[^\s;]+""", RegexOption.IGNORE_CASE),
+            Regex("""Authorization\s*:\s*Bearer\s+\S+""", RegexOption.IGNORE_CASE),
+            Regex("""eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"""),
+            Regex("""\"(password|passphrase|secret|token|cookie|api_key|apikey)\"\s*:\s*\"[^\"]+\"""", RegexOption.IGNORE_CASE),
             Regex("""(password|passphrase|secret|token|cookie)\s*[:=]\s*\S+""", RegexOption.IGNORE_CASE),
             Regex("""KPEX_[A-Z0-9_]+\s*[:=]\s*\S+"""),
             Regex("""[A-Fa-f0-9]{40,}"""),
+            Regex("""(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9+/_=-])"""),
         )
 
         fun sanitizeMessage(raw: String): String {

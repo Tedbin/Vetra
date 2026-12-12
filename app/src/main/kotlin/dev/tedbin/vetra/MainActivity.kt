@@ -1,5 +1,6 @@
 package dev.tedbin.vetra
 
+import android.content.Context
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
@@ -10,18 +11,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
@@ -38,14 +36,15 @@ import dev.tedbin.vetra.core.navigation.SteamKey
 import dev.tedbin.vetra.core.navigation.UnlockKey
 import dev.tedbin.vetra.core.navigation.VaultListKey
 import dev.tedbin.vetra.core.navigation.VetraOverlayHost
-import dev.tedbin.vetra.core.navigation.VetraRoute
 import dev.tedbin.vetra.core.navigation.WalRecoveryKey
+import dev.tedbin.vetra.core.navigation.rememberSaveableVetraBackStack
 import dev.tedbin.vetra.core.navigation.sanitizeBackStackForLockState
 import dev.tedbin.vetra.core.session.BiometricCompositeKeyStore
 import dev.tedbin.vetra.core.session.DiagnosticCategory
 import dev.tedbin.vetra.core.session.HardwareKeystoreTier
+import dev.tedbin.vetra.core.session.KdfMemoryGuard
+import dev.tedbin.vetra.core.session.KdfMemoryPreflightResult
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
-import dev.tedbin.vetra.core.session.ScreenOffLockReceiver
 import dev.tedbin.vetra.core.session.ScreenRecordingGuard
 import dev.tedbin.vetra.core.session.SensitiveClipboardManager
 import dev.tedbin.vetra.core.session.VaultSessionController
@@ -85,13 +84,12 @@ class MainActivity(
     private val vaultEngine: VaultEngine,
     private val writeCoordinator: WriteCoordinator,
     private val sessionController: VaultSessionController,
+    private val diagnosticLog: SanitizedDiagnosticLog,
 ) : ComponentActivity() {
 
-    private var screenOffReceiver: ScreenOffLockReceiver? = null
     private lateinit var biometricKeyStore: BiometricCompositeKeyStore
     private lateinit var clipboardManager: SensitiveClipboardManager
     private lateinit var screenRecordingGuard: ScreenRecordingGuard
-    private val diagnosticLog = SanitizedDiagnosticLog()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -104,25 +102,14 @@ class MainActivity(
         screenRecordingGuard = ScreenRecordingGuard(windowManager, mainExecutor)
         diagnosticLog.record(DiagnosticCategory.LIFECYCLE, "MainActivity created")
 
-        val stagingDir = File(filesDir, "kdbx_staging").apply { mkdirs() }
-        val defaultVaultFile = File(stagingDir, "default.kdbx")
-
-        val receiver = ScreenOffLockReceiver(
-            onScreenOffDrainAndLock = {
-                diagnosticLog.record(DiagnosticCategory.SECURITY, "Screen off drain-and-lock triggered")
-                clipboardManager.clearNow()
-                VetraAttachmentProvider.revokeAllGrants(applicationContext)
-                val detached = sessionController.detachUiSessionImmediate()
-                sessionController.drainAndLock(detached, closeHandle = true)
-            },
-        )
-        ScreenOffLockReceiver.register(this, receiver)
-        screenOffReceiver = receiver
+        val vaultsDir = File(filesDir, "vaults").apply { mkdirs() }
+        val defaultVaultFile = File(vaultsDir, "default.kdbx")
 
         setContent {
             val isScreenRecording by screenRecordingGuard.isScreenRecording.collectAsState()
             VetraTheme {
                 VetraMainApp(
+                    appContext = applicationContext,
                     vaultEngine = vaultEngine,
                     writeCoordinator = writeCoordinator,
                     sessionController = sessionController,
@@ -159,10 +146,7 @@ class MainActivity(
     }
 
     override fun onDestroy() {
-        screenOffReceiver?.let { receiver ->
-            runCatching { unregisterReceiver(receiver) }
-        }
-        screenOffReceiver = null
+        clipboardManager.close()
         super.onDestroy()
     }
 
@@ -173,6 +157,7 @@ class MainActivity(
 
 @Composable
 private fun VetraMainApp(
+    appContext: Context,
     vaultEngine: VaultEngine,
     writeCoordinator: WriteCoordinator,
     sessionController: VaultSessionController,
@@ -188,12 +173,32 @@ private fun VetraMainApp(
     val unlockedHandle: VaultHandle? = activeSession?.vaultHandle
     val isUnlocked = unlockedHandle != null && !unlockedHandle.isLocked()
 
-    val backStack = remember { mutableStateListOf<VetraRoute>(UnlockKey()) }
+    val backStack = rememberSaveableVetraBackStack(UnlockKey())
     val glassState = rememberVetraGlassState()
     val scope = rememberCoroutineScope()
     var isUnlocking by remember { mutableStateOf(false) }
     var unlockError by remember { mutableStateOf<String?>(null) }
+    var highMemoryAcknowledged by remember { mutableStateOf(false) }
     var diagRefreshTick by remember { mutableStateOf(0) }
+
+    val persistMutation: suspend () -> Unit = remember(unlockedHandle, defaultVaultFile) {
+        {
+            val active = unlockedHandle
+            if (active != null && !active.isLocked()) {
+                withContext(Dispatchers.IO) {
+                    writeCoordinator.withLocalWriteLock {
+                        val tmpFile = File(defaultVaultFile.parentFile, "${defaultVaultFile.name}.tmp")
+                        vaultEngine.newCancelToken().use { token -> active.encodeKdbxToPath(tmpFile.absolutePath, token) }
+                        if (!tmpFile.renameTo(defaultVaultFile)) {
+                            tmpFile.copyTo(defaultVaultFile, overwrite = true)
+                            tmpFile.delete()
+                        }
+                    }
+                }
+                diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Vault persisted via write-through")
+            }
+        }
+    }
 
     LaunchedEffect(isUnlocked) {
         sanitizeBackStackForLockState(backStack, isVaultUnlocked = isUnlocked)
@@ -229,6 +234,18 @@ private fun VetraMainApp(
                                         unlockError = null
                                         val pwBytes = chars.concatToString().encodeToByteArray()
                                         try {
+                                            if (defaultVaultFile.exists() && !highMemoryAcknowledged) {
+                                                val header = withContext(Dispatchers.IO) {
+                                                    vaultEngine.inspectKdbxHeader(defaultVaultFile.absolutePath)
+                                                }
+                                                val preflight = KdfMemoryGuard.evaluateForContext(appContext, header)
+                                                if (preflight is KdfMemoryPreflightResult.HighMemoryWarning) {
+                                                    highMemoryAcknowledged = true
+                                                    diagnosticLog.record(DiagnosticCategory.KDF, preflight.reason)
+                                                    unlockError = "${preflight.reason}. Tap Unlock again to proceed."
+                                                    return@launch
+                                                }
+                                            }
                                             val handle = withContext(writeCoordinator.kdfDispatcher) {
                                                 writeCoordinator.withKdfLock {
                                                     vaultEngine.newCancelToken().use { token ->
@@ -250,6 +267,7 @@ private fun VetraMainApp(
                                                     }
                                                 }
                                             }
+                                            highMemoryAcknowledged = false
                                             diagnosticLog.record(DiagnosticCategory.KDF, "Vault unlocked")
                                             sessionController.attachUnlocked(handle)
                                         } catch (t: Throwable) {
@@ -290,7 +308,7 @@ private fun VetraMainApp(
                         entry<EntryDetailKey> { key ->
                             val handle = unlockedHandle ?: return@entry
                             val events = remember(handle, key.entryUuid) { MutableSharedFlow<EntryDetailEvent>(extraBufferCapacity = 16) }
-                            val detailState = EntryDetailPresenter(key.entryUuid, handle, events)
+                            val detailState = EntryDetailPresenter(key.entryUuid, handle, events, onPersistMutation = persistMutation)
                             LaunchedEffect(detailState.isDeleted) {
                                 if (detailState.isDeleted && backStack.size > 1) backStack.removeAt(backStack.lastIndex)
                             }
@@ -310,9 +328,12 @@ private fun VetraMainApp(
                         entry<EntryEditKey> { key ->
                             val handle = unlockedHandle ?: return@entry
                             val events = remember(handle, key.entryUuid) { MutableSharedFlow<EntryEditEvent>(extraBufferCapacity = 16) }
-                            val editState = EntryEditPresenter(handle = handle, events = events)
-                            val existing: EntryDetail? = remember(handle, key.entryUuid) {
-                                key.entryUuid?.let { runCatching { handle.getEntryDetail(it) }.getOrNull() }
+                            val editState = EntryEditPresenter(handle = handle, events = events, onPersistMutation = persistMutation)
+                            var existing by remember(handle, key.entryUuid) { mutableStateOf<EntryDetail?>(null) }
+                            LaunchedEffect(handle, key.entryUuid) {
+                                existing = key.entryUuid?.let { uuid ->
+                                    withContext(Dispatchers.IO) { runCatching { handle.getEntryDetail(uuid) }.getOrNull() }
+                                }
                             }
                             LaunchedEffect(editState.savedEntryUuid) {
                                 if (editState.savedEntryUuid != null && backStack.size > 1) backStack.removeAt(backStack.lastIndex)
@@ -320,10 +341,7 @@ private fun VetraMainApp(
                             EntryEditScreen(
                                 existingEntryUuid = key.entryUuid,
                                 defaultGroupUuid = key.groupUuid ?: existing?.summary?.groupUuid ?: "",
-                                initialTitle = existing?.summary?.title ?: "",
-                                initialUsername = existing?.username ?: "",
-                                initialUrl = existing?.summary?.urls?.firstOrNull() ?: "",
-                                initialNotes = existing?.notes ?: "",
+                                existingDetail = existing,
                                 state = editState,
                                 onEvent = { events.tryEmit(it) },
                                 onCancelClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
@@ -347,7 +365,7 @@ private fun VetraMainApp(
                         entry<DedupKey> {
                             val handle = unlockedHandle ?: return@entry
                             val events = remember(handle) { MutableSharedFlow<DedupEvent>(extraBufferCapacity = 16) }
-                            val dedupState = DedupPresenter(handle = handle, events = events)
+                            val dedupState = DedupPresenter(handle = handle, events = events, onPersistMutation = persistMutation)
                             DedupScreen(
                                 state = dedupState,
                                 onEvent = { events.tryEmit(it) },

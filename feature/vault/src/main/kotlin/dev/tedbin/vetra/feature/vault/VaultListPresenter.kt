@@ -12,7 +12,10 @@ import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class VaultListUiState(
@@ -42,6 +45,7 @@ fun VaultListPresenter(
     handle: VaultHandle,
     events: Flow<VaultListEvent>,
     initialNowEpochSec: Long = System.currentTimeMillis() / 1000L,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): VaultListUiState {
     var groups by remember(handle) { mutableStateOf<List<GroupSummary>>(emptyList()) }
     var entries by remember(handle) { mutableStateOf<List<EntrySummary>>(emptyList()) }
@@ -79,12 +83,16 @@ fun VaultListPresenter(
             return@LaunchedEffect
         }
         runCatching {
-            groups = handle.listGroups()
-            val queried = handle.listEntries(
-                groupUuid = selectedGroupUuid,
-                kindFilter = selectedKind,
-                query = searchQuery.takeIf { it.isNotBlank() },
-            )
+            val (loadedGroups, queried) = withContext(ioDispatcher) {
+                val g = handle.listGroups()
+                val e = handle.listEntries(
+                    groupUuid = selectedGroupUuid,
+                    kindFilter = selectedKind,
+                    query = searchQuery.takeIf { it.isNotBlank() },
+                )
+                g to e
+            }
+            groups = loadedGroups
             entries = if (favoritesOnly) {
                 queried.filter { it.isFavorite }
             } else {
@@ -106,7 +114,9 @@ fun VaultListPresenter(
             otpByEntryUuid = emptyMap()
         } else {
             runCatching {
-                val snapshots = handle.computeOtpBatch(totpUuids, otpNowSec, otpSteamOffset)
+                val snapshots = withContext(ioDispatcher) {
+                    handle.computeOtpBatch(totpUuids, otpNowSec, otpSteamOffset)
+                }
                 otpByEntryUuid = snapshots.associateBy { it.entryUuid }
             }
         }

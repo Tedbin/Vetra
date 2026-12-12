@@ -2,6 +2,8 @@ package dev.tedbin.vetra.feature.passkey
 
 import dev.tedbin.vetra.core.dalverifier.DalVerificationResult
 import dev.tedbin.vetra.core.dalverifier.DalVerifier
+import dev.tedbin.vetra.core.dalverifier.PublicSuffixGuard
+import dev.tedbin.vetra.core.dalverifier.TrustedBrowserRegistry as SharedTrustedBrowserRegistry
 import java.net.URI
 import java.util.Base64
 
@@ -11,40 +13,22 @@ data class TrustedBrowserEntry(
 )
 
 /**
- * Explicit allowlist of trusted Android browsers permitted to pass privileged WebAuthn `origin`.
+ * Delegates to the shared SHA-256-pinned [SharedTrustedBrowserRegistry] in `:core:dal-verifier`.
  */
 object TrustedBrowserRegistry {
-    private val defaultAllowlist: Map<String, Set<String>> = mapOf(
-        "com.android.chrome" to setOf(
-            "38918A453D07199354F8B19AF05EC6562CED5788", // SHA-256 placeholders overridden/extended below
-            "F0FD6C5B410F25CB25C3B53346C8972FAE30F8EE7411DF910480AD6B2D60DB83",
-        ),
-        "org.mozilla.firefox" to setOf(
-            "A78B62A5165B4494B2FEAD9E76A280D22D937FEE6251AECE599446B2EA319B04",
-        ),
-        "com.brave.browser" to setOf(
-            "9C2DB70513515FDBBFBBC585B3EDF3D7123D4DC67C94FFD306361C1D79BBF184",
-        ),
-        "com.microsoft.emmx" to setOf(
-            "83A762F101E2AC5B64C096D59B0B9CE6D48E4D24C8B9862B917E3F396F56B04F",
-        ),
-        "com.sec.android.app.sbrowser" to setOf(
-            "34DF0E7A9F1CF1892E45C056B4973CD81CCF148A4050D11AEA4AC5A65F900A42",
-        ),
-        "app.vanadium.browser" to setOf(
-            "2139C2A7381845A8E0362F815D0B90083C5F29A69C5E7B3B7F6076C8A0F452E2",
-        ),
-    )
-
     fun isTrustedBrowser(
         packageName: String,
         signingCertSha256: String,
         extraAllowlist: Map<String, Set<String>> = emptyMap(),
-    ): Boolean {
-        val normalized = DalVerifier.normalizeSha256Fingerprint(signingCertSha256) ?: return false
-        val expected = (extraAllowlist[packageName] ?: defaultAllowlist[packageName]) ?: return false
-        return expected.any { DalVerifier.normalizeSha256Fingerprint(it) == normalized }
-    }
+    ): Boolean = SharedTrustedBrowserRegistry.isTrustedBrowser(
+        packageName = packageName,
+        signingCertSha256 = signingCertSha256,
+        extraAllowlist = extraAllowlist,
+    )
+
+    fun buildPrivilegedBrowserAllowlistJson(
+        extraAllowlist: Map<String, Set<String>> = emptyMap(),
+    ): String = SharedTrustedBrowserRegistry.buildPrivilegedBrowserAllowlistJson(extraAllowlist)
 }
 
 object PasskeyRpIdNormalizer {
@@ -52,21 +36,42 @@ object PasskeyRpIdNormalizer {
         val host = rawRpId.trim().lowercase().trimEnd('.')
         if (host.isEmpty() || host.length > 253) return null
         if (!host.contains('.')) return null
-        if (host.contains('/') || host.contains(':') || host.contains('@') || host.contains(' ')) return null
         // Reject IPv4 literals
         if (host.all { it.isDigit() || it == '.' }) return null
         val labels = host.split('.')
-        if (labels.any { it.isEmpty() || it.length > 63 || it.startsWith('-') || it.endsWith('-') }) return null
+        if (labels.any { label ->
+                label.isEmpty() ||
+                    label.length > 63 ||
+                    label.startsWith('-') ||
+                    label.endsWith('-') ||
+                    !label.all { ch -> ch in 'a'..'z' || ch in '0'..'9' || ch == '-' }
+            }
+        ) {
+            return null
+        }
+        if (PublicSuffixGuard.isPublicSuffix(host)) return null
         return host
     }
 
-    fun isOriginAllowedForRpId(origin: String, rpId: String): Boolean {
-        val normalizedRpId = normalizeRpId(rpId) ?: return false
-        val uri = runCatching { URI(origin.trim()) }.getOrNull() ?: return false
-        if (!uri.scheme.equals("https", ignoreCase = true)) return false
-        val originHost = uri.host?.lowercase()?.trimEnd('.') ?: return false
-        return originHost == normalizedRpId || originHost.endsWith(".$normalizedRpId")
+    fun canonicalizeOriginForRpId(origin: String, rpId: String): String? {
+        val normalizedRpId = normalizeRpId(rpId) ?: return null
+        val uri = runCatching { URI(origin.trim()) }.getOrNull() ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true)) return null
+        if (uri.rawUserInfo != null) return null
+        if (!uri.rawPath.isNullOrEmpty() || uri.rawQuery != null || uri.rawFragment != null) return null
+        val originHost = uri.host?.lowercase()?.trimEnd('.') ?: return null
+        if (PublicSuffixGuard.isPublicSuffix(originHost)) return null
+        val hostAllowed = originHost == normalizedRpId || originHost.endsWith(".$normalizedRpId")
+        if (!hostAllowed) return null
+        return if (uri.port != -1 && uri.port != 443) {
+            "https://$originHost:${uri.port}"
+        } else {
+            "https://$originHost"
+        }
     }
+
+    fun isOriginAllowedForRpId(origin: String, rpId: String): Boolean =
+        canonicalizeOriginForRpId(origin, rpId) != null
 }
 
 sealed interface ResolvedPasskeyOrigin {
@@ -76,7 +81,7 @@ sealed interface ResolvedPasskeyOrigin {
 
 /**
  * Resolves and verifies WebAuthn origin & RP ID for Android Credential Provider requests:
- * - Trusted browsers: validates privileged HTTPS `callingOrigin` against `rpId`.
+ * - Trusted browsers: validates privileged HTTPS `callingOrigin` against `rpId` and canonicalizes it.
  * - Native Android apps: verifies `/.well-known/assetlinks.json` via [DalVerifier] and produces
  *   `android:apk-key-hash:<base64url(sha256)>`.
  */
@@ -91,7 +96,7 @@ class PasskeyOriginResolver(
         privilegedOrigin: String?,
     ): ResolvedPasskeyOrigin {
         val normalizedRpId = PasskeyRpIdNormalizer.normalizeRpId(rpId)
-            ?: return ResolvedPasskeyOrigin.Rejected("Invalid RP ID")
+            ?: return ResolvedPasskeyOrigin.Rejected("Invalid or public-suffix RP ID")
         if (signingCertSha256Bytes.size != 32) {
             return ResolvedPasskeyOrigin.Rejected("Invalid signing certificate SHA-256 digest")
         }
@@ -101,11 +106,10 @@ class PasskeyOriginResolver(
             if (!TrustedBrowserRegistry.isTrustedBrowser(callingPackageName, certHex, extraBrowserAllowlist)) {
                 return ResolvedPasskeyOrigin.Rejected("Untrusted browser cannot supply privileged origin")
             }
-            if (!PasskeyRpIdNormalizer.isOriginAllowedForRpId(privilegedOrigin, normalizedRpId)) {
-                return ResolvedPasskeyOrigin.Rejected("Origin does not match RP ID $normalizedRpId")
-            }
+            val canonicalOrigin = PasskeyRpIdNormalizer.canonicalizeOriginForRpId(privilegedOrigin, normalizedRpId)
+                ?: return ResolvedPasskeyOrigin.Rejected("Origin does not match RP ID $normalizedRpId")
             return ResolvedPasskeyOrigin.Valid(
-                origin = privilegedOrigin.trim(),
+                origin = canonicalOrigin,
                 normalizedRpId = normalizedRpId,
             )
         }

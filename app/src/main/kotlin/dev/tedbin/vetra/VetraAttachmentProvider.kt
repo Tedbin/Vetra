@@ -18,7 +18,8 @@ import java.io.FileNotFoundException
  *
  * Security invariants:
  * - `android:exported="false"`, `android:grantUriPermissions="true"`.
- * - Every URI uses a session-bound 256-bit random opaque token resolved via [tokenRegistry].
+ * - Every URI must match exact path `/v1/<token>` where `<token>` is a session-bound 256-bit
+ *   random opaque token resolved via [tokenRegistry].
  * - Streams decrypted bytes directly from Rust `VaultHandle.readAttachmentToFd` into the
  *   pipe write-end without ever touching flash storage; Kotlin passes `output.fd` inside `use`
  *   while Rust `dup`s its own `OwnedFd`.
@@ -36,14 +37,15 @@ class VetraAttachmentProvider : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?,
     ): Cursor? {
-        val token = uri.lastPathSegment ?: return null
+        val token = extractValidatedToken(uri) ?: return null
         val grant = tokenRegistry.resolve(token) ?: return null
-        val cols = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME)
+        val cols = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         val cursor = MatrixCursor(cols, 1)
         val row = arrayOfNulls<Any>(cols.size)
         for (i in cols.indices) {
-            if (cols[i] == OpenableColumns.DISPLAY_NAME) {
-                row[i] = grant.attachmentName
+            when (cols[i]) {
+                OpenableColumns.DISPLAY_NAME -> row[i] = grant.attachmentName
+                OpenableColumns.SIZE -> row[i] = grant.sizeBytes
             }
         }
         cursor.addRow(row)
@@ -51,7 +53,7 @@ class VetraAttachmentProvider : ContentProvider() {
     }
 
     override fun getType(uri: Uri): String {
-        val token = uri.lastPathSegment ?: return "application/octet-stream"
+        val token = extractValidatedToken(uri) ?: return "application/octet-stream"
         return tokenRegistry.resolve(token)?.mimeType ?: "application/octet-stream"
     }
 
@@ -68,8 +70,8 @@ class VetraAttachmentProvider : ContentProvider() {
         if (mode != "r") {
             throw FileNotFoundException("VetraAttachmentProvider is strictly read-only")
         }
-        val token = uri.lastPathSegment
-            ?: throw FileNotFoundException("Missing attachment token")
+        val token = extractValidatedToken(uri)
+            ?: throw FileNotFoundException("Invalid attachment URI path")
         val grant = tokenRegistry.resolve(token)
             ?: throw FileNotFoundException("Attachment token expired or vault locked")
 
@@ -91,6 +93,14 @@ class VetraAttachmentProvider : ContentProvider() {
                 }
             }
         }
+    }
+
+    private fun extractValidatedToken(uri: Uri): String? {
+        val segments = uri.pathSegments ?: return null
+        if (segments.size != 2 || segments[0] != "v1" || segments[1].isEmpty()) {
+            return null
+        }
+        return segments[1]
     }
 
     companion object {

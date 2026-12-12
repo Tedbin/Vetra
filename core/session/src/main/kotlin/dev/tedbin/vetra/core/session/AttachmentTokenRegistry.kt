@@ -21,6 +21,7 @@ class AttachmentTokenRegistry {
         val attachmentName: String,
         val mimeType: String,
         val handle: VaultHandle,
+        val sizeBytes: Long? = null,
     )
 
     private val grants = ConcurrentHashMap<String, Grant>()
@@ -31,6 +32,7 @@ class AttachmentTokenRegistry {
         attachmentName: String,
         mimeType: String,
         handle: VaultHandle,
+        sizeBytes: Long? = null,
     ): Grant {
         val bytes = ByteArray(32)
         random.nextBytes(bytes)
@@ -41,6 +43,7 @@ class AttachmentTokenRegistry {
             attachmentName = attachmentName,
             mimeType = mimeType,
             handle = handle,
+            sizeBytes = sizeBytes,
         )
         grants[token] = grant
         return grant

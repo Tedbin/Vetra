@@ -5,6 +5,7 @@ import dev.tedbin.vetra.core.dalverifier.DalVerifier
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,13 +15,32 @@ class PasskeyOriginResolverTest {
     private val certHex = "AB".repeat(32)
 
     @Test
-    fun rpIdNormalizerRejectsIpAndSuffixSpoof() {
+    fun rpIdNormalizerRejectsIpPublicSuffixesAndMalformedOrigins() {
         assertEquals("github.com", PasskeyRpIdNormalizer.normalizeRpId("GitHub.com."))
-        assertEquals(null, PasskeyRpIdNormalizer.normalizeRpId("192.168.1.1"))
-        assertEquals(null, PasskeyRpIdNormalizer.normalizeRpId("localhost"))
+        assertNull(PasskeyRpIdNormalizer.normalizeRpId("192.168.1.1"))
+        assertNull(PasskeyRpIdNormalizer.normalizeRpId("localhost"))
+        assertNull(PasskeyRpIdNormalizer.normalizeRpId("co.uk"))
+        assertNull(PasskeyRpIdNormalizer.normalizeRpId("github.io"))
         assertTrue(PasskeyRpIdNormalizer.isOriginAllowedForRpId("https://login.github.com", "github.com"))
         assertFalse(PasskeyRpIdNormalizer.isOriginAllowedForRpId("https://evilgithub.com", "github.com"))
         assertFalse(PasskeyRpIdNormalizer.isOriginAllowedForRpId("http://github.com", "github.com"))
+        assertFalse(PasskeyRpIdNormalizer.isOriginAllowedForRpId("https://github.com/login?x=1", "github.com"))
+        assertFalse(PasskeyRpIdNormalizer.isOriginAllowedForRpId("https://user@github.com", "github.com"))
+        assertEquals(
+            "https://github.com",
+            PasskeyRpIdNormalizer.canonicalizeOriginForRpId("HTTPS://GitHub.COM:443", "github.com"),
+        )
+    }
+
+    @Test
+    fun parsesWebAuthnGetAndCreateRequestJsonStrictly() {
+        val getJson = """{"rpId":"github.com","allowCredentials":[{"id":"cred-1","type":"public-key"},{"id":"cred-2","type":"public-key"}]}"""
+        val parsed = VetraCredentialProviderService.parseGetRequestJson(getJson)
+        assertEquals("github.com", parsed?.rpId)
+        assertEquals(listOf("cred-1", "cred-2"), parsed?.allowCredentialIds)
+
+        val createJson = """{"rp":{"id":"example.com","name":"Example"},"user":{"name":"alice"}}"""
+        assertEquals("example.com", VetraCredentialProviderService.parseCreateRpIdFromRequestJson(createJson))
     }
 
     @Test

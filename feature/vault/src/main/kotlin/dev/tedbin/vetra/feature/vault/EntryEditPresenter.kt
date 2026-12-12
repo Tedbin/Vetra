@@ -10,7 +10,10 @@ import androidx.compose.runtime.setValue
 import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class EntryEditUiState(
@@ -45,6 +48,7 @@ fun EntryEditPresenter(
     handle: VaultHandle,
     events: Flow<EntryEditEvent>,
     onPersistMutation: suspend () -> Unit = {},
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): EntryEditUiState {
     var isSaving by remember(handle) { mutableStateOf(false) }
     var savedEntryUuid by remember(handle) { mutableStateOf<String?>(null) }
@@ -79,11 +83,13 @@ fun EntryEditPresenter(
                             isFavorite = event.isFavorite,
                             plainCustomFields = event.plainCustomFields,
                         )
-                        val resultUuid = if (event.existingEntryUuid == null) {
-                            handle.createEntry(draft)
-                        } else {
-                            handle.updateEntry(event.existingEntryUuid, draft)
-                            event.existingEntryUuid
+                        val resultUuid = withContext(ioDispatcher) {
+                            if (event.existingEntryUuid == null) {
+                                handle.createEntry(draft)
+                            } else {
+                                handle.updateEntry(event.existingEntryUuid, draft)
+                                event.existingEntryUuid
+                            }
                         }
                         onPersistMutation()
                         savedEntryUuid = resultUuid

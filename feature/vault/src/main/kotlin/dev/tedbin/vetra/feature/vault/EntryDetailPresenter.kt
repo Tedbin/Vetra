@@ -11,7 +11,10 @@ import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class EntryDetailUiState(
@@ -39,6 +42,7 @@ fun EntryDetailPresenter(
     events: Flow<EntryDetailEvent>,
     onPersistMutation: suspend () -> Unit = {},
     initialNowEpochSec: Long = System.currentTimeMillis() / 1000L,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): EntryDetailUiState {
     var detail by remember(entryUuid, handle) { mutableStateOf<EntryDetail?>(null) }
     var revealedPassword by remember(entryUuid, handle) { mutableStateOf<String?>(null) }
@@ -59,7 +63,7 @@ fun EntryDetailPresenter(
             return@LaunchedEffect
         }
         runCatching {
-            detail = handle.getEntryDetail(entryUuid)
+            detail = withContext(ioDispatcher) { handle.getEntryDetail(entryUuid) }
             errorMessage = null
         }.onFailure { err ->
             errorMessage = err.message ?: "Unable to load entry"
@@ -72,8 +76,9 @@ fun EntryDetailPresenter(
             return@LaunchedEffect
         }
         runCatching {
-            otpSnapshot = handle.computeOtpBatch(listOf(entryUuid), otpNowSec, otpSteamOffset)
-                .firstOrNull()
+            otpSnapshot = withContext(ioDispatcher) {
+                handle.computeOtpBatch(listOf(entryUuid), otpNowSec, otpSteamOffset).firstOrNull()
+            }
         }
     }
 
@@ -85,7 +90,9 @@ fun EntryDetailPresenter(
                         revealedPassword = null
                     } else if (!handle.isLocked()) {
                         val raw = runCatching {
-                            handle.revealSecretUtf8(entryUuid, SecretFieldKey.Password)
+                            withContext(ioDispatcher) {
+                                handle.revealSecretUtf8(entryUuid, SecretFieldKey.Password)
+                            }
                         }.getOrNull()
                         if (raw != null) {
                             try {
@@ -107,7 +114,9 @@ fun EntryDetailPresenter(
                     if (handle.isLocked()) return@collect
                     isBusy = true
                     runCatching {
-                        handle.restoreHistoryVersion(entryUuid, event.timestampEpochSec)
+                        withContext(ioDispatcher) {
+                            handle.restoreHistoryVersion(entryUuid, event.timestampEpochSec)
+                        }
                         onPersistMutation()
                         revealedPassword = null
                         statusMessage = "History version restored"
@@ -122,7 +131,9 @@ fun EntryDetailPresenter(
                     if (handle.isLocked()) return@collect
                     isBusy = true
                     runCatching {
-                        handle.deleteEntry(entryUuid, event.permanent)
+                        withContext(ioDispatcher) {
+                            handle.deleteEntry(entryUuid, event.permanent)
+                        }
                         onPersistMutation()
                         revealedPassword = null
                         isDeleted = true

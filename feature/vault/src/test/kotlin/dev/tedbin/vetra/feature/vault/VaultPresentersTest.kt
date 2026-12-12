@@ -11,6 +11,7 @@ import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -27,10 +28,10 @@ class VaultPresentersTest {
         val events = MutableSharedFlow<VaultListEvent>(extraBufferCapacity = 8)
 
         moleculeFlow(RecompositionMode.Immediate) {
-            VaultListPresenter(handle = handle, events = events, initialNowEpochSec = 1_700_000_000L)
+            VaultListPresenter(handle = handle, events = events, initialNowEpochSec = 1_700_000_000L, ioDispatcher = Dispatchers.Unconfined)
         }.test {
             var state = awaitItem()
-            while (state.entries.isEmpty()) {
+            while (state.entries.isEmpty() || state.otpByEntryUuid.isEmpty()) {
                 state = awaitItem()
             }
             assertEquals(2, state.entries.size)
@@ -58,6 +59,7 @@ class VaultPresentersTest {
                 events = events,
                 onPersistMutation = { persistedCount += 1 },
                 initialNowEpochSec = 1_700_000_000L,
+                ioDispatcher = Dispatchers.Unconfined,
             )
         }.test {
             var state = awaitItem()

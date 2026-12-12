@@ -6,6 +6,11 @@ import java.nio.ByteBuffer
 /**
  * Minimal canonical CBOR encoder/decoder for CTAP2 / FIDO2 payloads (RFC 8949 / CTAP2 §6).
  * Dependency-free and pure JVM testable.
+ *
+ * Security invariants:
+ * - Enforces bounded recursion (`MAX_DEPTH = 16`).
+ * - Validates 64-bit length bounds BEFORE `.toInt()` and rejects unsigned `>= 2^63` overflow.
+ * - Verifies `buf.remaining()` before every multi-byte argument or payload read.
  */
 sealed interface CborValue {
     data class Unsigned(val value: Long) : CborValue
@@ -23,20 +28,24 @@ sealed interface CborValue {
 }
 
 object CborCodec {
+    const val MAX_DEPTH: Int = 16
+    const val MAX_COLLECTION_ITEMS: Long = 1024L
+
     fun encode(value: CborValue): ByteArray {
         val out = ByteArrayOutputStream()
-        writeValue(out, value)
+        writeValue(out, value, depth = 0)
         return out.toByteArray()
     }
 
     fun decode(bytes: ByteArray): CborValue {
         val buf = ByteBuffer.wrap(bytes)
-        val result = readValue(buf)
+        val result = readValue(buf, depth = 0)
         require(!buf.hasRemaining()) { "Trailing bytes after CBOR root value" }
         return result
     }
 
-    private fun writeValue(out: ByteArrayOutputStream, value: CborValue) {
+    private fun writeValue(out: ByteArrayOutputStream, value: CborValue, depth: Int) {
+        require(depth <= MAX_DEPTH) { "CBOR nesting depth exceeds $MAX_DEPTH" }
         when (value) {
             is CborValue.Unsigned -> {
                 require(value.value >= 0L) { "Unsigned CBOR value must be >= 0" }
@@ -57,7 +66,7 @@ object CborCodec {
             }
             is CborValue.Array -> {
                 writeHeader(out, 4, value.items.size.toLong())
-                value.items.forEach { writeValue(out, it) }
+                value.items.forEach { writeValue(out, it, depth + 1) }
             }
             is CborValue.Map -> {
                 // Canonical CTAP2 map ordering: encoded key bytes sorted by length, then lexicographically
@@ -66,7 +75,7 @@ object CborCodec {
                 writeHeader(out, 5, encodedPairs.size.toLong())
                 encodedPairs.forEach { (kBytes, v) ->
                     out.write(kBytes)
-                    writeValue(out, v)
+                    writeValue(out, v, depth + 1)
                 }
             }
             is CborValue.Bool -> out.write(if (value.value) 0xF5 else 0xF4)
@@ -103,7 +112,8 @@ object CborCodec {
         }
     }
 
-    private fun readValue(buf: ByteBuffer): CborValue {
+    private fun readValue(buf: ByteBuffer, depth: Int): CborValue {
+        require(depth <= MAX_DEPTH) { "CBOR nesting depth exceeds $MAX_DEPTH" }
         require(buf.hasRemaining()) { "Unexpected EOF in CBOR stream" }
         val initial = buf.get().toInt() and 0xFF
         val major = initial ushr 5
@@ -112,28 +122,36 @@ object CborCodec {
             0 -> CborValue.Unsigned(readArg(buf, ai))
             1 -> CborValue.Negative(-1L - readArg(buf, ai))
             2 -> {
-                val len = readArg(buf, ai).toInt()
-                require(len in 0..buf.remaining()) { "Invalid CBOR byte string length $len" }
-                val arr = ByteArray(len)
+                val rawLen = readArg(buf, ai)
+                require(rawLen in 0L..buf.remaining().toLong()) {
+                    "Invalid CBOR byte string length $rawLen"
+                }
+                val arr = ByteArray(rawLen.toInt())
                 buf.get(arr)
                 CborValue.Bytes(arr)
             }
             3 -> {
-                val len = readArg(buf, ai).toInt()
-                require(len in 0..buf.remaining()) { "Invalid CBOR text string length $len" }
-                val arr = ByteArray(len)
+                val rawLen = readArg(buf, ai)
+                require(rawLen in 0L..buf.remaining().toLong()) {
+                    "Invalid CBOR text string length $rawLen"
+                }
+                val arr = ByteArray(rawLen.toInt())
                 buf.get(arr)
                 CborValue.Text(arr.decodeToString())
             }
             4 -> {
-                val count = readArg(buf, ai).toInt()
-                require(count in 0..1024) { "Unreasonable CBOR array length $count" }
-                CborValue.Array(List(count) { readValue(buf) })
+                val rawCount = readArg(buf, ai)
+                require(rawCount in 0L..MAX_COLLECTION_ITEMS) {
+                    "Unreasonable CBOR array length $rawCount"
+                }
+                CborValue.Array(List(rawCount.toInt()) { readValue(buf, depth + 1) })
             }
             5 -> {
-                val count = readArg(buf, ai).toInt()
-                require(count in 0..1024) { "Unreasonable CBOR map length $count" }
-                CborValue.Map(List(count) { readValue(buf) to readValue(buf) })
+                val rawCount = readArg(buf, ai)
+                require(rawCount in 0L..MAX_COLLECTION_ITEMS) {
+                    "Unreasonable CBOR map length $rawCount"
+                }
+                CborValue.Map(List(rawCount.toInt()) { readValue(buf, depth + 1) to readValue(buf, depth + 1) })
             }
             7 -> when (ai) {
                 20 -> CborValue.Bool(false)
@@ -147,10 +165,24 @@ object CborCodec {
 
     private fun readArg(buf: ByteBuffer, ai: Int): Long = when {
         ai < 24 -> ai.toLong()
-        ai == 24 -> (buf.get().toInt() and 0xFF).toLong()
-        ai == 25 -> (buf.short.toInt() and 0xFFFF).toLong()
-        ai == 26 -> (buf.int.toLong() and 0xFFFF_FFFFL)
-        ai == 27 -> buf.long
+        ai == 24 -> {
+            require(buf.remaining() >= 1) { "Truncated 1-byte CBOR argument" }
+            (buf.get().toInt() and 0xFF).toLong()
+        }
+        ai == 25 -> {
+            require(buf.remaining() >= 2) { "Truncated 2-byte CBOR argument" }
+            (buf.short.toInt() and 0xFFFF).toLong()
+        }
+        ai == 26 -> {
+            require(buf.remaining() >= 4) { "Truncated 4-byte CBOR argument" }
+            (buf.int.toLong() and 0xFFFF_FFFFL)
+        }
+        ai == 27 -> {
+            require(buf.remaining() >= 8) { "Truncated 8-byte CBOR argument" }
+            val raw = buf.long
+            require(raw >= 0L) { "CBOR 64-bit argument overflows signed Long" }
+            raw
+        }
         else -> error("Unsupported CBOR additional info $ai")
     }
 

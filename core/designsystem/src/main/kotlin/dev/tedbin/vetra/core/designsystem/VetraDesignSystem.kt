@@ -1,6 +1,9 @@
 package dev.tedbin.vetra.core.designsystem
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
@@ -23,10 +26,14 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +52,7 @@ import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import java.util.function.Consumer
 
 /**
  * Runtime environment policy governing LiquidGlass / Haze degradation.
@@ -121,9 +129,41 @@ fun VetraTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val policy = remember(context, visualPolicyOverride) {
-        visualPolicyOverride ?: evaluateVetraVisualPolicy(context)
+    var livePolicy by remember(context) { mutableStateOf(evaluateVetraVisualPolicy(context)) }
+
+    DisposableEffect(context, visualPolicyOverride) {
+        if (visualPolicyOverride != null) {
+            onDispose { }
+        } else {
+            val powerSaveReceiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    livePolicy = evaluateVetraVisualPolicy(context)
+                }
+            }
+            val blurListener = Consumer<Boolean> { blurEnabled ->
+                livePolicy = evaluateVetraVisualPolicy(context).copy(
+                    isCrossWindowBlurEnabled = blurEnabled,
+                )
+            }
+            val wm = context.getSystemService(WindowManager::class.java)
+            runCatching {
+                context.registerReceiver(
+                    powerSaveReceiver,
+                    IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                    Context.RECEIVER_NOT_EXPORTED,
+                )
+            }
+            runCatching {
+                wm?.addCrossWindowBlurEnabledListener(context.mainExecutor, blurListener)
+            }
+            onDispose {
+                runCatching { context.unregisterReceiver(powerSaveReceiver) }
+                runCatching { wm?.removeCrossWindowBlurEnabledListener(blurListener) }
+            }
+        }
     }
+
+    val policy = visualPolicyOverride ?: livePolicy
     val colors = when {
         dynamicColor && darkTheme -> dynamicDarkColorScheme(context)
         dynamicColor && !darkTheme -> dynamicLightColorScheme(context)

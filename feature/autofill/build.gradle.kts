@@ -14,6 +14,7 @@ android {
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:vault-api"))
+    implementation(project(":core:dal-verifier"))
     implementation(project(":core:session"))
     implementation(project(":core:navigation"))
     implementation(project(":core:designsystem"))

@@ -4,7 +4,9 @@ import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import java.net.URI
-import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 enum class DuplicateReason {
     SAME_SITE_AND_USERNAME,
@@ -20,20 +22,35 @@ data class DuplicateCluster(
 
 /**
  * Deduplication & password-reuse analyzer.
- * Security invariant: hashes revealed passwords via SHA-256 and immediately zeroes password
- * byte buffers in `finally` — plaintext passwords are NEVER retained in analyzer results.
+ *
+ * Security invariants:
+ * - Excludes entries residing in Recycle Bin groups (`isRecycleBin == true`).
+ * - Groups site+username duplicates using canonical `EntryDetail.username`.
+ * - Detects reused passwords via per-scan ephemeral-key HMAC-SHA256, immediately zeroizing both
+ *   password byte buffers and the ephemeral HMAC key in `finally`.
+ * - Uses opaque sequential IDs (`pw-reuse-1`) and never exposes password hashes or prefixes.
  */
 object VaultDedupAnalyzer {
 
     fun analyze(handle: VaultHandle): List<DuplicateCluster> {
         if (handle.isLocked()) return emptyList()
-        val entries = handle.listEntries()
+        val recycleBinGroupUuids = runCatching { handle.listGroups() }
+            .getOrDefault(emptyList())
+            .filter { it.isRecycleBin }
+            .map { it.uuid }
+            .toSet()
+
+        val entries = handle.listEntries().filterNot { it.groupUuid in recycleBinGroupUuids }
         val clusters = mutableListOf<DuplicateCluster>()
 
-        // 1. Same normalized host + username
+        // 1. Same normalized host + canonical username
         val bySiteUser = entries.groupBy { entry ->
             val host = entry.urls.firstNotNullOfOrNull { normalizeHost(it) } ?: entry.title.trim().lowercase()
-            val user = entry.subtitle.trim().lowercase()
+            val detailUsername = runCatching { handle.getEntryDetail(entry.uuid).username }
+                .getOrNull()
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            val user = (detailUsername ?: entry.subtitle.trim()).lowercase()
             if (host.isBlank() || user.isBlank()) null else "$host|$user"
         }.filterKeys { it != null }
 
@@ -50,34 +67,41 @@ object VaultDedupAnalyzer {
             }
         }
 
-        // 2. Reused password clusters (hashed in-place, zeroed immediately)
-        val byPasswordHash = linkedMapOf<String, MutableList<EntrySummary>>()
-        val digest = MessageDigest.getInstance("SHA-256")
-        for (entry in entries) {
-            val pwBytes = runCatching {
-                handle.revealSecretUtf8(entry.uuid, SecretFieldKey.Password)
-            }.getOrNull() ?: continue
-            val hashHex = try {
-                if (pwBytes.isEmpty()) {
-                    null
-                } else {
-                    digest.reset()
-                    digest.digest(pwBytes).joinToString("") { "%02x".format(it) }
+        // 2. Reused password clusters via per-scan random-key HMAC-SHA256
+        val byPasswordMac = linkedMapOf<String, MutableList<EntrySummary>>()
+        val scanKeyBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        try {
+            val mac = Mac.getInstance("HmacSHA256").apply {
+                init(SecretKeySpec(scanKeyBytes, "HmacSHA256"))
+            }
+            for (entry in entries) {
+                val pwBytes = runCatching {
+                    handle.revealSecretUtf8(entry.uuid, SecretFieldKey.Password)
+                }.getOrNull() ?: continue
+                val macKey = try {
+                    if (pwBytes.isEmpty()) {
+                        null
+                    } else {
+                        mac.reset()
+                        mac.doFinal(pwBytes).joinToString("") { "%02x".format(it) }
+                    }
+                } finally {
+                    pwBytes.fill(0)
                 }
-            } finally {
-                pwBytes.fill(0)
+                if (macKey != null) {
+                    byPasswordMac.getOrPut(macKey) { mutableListOf() }.add(entry)
+                }
             }
-            if (hashHex != null) {
-                byPasswordHash.getOrPut(hashHex) { mutableListOf() }.add(entry)
-            }
+        } finally {
+            scanKeyBytes.fill(0)
         }
 
         var reuseIndex = 1
-        for ((hashHex, group) in byPasswordHash) {
+        for ((_, group) in byPasswordMac) {
             if (group.size > 1) {
                 clusters.add(
                     DuplicateCluster(
-                        id = "pw:${hashHex.take(12)}",
+                        id = "pw-reuse-$reuseIndex",
                         reason = DuplicateReason.REUSED_PASSWORD,
                         label = "Reused password group #$reuseIndex (${group.size} entries)",
                         entries = group.sortedByDescending { it.updatedAtEpochSec },

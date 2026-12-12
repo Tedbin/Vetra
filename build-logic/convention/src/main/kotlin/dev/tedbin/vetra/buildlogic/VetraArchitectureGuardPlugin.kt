@@ -187,6 +187,7 @@ internal object ArchitectureGuardRules {
         ":core:storage-saf",
         ":core:dal-verifier",
         ":core:session",
+        ":feature:passkey-hardware",
     )
 
     private val uiLineLimitModules = setOf(

@@ -4,17 +4,24 @@ import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutofillUrlMatcherTest {
 
     @Test
-    fun matchesExactAndSubdomainWhileRejectingSuffixSpoof() {
+    fun matchesExactAndUnidirectionalSubdomainWhileRejectingSpoofsAndPublicSuffixes() {
         assertTrue(AutofillUrlMatcher.isDomainMatch("github.com", "https://github.com/login"))
         assertTrue(AutofillUrlMatcher.isDomainMatch("gist.github.com", "https://github.com"))
+        // Parent domain must NOT pull credentials scoped to a specific child subdomain
+        assertFalse(AutofillUrlMatcher.isDomainMatch("example.com", "https://accounts.example.com"))
+        // Public suffixes must NEVER match
+        assertFalse(AutofillUrlMatcher.isDomainMatch("co.uk", "https://bank.co.uk"))
+        assertFalse(AutofillUrlMatcher.isDomainMatch("github.io", "https://user.github.io"))
         assertFalse(AutofillUrlMatcher.isDomainMatch("evilgithub.com", "https://github.com"))
         assertFalse(AutofillUrlMatcher.isDomainMatch("github.com", "javascript:alert(1)"))
+        assertNull(AutofillUrlMatcher.extractNormalizedHost("androidapp://com.example.app"))
     }
 
     @Test
@@ -42,7 +49,7 @@ class AutofillUrlMatcherTest {
         val matched = AutofillUrlMatcher.filterAndCapMatches(
             entries = entries,
             packageName = null,
-            webDomain = "example.com",
+            webDomain = "accounts.example.com",
             maxResults = 99,
         )
         assertEquals(AutofillUrlMatcher.MAX_AUTOFILL_DATASETS, matched.size)

@@ -4,17 +4,42 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import androidx.core.app.AppComponentFactory
+import dev.tedbin.vetra.core.session.DiagnosticCategory
+import dev.tedbin.vetra.core.session.ScreenOffLockReceiver
+import dev.tedbin.vetra.core.session.SensitiveClipboardManager
 import dev.tedbin.vetra.feature.autofill.VetraAutofillService
 import dev.tedbin.vetra.feature.passkey.VetraCredentialProviderService
 import dev.zacsweers.metro.createGraph
 
 class VetraApplication : Application() {
     val appGraph: VetraAppGraph by lazy { createGraph<VetraAppGraph>() }
+    private var processScreenOffReceiver: ScreenOffLockReceiver? = null
 
     override fun onCreate() {
         super.onCreate()
         VetraAutofillService.sessionProvider = { appGraph.sessionController }
         VetraCredentialProviderService.sessionProvider = { appGraph.sessionController }
+
+        val receiver = ScreenOffLockReceiver(
+            onScreenOffDrainAndLock = {
+                appGraph.diagnosticLog.record(DiagnosticCategory.SECURITY, "Process screen-off drain-and-lock")
+                SensitiveClipboardManager(applicationContext).clearNow()
+                VetraAttachmentProvider.revokeAllGrants(applicationContext)
+                val detached = appGraph.sessionController.detachUiSessionImmediate()
+                appGraph.sessionController.drainAndLock(detached, closeHandle = true)
+            },
+        )
+        ScreenOffLockReceiver.register(this, receiver)
+        processScreenOffReceiver = receiver
+    }
+
+    override fun onTerminate() {
+        processScreenOffReceiver?.let { receiver ->
+            runCatching { unregisterReceiver(receiver) }
+            receiver.close()
+        }
+        processScreenOffReceiver = null
+        super.onTerminate()
     }
 }
 

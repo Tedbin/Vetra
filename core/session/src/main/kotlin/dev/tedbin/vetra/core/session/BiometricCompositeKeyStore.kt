@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import java.io.File
 import java.security.KeyStore
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -34,6 +35,8 @@ sealed interface BiometricCipherPrepResult {
  * - Uses `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` so every single
  *   encrypt/decrypt requires an explicit `BiometricPrompt.CryptoObject` Class 3 biometric auth
  *   (zero timed validity window).
+ * - Uses alternating A/B keystore aliases during re-enrollment so cancelling biometric auth
+ *   never destroys an existing working biometric slot.
  * - Prefers StrongBox (`setIsStrongBoxBacked(true)`), cleanly degrading to TEE on devices
  *   without StrongBox and reporting the exact [HardwareKeystoreTier] for Settings visibility.
  * - Catches [KeyPermanentlyInvalidatedException] and automatically deletes both the Keystore
@@ -43,35 +46,44 @@ class BiometricCompositeKeyStore(
     private val baseDir: File,
 ) {
     private val slotDir = File(baseDir, "biometric_slots").apply { mkdirs() }
+    private val pendingSlotIndex = ConcurrentHashMap<String, Byte>()
 
     fun hasSlot(vaultId: String): Boolean = slotFile(vaultId).isFile
 
     fun hardwareTier(vaultId: String): HardwareKeystoreTier {
         return runCatching {
-            val key = loadSecretKey(aliasFor(vaultId)) ?: return HardwareKeystoreTier.UNAVAILABLE
+            val activeAlias = resolveActiveAlias(vaultId)
+            val key = loadSecretKey(activeAlias) ?: return HardwareKeystoreTier.UNAVAILABLE
             inspectKeyTier(key)
         }.getOrDefault(HardwareKeystoreTier.UNAVAILABLE)
     }
 
     fun prepareEncryptCipher(vaultId: String): BiometricCipherPrepResult {
-        val alias = aliasFor(vaultId)
+        val currentSlot = readCurrentSlotIndex(vaultId)
+        val nextSlot: Byte = if (currentSlot == 0.toByte()) 1.toByte() else 0.toByte()
+        val stagedAlias = aliasFor(vaultId, nextSlot)
         return try {
-            deleteKeystoreAlias(alias)
-            val (key, tier) = generateBiometricKey(alias)
+            deleteKeystoreAlias(stagedAlias)
+            val (key, tier) = generateBiometricKey(stagedAlias)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
+            pendingSlotIndex[vaultId] = nextSlot
             BiometricCipherPrepResult.Ready(cipher = cipher, tier = tier)
-        } catch (e: KeyPermanentlyInvalidatedException) {
-            clearSlot(vaultId)
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            deleteKeystoreAlias(stagedAlias)
+            pendingSlotIndex.remove(vaultId)
             BiometricCipherPrepResult.KeyInvalidatedFallbackToPassword
         } catch (e: Exception) {
+            deleteKeystoreAlias(stagedAlias)
+            pendingSlotIndex.remove(vaultId)
             BiometricCipherPrepResult.Unavailable(e.message ?: "Keystore unavailable")
         }
     }
 
     /**
      * Seals `rawCompositeKey` with an authenticated encrypt [Cipher] from `BiometricPrompt.CryptoObject`.
-     * Zeroes its internal copy of `rawCompositeKey` in `finally`.
+     * Atomically replaces the slot file and deletes the superseded keystore alias only after
+     * the new slot is durably written. Zeroes its internal copy of `rawCompositeKey` in `finally`.
      */
     fun sealCompositeKey(
         vaultId: String,
@@ -79,16 +91,29 @@ class BiometricCompositeKeyStore(
         rawCompositeKey: ByteArray,
     ) {
         val copy = rawCompositeKey.copyOf()
+        val previousSlot = readCurrentSlotIndex(vaultId)
+        val targetSlot = pendingSlotIndex.remove(vaultId) ?: 0.toByte()
         try {
             val iv = authenticatedCipher.iv
             require(iv.size == GCM_IV_LEN) { "Unexpected GCM IV length: ${iv.size}" }
             val ciphertext = authenticatedCipher.doFinal(copy)
             slotDir.mkdirs()
-            val out = ByteArray(1 + iv.size + ciphertext.size)
-            out[0] = FORMAT_VERSION
-            System.arraycopy(iv, 0, out, 1, iv.size)
-            System.arraycopy(ciphertext, 0, out, 1 + iv.size, ciphertext.size)
-            slotFile(vaultId).writeBytes(out)
+            val out = ByteArray(2 + iv.size + ciphertext.size)
+            out[0] = FORMAT_VERSION_V2
+            out[1] = targetSlot
+            System.arraycopy(iv, 0, out, 2, iv.size)
+            System.arraycopy(ciphertext, 0, out, 2 + iv.size, ciphertext.size)
+            val targetFile = slotFile(vaultId)
+            val tmpFile = File(slotDir, "${targetFile.name}.tmp")
+            tmpFile.writeBytes(out)
+            if (!tmpFile.renameTo(targetFile)) {
+                targetFile.writeBytes(out)
+                tmpFile.delete()
+            }
+            if (previousSlot != null && previousSlot != targetSlot) {
+                deleteKeystoreAlias(aliasFor(vaultId, previousSlot))
+            }
+            deleteKeystoreAlias(legacyAliasFor(vaultId))
         } finally {
             copy.fill(0)
         }
@@ -99,18 +124,17 @@ class BiometricCompositeKeyStore(
         if (!file.isFile) return BiometricCipherPrepResult.NotEnrolled
         val blob = runCatching { file.readBytes() }.getOrNull()
             ?: return BiometricCipherPrepResult.NotEnrolled
-        if (blob.size <= 1 + GCM_IV_LEN || blob[0] != FORMAT_VERSION) {
+        val parsed = parseSlotBlob(vaultId, blob) ?: run {
             clearSlot(vaultId)
             return BiometricCipherPrepResult.KeyInvalidatedFallbackToPassword
         }
-        val iv = blob.copyOfRange(1, 1 + GCM_IV_LEN)
-        val key = loadSecretKey(aliasFor(vaultId)) ?: run {
+        val key = loadSecretKey(parsed.alias) ?: run {
             clearSlot(vaultId)
             return BiometricCipherPrepResult.KeyInvalidatedFallbackToPassword
         }
         return try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, parsed.iv))
             BiometricCipherPrepResult.Ready(cipher = cipher, tier = inspectKeyTier(key))
         } catch (_: KeyPermanentlyInvalidatedException) {
             clearSlot(vaultId)
@@ -129,24 +153,74 @@ class BiometricCompositeKeyStore(
         authenticatedCipher: Cipher,
     ): ByteArray {
         val blob = slotFile(vaultId).readBytes()
-        require(blob.size > 1 + GCM_IV_LEN && blob[0] == FORMAT_VERSION) {
-            "Corrupted biometric slot"
-        }
-        val ciphertext = blob.copyOfRange(1 + GCM_IV_LEN, blob.size)
-        return authenticatedCipher.doFinal(ciphertext)
+        val parsed = parseSlotBlob(vaultId, blob)
+            ?: throw IllegalArgumentException("Corrupted biometric slot")
+        return authenticatedCipher.doFinal(parsed.ciphertext)
     }
 
     fun clearSlot(vaultId: String) {
+        pendingSlotIndex.remove(vaultId)
         slotFile(vaultId).delete()
-        deleteKeystoreAlias(aliasFor(vaultId))
+        deleteKeystoreAlias(legacyAliasFor(vaultId))
+        deleteKeystoreAlias(aliasFor(vaultId, 0))
+        deleteKeystoreAlias(aliasFor(vaultId, 1))
     }
 
     fun clearAllSlots() {
+        pendingSlotIndex.clear()
         slotDir.listFiles()?.forEach { file ->
-            val vaultId = file.name.removeSuffix(".slot")
+            val vaultId = file.name.removeSuffix(".slot").removeSuffix(".tmp")
             file.delete()
-            deleteKeystoreAlias(aliasFor(vaultId))
+            deleteKeystoreAlias(legacyAliasFor(vaultId))
+            deleteKeystoreAlias(aliasFor(vaultId, 0))
+            deleteKeystoreAlias(aliasFor(vaultId, 1))
         }
+    }
+
+    private data class ParsedSlot(
+        val alias: String,
+        val iv: ByteArray,
+        val ciphertext: ByteArray,
+    )
+
+    private fun parseSlotBlob(vaultId: String, blob: ByteArray): ParsedSlot? {
+        if (blob.isEmpty()) return null
+        return when (blob[0]) {
+            FORMAT_VERSION_V2 -> {
+                if (blob.size <= 2 + GCM_IV_LEN) return null
+                val slotIdx = blob[1]
+                if (slotIdx != 0.toByte() && slotIdx != 1.toByte()) return null
+                ParsedSlot(
+                    alias = aliasFor(vaultId, slotIdx),
+                    iv = blob.copyOfRange(2, 2 + GCM_IV_LEN),
+                    ciphertext = blob.copyOfRange(2 + GCM_IV_LEN, blob.size),
+                )
+            }
+            FORMAT_VERSION_V1 -> {
+                if (blob.size <= 1 + GCM_IV_LEN) return null
+                ParsedSlot(
+                    alias = legacyAliasFor(vaultId),
+                    iv = blob.copyOfRange(1, 1 + GCM_IV_LEN),
+                    ciphertext = blob.copyOfRange(1 + GCM_IV_LEN, blob.size),
+                )
+            }
+            else -> null
+        }
+    }
+
+    private fun readCurrentSlotIndex(vaultId: String): Byte? {
+        val file = slotFile(vaultId)
+        if (!file.isFile) return null
+        val blob = runCatching { file.readBytes() }.getOrNull() ?: return null
+        if (blob.size >= 2 && blob[0] == FORMAT_VERSION_V2) {
+            return blob[1].takeIf { it == 0.toByte() || it == 1.toByte() }
+        }
+        return null
+    }
+
+    private fun resolveActiveAlias(vaultId: String): String {
+        val current = readCurrentSlotIndex(vaultId)
+        return if (current != null) aliasFor(vaultId, current) else legacyAliasFor(vaultId)
     }
 
     private fun generateBiometricKey(alias: String): Pair<SecretKey, HardwareKeystoreTier> {
@@ -200,20 +274,27 @@ class BiometricCompositeKeyStore(
                 KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> HardwareKeystoreTier.TEE
                 else -> HardwareKeystoreTier.UNAVAILABLE
             }
-        }.getOrDefault(HardwareKeystoreTier.TEE)
+        }.getOrDefault(HardwareKeystoreTier.UNAVAILABLE)
     }
 
-    private fun aliasFor(vaultId: String): String =
-        "vetra_biometric_v1_${vaultId.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64)}"
+    private fun legacyAliasFor(vaultId: String): String =
+        "vetra_biometric_v1_${sanitizeId(vaultId)}"
+
+    private fun aliasFor(vaultId: String, slotIndex: Byte): String =
+        "vetra_biometric_v2_${sanitizeId(vaultId)}_s$slotIndex"
+
+    private fun sanitizeId(vaultId: String): String =
+        vaultId.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64)
 
     private fun slotFile(vaultId: String): File =
-        File(slotDir, "${vaultId.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64)}.slot")
+        File(slotDir, "${sanitizeId(vaultId)}.slot")
 
     private companion object {
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val GCM_IV_LEN = 12
         const val GCM_TAG_BITS = 128
-        const val FORMAT_VERSION: Byte = 1
+        const val FORMAT_VERSION_V1: Byte = 1
+        const val FORMAT_VERSION_V2: Byte = 2
     }
 }

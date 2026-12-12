@@ -13,17 +13,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -45,7 +47,9 @@ fun VaultUnlockScreen(
     onCreateNewVault: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val passwordState = rememberTextFieldState()
+    // Use plain remember (never rememberTextFieldState / rememberSaveable) so master password
+    // is NEVER serialized into Android SavedState Bundles across process death.
+    val passwordState = remember { TextFieldState() }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -81,6 +85,7 @@ fun VaultUnlockScreen(
                         enabled = !isUnlocking,
                         onClick = {
                             val chars = passwordState.text.toString().toCharArray()
+                            passwordState.clearText()
                             onUnlockWithPassword(chars)
                         },
                     ) {
@@ -232,7 +237,7 @@ fun VaultAdaptivePaneLayout(
         if (isTwoPane) {
             Row(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(0.42f).fillMaxHeight()) { listPane() }
-                HorizontalDivider(modifier = Modifier.fillMaxHeight().padding(vertical = 8.dp))
+                VerticalDivider(modifier = Modifier.fillMaxHeight().padding(vertical = 8.dp))
                 Box(modifier = Modifier.weight(0.58f).fillMaxHeight()) { detailPane() }
             }
         } else if (hasDetail) {
