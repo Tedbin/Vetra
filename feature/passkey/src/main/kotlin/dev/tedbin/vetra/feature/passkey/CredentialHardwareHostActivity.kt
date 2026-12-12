@@ -37,6 +37,12 @@ import dev.tedbin.vetra.core.designsystem.VetraTheme
 import dev.tedbin.vetra.feature.passkeyhardware.Ctap2Protocol
 import dev.tedbin.vetra.feature.passkeyhardware.NfcIsoDepCtapTransport
 import dev.tedbin.vetra.feature.passkeyhardware.UsbHidCtapTransport
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Lightweight modal host for Credential Provider actions and hardware FIDO2 (NFC / USB-C) keys.
@@ -54,6 +60,7 @@ class CredentialHardwareHostActivity : ComponentActivity() {
     private var nfcAdapter: NfcAdapter? = null
     private val statusText = mutableStateOf("Tap your NFC security key or connect via USB-C")
     private var mode: String = MODE_ASSERT
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val usbPermissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -64,7 +71,7 @@ class CredentialHardwareHostActivity : ComponentActivity() {
                 statusText.value = "USB security key permission denied"
                 return
             }
-            probeUsbFidoDevice(device)
+            launchUsbFidoProbe(device)
         }
     }
 
@@ -122,6 +129,7 @@ class CredentialHardwareHostActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        activityScope.cancel()
         runCatching { unregisterReceiver(usbPermissionReceiver) }
         super.onDestroy()
     }
@@ -190,7 +198,7 @@ class CredentialHardwareHostActivity : ComponentActivity() {
                 return
             }
         if (usbManager.hasPermission(device)) {
-            probeUsbFidoDevice(device)
+            launchUsbFidoProbe(device)
             return
         }
         val explicitIntent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
@@ -204,12 +212,21 @@ class CredentialHardwareHostActivity : ComponentActivity() {
         statusText.value = "Requested USB permission for ${device.deviceName}"
     }
 
-    private fun probeUsbFidoDevice(device: UsbDevice) {
-        val usbManager = getSystemService(UsbManager::class.java) ?: return
-        val hidInterface = findFidoHidInterface(device) ?: run {
-            statusText.value = "Device has no FIDO2 HID interface"
-            return
+    private fun launchUsbFidoProbe(device: UsbDevice) {
+        statusText.value = "Probing USB FIDO2 security key..."
+        activityScope.launch {
+            val message = withContext(Dispatchers.IO) {
+                probeUsbFidoDeviceBlocking(device)
+            }
+            statusText.value = message
         }
+    }
+
+    private fun probeUsbFidoDeviceBlocking(device: UsbDevice): String {
+        val usbManager = getSystemService(UsbManager::class.java)
+            ?: return "USB service unavailable"
+        val hidInterface = findFidoHidInterface(device)
+            ?: return "Device has no FIDO2 HID interface"
         var epIn: UsbEndpoint? = null
         var epOut: UsbEndpoint? = null
         for (i in 0 until hidInterface.endpointCount) {
@@ -220,22 +237,19 @@ class CredentialHardwareHostActivity : ComponentActivity() {
             }
         }
         if (epIn == null || epOut == null) {
-            statusText.value = "FIDO2 HID endpoints unavailable"
-            return
+            return "FIDO2 HID endpoints unavailable"
         }
-        val conn = usbManager.openDevice(device) ?: run {
-            statusText.value = "Unable to open USB security key"
-            return
-        }
-        runCatching {
+        val conn = usbManager.openDevice(device)
+            ?: return "Unable to open USB security key"
+        return runCatching {
             conn.claimInterface(hidInterface, true)
             UsbHidCtapTransport(conn, epIn, epOut).use { transport ->
                 val info = transport.transceiveCtap2(Ctap2Protocol.buildGetInfoCommand())
-                statusText.value = "USB FIDO2 Key ready (status=${info.status})"
+                "USB FIDO2 Key ready (status=${info.status})"
             }
-        }.onFailure { err ->
+        }.getOrElse { err ->
             runCatching { conn.close() }
-            statusText.value = "USB FIDO2 error: ${err.message}"
+            "USB FIDO2 error: ${err.message}"
         }
     }
 

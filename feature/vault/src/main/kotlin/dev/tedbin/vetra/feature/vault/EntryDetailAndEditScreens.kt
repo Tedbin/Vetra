@@ -180,7 +180,8 @@ fun EntryEditScreen(
     onCancelClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val formKey = existingDetail?.summary?.uuid ?: existingEntryUuid
+    val isLoadingExisting = existingEntryUuid != null && existingDetail == null
+    val formKey = "${existingEntryUuid.orEmpty()}:${existingDetail != null}"
     var title by remember(formKey) { mutableStateOf(initialTitle) }
     var username by remember(formKey) { mutableStateOf(initialUsername) }
     var url by remember(formKey) { mutableStateOf(initialUrl) }
@@ -248,7 +249,7 @@ fun EntryEditScreen(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                enabled = !state.isSaving,
+                enabled = !state.isSaving && !isLoadingExisting,
                 onClick = {
                     val pwChars = passwordState.text.toString().takeIf { it.isNotEmpty() }?.toCharArray()
                     val totpChars = totpState.text.toString().takeIf { it.isNotEmpty() }?.toCharArray()

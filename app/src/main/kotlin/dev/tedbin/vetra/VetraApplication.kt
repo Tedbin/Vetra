@@ -2,11 +2,11 @@ package dev.tedbin.vetra
 
 import android.app.Activity
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.Intent
 import androidx.core.app.AppComponentFactory
 import dev.tedbin.vetra.core.session.DiagnosticCategory
 import dev.tedbin.vetra.core.session.ScreenOffLockReceiver
-import dev.tedbin.vetra.core.session.SensitiveClipboardManager
 import dev.tedbin.vetra.feature.autofill.VetraAutofillService
 import dev.tedbin.vetra.feature.passkey.VetraCredentialProviderService
 import dev.zacsweers.metro.createGraph
@@ -23,7 +23,9 @@ class VetraApplication : Application() {
         val receiver = ScreenOffLockReceiver(
             onScreenOffDrainAndLock = {
                 appGraph.diagnosticLog.record(DiagnosticCategory.SECURITY, "Process screen-off drain-and-lock")
-                SensitiveClipboardManager(applicationContext).clearNow()
+                runCatching {
+                    applicationContext.getSystemService(ClipboardManager::class.java)?.clearPrimaryClip()
+                }
                 VetraAttachmentProvider.revokeAllGrants(applicationContext)
                 val detached = appGraph.sessionController.detachUiSessionImmediate()
                 appGraph.sessionController.drainAndLock(detached, closeHandle = true)

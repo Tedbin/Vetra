@@ -94,12 +94,20 @@ object TrustedBrowserRegistry {
     ): String {
         val merged = LinkedHashMap<String, Set<String>>(defaultAllowlist)
         extraAllowlist.forEach { (pkg, certs) -> merged[pkg] = certs }
-        val appsJson = merged.entries.joinToString(",") { (pkg, certs) ->
-            val certList = certs.mapNotNull { DalVerifier.normalizeSha256Fingerprint(it) }
+        val appsJson = merged.entries.mapNotNull { (pkg, certs) ->
+            val signaturesJson = certs
+                .mapNotNull { DalVerifier.normalizeSha256Fingerprint(it) }
+                .distinct()
                 .map { fp -> fp.chunked(2).joinToString(":") }
-                .joinToString(",") { "\"$it\"" }
-            """{"type":"android","info":{"package_name":"$pkg","signatures":[{"build":"release","cert_fingerprint_sha256":$certList}]}}"""
-        }
+                .joinToString(",") { fp ->
+                    """{"build":"release","cert_fingerprint_sha256":"$fp"}"""
+                }
+            if (signaturesJson.isEmpty()) {
+                null
+            } else {
+                """{"type":"android","info":{"package_name":"$pkg","signatures":[$signaturesJson]}}"""
+            }
+        }.joinToString(",")
         return """{"apps":[$appsJson]}"""
     }
 }

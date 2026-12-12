@@ -2,6 +2,7 @@ package dev.tedbin.vetra.feature.passkey
 
 import dev.tedbin.vetra.core.dalverifier.AssetLinksFetcher
 import dev.tedbin.vetra.core.dalverifier.DalVerifier
+import dev.tedbin.vetra.core.dalverifier.TrustedBrowserRegistry
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,5 +91,24 @@ class PasskeyOriginResolverTest {
         )
         assertTrue(res is ResolvedPasskeyOrigin.Valid)
         assertTrue((res as ResolvedPasskeyOrigin.Valid).origin.startsWith("android:apk-key-hash:"))
+    }
+
+    @Test
+    fun buildsValidPrivilegedAllowlistJsonForMultiCertAndEmptyCertEntries() {
+        val cert2Hex = "CD".repeat(32)
+        val json = TrustedBrowserRegistry.buildPrivilegedBrowserAllowlistJson(
+            extraAllowlist = mapOf(
+                "com.multi.browser" to linkedSetOf(certHex, cert2Hex),
+                "com.empty.browser" to setOf("not-a-sha256"),
+            ),
+        )
+        val cert1Colon = certHex.chunked(2).joinToString(":")
+        val cert2Colon = cert2Hex.chunked(2).joinToString(":")
+        assertTrue(
+            json.contains(
+                """{"build":"release","cert_fingerprint_sha256":"$cert1Colon"},{"build":"release","cert_fingerprint_sha256":"$cert2Colon"}""",
+            ),
+        )
+        assertFalse(json.contains("com.empty.browser"))
     }
 }
