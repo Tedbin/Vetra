@@ -1,0 +1,145 @@
+package dev.tedbin.vetra.feature.steam
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun SteamGuardScreen(
+    state: SteamGuardUiState,
+    isScreenRecordingActive: Boolean,
+    onEvent: (SteamGuardEvent) -> Unit,
+    onCopyCode: (String) -> Unit,
+    onImportMaFileClick: () -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            OutlinedButton(onClick = onBackClick) { Text("Back") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    enabled = !state.isBusy,
+                    onClick = { onEvent(SteamGuardEvent.AlignSteamTime) },
+                ) { Text("Align Time") }
+                Button(onClick = onImportMaFileClick) { Text("Import .maFile") }
+            }
+        }
+
+        Text(
+            text = "Steam Guard",
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.semantics { heading() },
+        )
+
+        if (state.statusMessage != null) {
+            Text(state.statusMessage, style = MaterialTheme.typography.bodySmall)
+        }
+        if (state.errorMessage != null) {
+            Text(
+                text = state.errorMessage,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        if (state.accounts.isEmpty()) {
+            Text(
+                text = "No Steam Guard accounts imported yet. Import a plaintext SDA, encrypted SDA, or Monica .maFile.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            return@Column
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.accounts.forEach { acc ->
+                FilterChip(
+                    selected = acc.entryUuid == state.selectedEntryUuid,
+                    onClick = { onEvent(SteamGuardEvent.SelectAccount(acc.entryUuid)) },
+                    label = { Text(acc.accountName.ifBlank { acc.steamId }) },
+                )
+            }
+        }
+
+        val selected = state.accounts.firstOrNull { it.entryUuid == state.selectedEntryUuid }
+        val otp = selected?.let { state.codeByEntryUuid[it.entryUuid] }
+        if (selected != null) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(selected.accountName, style = MaterialTheme.typography.titleMedium)
+                    val displayCode = if (isScreenRecordingActive) "•••••" else (otp?.code ?: "-----")
+                    Text(displayCode, style = MaterialTheme.typography.displaySmall)
+                    Text(
+                        text = "Remaining: ${otp?.remainingSec ?: 0}s | Offset: ${state.timeOffsetSec}s",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!isScreenRecordingActive && otp != null) {
+                            Button(onClick = { onCopyCode(otp.code) }) { Text("Copy Code") }
+                        }
+                        OutlinedButton(
+                            enabled = !state.isBusy,
+                            onClick = { onEvent(SteamGuardEvent.RefreshConfirmations) },
+                        ) { Text("Fetch Confirmations") }
+                    }
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(state.confirmations, key = { it.id }) { item ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(item.headline, style = MaterialTheme.typography.titleSmall)
+                        if (item.summary.isNotBlank()) {
+                            Text(item.summary, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                enabled = !state.isBusy,
+                                onClick = { onEvent(SteamGuardEvent.RespondConfirmation(item, allow = true)) },
+                            ) { Text("Allow") }
+                            OutlinedButton(
+                                enabled = !state.isBusy,
+                                onClick = { onEvent(SteamGuardEvent.RespondConfirmation(item, allow = false)) },
+                            ) { Text("Reject") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
