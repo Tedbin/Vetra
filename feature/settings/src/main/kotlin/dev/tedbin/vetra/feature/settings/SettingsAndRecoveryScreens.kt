@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.HardwareKeystoreTier
 
@@ -52,6 +54,9 @@ data class SettingsUiState(
     val glassEffectEnabled: Boolean = true,
     val languageTag: String = "",
     val faviconFetchEnabled: Boolean = false,
+    val autofillSubdomainMatch: Boolean = true,
+    val autofillAutoCopyTotp: Boolean = true,
+    val autofillExcludedPackages: Set<String> = emptySet(),
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
@@ -75,13 +80,19 @@ fun SettingsScreen(
     onGlassEffectChanged: (Boolean) -> Unit = {},
     onLanguageTagChanged: (String) -> Unit = {},
     onFaviconFetchChanged: (Boolean) -> Unit = {},
+    onAutofillSubdomainMatchChanged: (Boolean) -> Unit = {},
+    onAutofillAutoCopyTotpChanged: (Boolean) -> Unit = {},
+    onAddExcludedAutofillPackage: (String) -> Unit = {},
+    onRemoveExcludedAutofillPackage: (String) -> Unit = {},
     onOpenAutofillSettings: () -> Unit,
     onOpenCredentialProviderSettings: () -> Unit,
     onOpenSteamGuard: () -> Unit,
     onOpenDedup: () -> Unit,
     onOpenWalRecovery: () -> Unit,
+    onImportCsv: (CsvImportFormat) -> Unit = {},
     onExportStandardKdbx: () -> Unit,
     onSwitchVaultFile: () -> Unit,
+    onExportDiagnosticLog: () -> Unit = {},
     onClearDiagnosticLog: () -> Unit,
     onBackClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -149,11 +160,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Icon(
-                        imageVector = VetraIcons.Palette,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    Icon(VetraIcons.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Column {
                         Text(stringResource(R.string.settings_appearance_title), style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -163,11 +170,7 @@ fun SettingsScreen(
                         )
                     }
                 }
-                Icon(
-                    imageVector = VetraIcons.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Icon(VetraIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -184,7 +187,7 @@ fun SettingsScreen(
 
         SettingsSectionHeader(stringResource(R.string.settings_section_system))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SettingsSegmentedCard(index = 0, count = 2) {
+            SettingsSegmentedCard(index = 0, count = 3) {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -193,7 +196,18 @@ fun SettingsScreen(
                     OutlinedButton(onClick = onOpenCredentialProviderSettings) { Text(stringResource(R.string.settings_passkeys)) }
                 }
             }
-            SettingsSegmentedCard(index = 1, count = 2) {
+            SettingsSegmentedCard(index = 1, count = 3) {
+                SettingsAutofillRulesCard(
+                    subdomainMatch = state.autofillSubdomainMatch,
+                    autoCopyTotp = state.autofillAutoCopyTotp,
+                    excludedPackages = state.autofillExcludedPackages,
+                    onSubdomainMatchChanged = onAutofillSubdomainMatchChanged,
+                    onAutoCopyTotpChanged = onAutofillAutoCopyTotpChanged,
+                    onAddExcludedPackage = onAddExcludedAutofillPackage,
+                    onRemoveExcludedPackage = onRemoveExcludedAutofillPackage,
+                )
+            }
+            SettingsSegmentedCard(index = 2, count = 3) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.settings_section_vault), style = MaterialTheme.typography.titleSmall)
                     Text(
@@ -218,6 +232,11 @@ fun SettingsScreen(
                         OutlinedButton(onClick = onExportStandardKdbx) { Text(stringResource(R.string.settings_export_kdbx)) }
                     }
                     OutlinedButton(onClick = onSwitchVaultFile) { Text(stringResource(R.string.settings_switch_vault)) }
+                    HorizontalDivider()
+                    SettingsCsvImportRow(
+                        enabled = !state.isReadOnlyLegacyKdbx3 && !state.isBusy,
+                        onImportCsv = onImportCsv,
+                    )
                 }
             }
         }
@@ -229,13 +248,19 @@ fun SettingsScreen(
                     text = stringResource(R.string.settings_diagnostics_title, state.diagnosticSizeBytes),
                     style = MaterialTheme.typography.titleSmall,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedButton(onClick = { showDiagnostics = !showDiagnostics }) {
                         Text(
                             stringResource(
                                 if (showDiagnostics) R.string.settings_hide_preview else R.string.settings_preview_log,
                             ),
                         )
+                    }
+                    OutlinedButton(onClick = onExportDiagnosticLog) {
+                        Text(stringResource(R.string.settings_export_diagnostics))
                     }
                     OutlinedButton(onClick = onClearDiagnosticLog) { Text(stringResource(R.string.settings_clear)) }
                 }
@@ -245,6 +270,12 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                HorizontalDivider()
+                Text(
+                    text = stringResource(R.string.settings_about_line),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

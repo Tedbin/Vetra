@@ -13,14 +13,21 @@ import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.Presentations
 import android.service.autofill.SaveCallback
+import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
+import android.view.inputmethod.InlineSuggestionsRequest
 import android.widget.RemoteViews
+import androidx.fragment.app.FragmentActivity
 import dev.tedbin.vetra.core.dalverifier.TrustedBrowserRegistry
+import dev.tedbin.vetra.core.model.EntryDraft
+import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.session.VaultSessionController
+import dev.tedbin.vetra.core.session.VetraPreferencesStore
+import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,18 +35,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.security.MessageDigest
+import java.util.Arrays
 
 /**
  * Android 15–17 AutofillService for Vetra.
  *
  * Security & performance invariants:
- * - Self-package ignore: immediately returns `null` when filling Vetra's own package.
+ * - Self-package & excluded-package ignore: immediately returns `null` for Vetra or excluded packages.
  * - Origin trust boundary: `webDomain` is only honored when `webScheme == "https"` AND
  *   the calling package's signing certificate SHA-256 matches [TrustedBrowserRegistry].
+ * - Keyboard Inline Suggestions (`InlinePresentation`) with dropdown fallback (`RemoteViews`).
+ * - `SaveInfo` & `onSaveRequest` saving new credentials into unlocked KDBX 4.1 with immediate zeroization.
  * - Binder 1MB cap: strictly bounds datasets to [AutofillUrlMatcher.MAX_AUTOFILL_DATASETS] (12).
- * - Offloads Rust FFI calls off the Binder thread onto `Dispatchers.IO` with cancellation support.
- * - Uses non-deprecated `Dataset.Builder.setField(...)` and guards against empty `FillResponse`.
- * - Secret hygiene: password byte buffers are zeroized immediately in `finally`.
  */
 class VetraAutofillService : AutofillService() {
 
@@ -65,11 +72,17 @@ class VetraAutofillService : AutofillService() {
             return
         }
         val parsed = AutofillStructureParser.parse(structure)
-        if (AutofillUrlMatcher.isSelfPackage(parsed.packageName, packageName) || !parsed.hasFillableFields) {
+        val prefs = VetraPreferencesStore(this).read()
+        if (
+            AutofillUrlMatcher.isSelfPackage(parsed.packageName, packageName) ||
+            AutofillUrlMatcher.isExcludedPackage(parsed.packageName, prefs.autofillExcludedPackages) ||
+            !parsed.hasFillableFields
+        ) {
             callback.onSuccess(null)
             return
         }
 
+        val inlineReq = request.inlineSuggestionsRequest
         val job = serviceScope.launch {
             if (cancellationSignal.isCanceled) {
                 callback.onSuccess(null)
@@ -79,7 +92,12 @@ class VetraAutofillService : AutofillService() {
             val sessionController = sessionProvider?.invoke()
             val handle = sessionController?.session?.value?.vaultHandle
             if (handle == null || handle.isLocked()) {
-                val response = buildLockedAuthResponse(this@VetraAutofillService, parsed, trustedWebDomain)
+                val response = buildLockedAuthResponse(
+                    context = this@VetraAutofillService,
+                    form = parsed,
+                    trustedWebDomain = trustedWebDomain,
+                    inlineSuggestionsRequest = inlineReq,
+                )
                 callback.onSuccess(response)
                 return@launch
             }
@@ -89,6 +107,9 @@ class VetraAutofillService : AutofillService() {
                 form = parsed,
                 handle = handle,
                 trustedWebDomain = trustedWebDomain,
+                allowSubdomains = prefs.autofillSubdomainMatch,
+                inlineSuggestionsRequest = inlineReq,
+                attachSaveInfo = !handle.isReadOnlyLegacyKdbx3(),
                 isCancelled = { cancellationSignal.isCanceled },
             )
             callback.onSuccess(response)
@@ -97,7 +118,71 @@ class VetraAutofillService : AutofillService() {
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        callback.onSuccess()
+        val structure = request.fillContexts.lastOrNull()?.structure
+        if (structure == null) {
+            callback.onSuccess()
+            return
+        }
+        val creds = AutofillStructureParser.parseSaveValues(structure)
+        if (creds == null) {
+            callback.onSuccess()
+            return
+        }
+        val prefs = VetraPreferencesStore(this).read()
+        if (
+            AutofillUrlMatcher.isSelfPackage(creds.packageName, packageName) ||
+            AutofillUrlMatcher.isExcludedPackage(creds.packageName, prefs.autofillExcludedPackages)
+        ) {
+            creds.clearSecrets()
+            callback.onSuccess()
+            return
+        }
+
+        serviceScope.launch {
+            var pwBytes: ByteArray? = null
+            try {
+                val handle = sessionProvider?.invoke()?.session?.value?.vaultHandle
+                if (handle == null || handle.isLocked() || handle.isReadOnlyLegacyKdbx3()) {
+                    callback.onFailure("Unlock Vetra vault before saving credentials")
+                    return@launch
+                }
+                val trustedDomain = if (!creds.webDomain.isNullOrBlank() && creds.webScheme.equals("https", true)) {
+                    val pkg = creds.packageName?.takeIf { it.isNotBlank() }
+                    val cert = pkg?.let { resolveSigningCertSha256(it) }
+                    if (pkg != null && cert != null && TrustedBrowserRegistry.isTrustedBrowser(pkg, cert)) {
+                        AutofillUrlMatcher.extractNormalizedHost(creds.webDomain)
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+                val targetUrl = when {
+                    trustedDomain != null -> "https://$trustedDomain"
+                    !creds.packageName.isNullOrBlank() -> "androidapp://${creds.packageName}"
+                    else -> ""
+                }
+                val title = trustedDomain ?: creds.packageName?.substringAfterLast('.') ?: "Saved Login"
+                pwBytes = creds.passwordChars.toZeroizableUtf8Bytes()
+                handle.createEntry(
+                    EntryDraft(
+                        groupUuid = handle.listGroups().firstOrNull { !it.isRecycleBin }?.uuid.orEmpty(),
+                        kind = EntryKind.Login,
+                        title = title,
+                        username = creds.username,
+                        passwordUtf8 = pwBytes,
+                        urls = listOfNotNull(targetUrl.takeIf { it.isNotBlank() }),
+                    ),
+                )
+                persistMutationProvider?.invoke()
+                callback.onSuccess()
+            } catch (t: Throwable) {
+                callback.onFailure(t.message ?: "Failed to save credential")
+            } finally {
+                creds.clearSecrets()
+                if (pwBytes != null) Arrays.fill(pwBytes, 0.toByte())
+            }
+        }
     }
 
     private fun resolveTrustedWebDomain(form: ParsedAutofillForm): String? {
@@ -125,6 +210,7 @@ class VetraAutofillService : AutofillService() {
         context: Context,
         form: ParsedAutofillForm,
         trustedWebDomain: String?,
+        inlineSuggestionsRequest: InlineSuggestionsRequest?,
     ): FillResponse {
         val authIntent = Intent(context, AutofillPickerActivity::class.java).apply {
             putExtra(AutofillPickerActivity.EXTRA_PACKAGE_NAME, form.packageName)
@@ -139,12 +225,22 @@ class VetraAutofillService : AutofillService() {
             authIntent,
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val presentation = buildFallbackRemoteView(context, "Unlock Vetra", "Tap to unlock vault")
-        val presentations = Presentations.Builder()
+        val unlockTitle = context.getString(R.string.autofill_unlock_title)
+        val unlockSub = context.getString(R.string.autofill_unlock_subtitle)
+        val presentation = buildFallbackRemoteView(context, unlockTitle, unlockSub)
+        val presentationsBuilder = Presentations.Builder()
             .setMenuPresentation(presentation)
-            .build()
+        AutofillInlineHelper.resolveInlineSpec(inlineSuggestionsRequest, 0)?.let { spec ->
+            AutofillInlineHelper.buildInlinePresentation(
+                context = context,
+                spec = spec,
+                title = unlockTitle,
+                subtitle = unlockSub,
+                attributionPendingIntent = pendingIntent,
+            )?.let { presentationsBuilder.setInlinePresentation(it) }
+        }
 
-        val datasetBuilder = Dataset.Builder(presentations)
+        val datasetBuilder = Dataset.Builder(presentationsBuilder.build())
             .setAuthentication(pendingIntent.intentSender)
         val emptyField = Field.Builder().build()
         for (id in form.allTargetIds) {
@@ -162,11 +258,23 @@ class VetraAutofillService : AutofillService() {
         @Volatile
         var unlockWithPasswordProvider: (suspend (CharArray) -> Result<Unit>)? = null
 
+        @Volatile
+        var hasBiometricSlotProvider: (() -> Boolean)? = null
+
+        @Volatile
+        var biometricUnlockProvider: ((FragmentActivity, () -> Unit, (String) -> Unit) -> Unit)? = null
+
+        @Volatile
+        var persistMutationProvider: (suspend () -> Unit)? = null
+
         internal fun buildFillResponseForUnlockedVault(
             context: Context,
             form: ParsedAutofillForm,
             handle: VaultHandle,
             trustedWebDomain: String?,
+            allowSubdomains: Boolean = true,
+            inlineSuggestionsRequest: InlineSuggestionsRequest? = null,
+            attachSaveInfo: Boolean = false,
             isCancelled: () -> Boolean = { false },
         ): FillResponse? {
             val matches = runCatching {
@@ -176,14 +284,13 @@ class VetraAutofillService : AutofillService() {
                     packageName = form.packageName,
                     webDomain = trustedWebDomain,
                     maxResults = AutofillUrlMatcher.MAX_AUTOFILL_DATASETS,
+                    allowSubdomains = allowSubdomains,
                 )
             }.getOrDefault(emptyList())
 
-            if (matches.isEmpty()) return null
-
             val responseBuilder = FillResponse.Builder()
             var addedDatasets = 0
-            for (entry in matches) {
+            for ((idx, entry) in matches.withIndex()) {
                 if (isCancelled()) return null
                 val dataset = buildEntryDataset(
                     context = context,
@@ -192,11 +299,28 @@ class VetraAutofillService : AutofillService() {
                     otpIds = form.otpIds,
                     handle = handle,
                     entry = entry,
+                    inlineSuggestionsRequest = inlineSuggestionsRequest,
+                    datasetIndex = idx,
                 ) ?: continue
                 responseBuilder.addDataset(dataset)
                 addedDatasets += 1
             }
-            return if (addedDatasets == 0) null else responseBuilder.build()
+
+            val saveInfo = if (attachSaveInfo && form.passwordIds.isNotEmpty()) {
+                val requiredIds = (form.usernameIds.take(1) + form.passwordIds.take(1)).toTypedArray()
+                val type = if (form.usernameIds.isNotEmpty()) {
+                    SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD
+                } else {
+                    SaveInfo.SAVE_DATA_TYPE_PASSWORD
+                }
+                runCatching { SaveInfo.Builder(type, requiredIds).build() }.getOrNull()
+            } else {
+                null
+            }
+            if (saveInfo != null) {
+                responseBuilder.setSaveInfo(saveInfo)
+            }
+            return if (addedDatasets == 0 && saveInfo == null) null else responseBuilder.build()
         }
 
         internal fun buildEntryDataset(
@@ -206,6 +330,8 @@ class VetraAutofillService : AutofillService() {
             otpIds: List<AutofillId>,
             handle: VaultHandle,
             entry: EntrySummary,
+            inlineSuggestionsRequest: InlineSuggestionsRequest? = null,
+            datasetIndex: Int = 0,
         ): Dataset? {
             val username = runCatching { handle.getEntryDetail(entry.uuid).username }
                 .getOrNull()
@@ -213,10 +339,17 @@ class VetraAutofillService : AutofillService() {
                 ?: ""
             val displaySubtitle = username.ifBlank { entry.subtitle }
             val presentation = buildFallbackRemoteView(context, entry.title, displaySubtitle)
-            val presentations = Presentations.Builder()
+            val presentationsBuilder = Presentations.Builder()
                 .setMenuPresentation(presentation)
-                .build()
-            val builder = Dataset.Builder(presentations)
+            AutofillInlineHelper.resolveInlineSpec(inlineSuggestionsRequest, datasetIndex)?.let { spec ->
+                AutofillInlineHelper.buildInlinePresentation(
+                    context = context,
+                    spec = spec,
+                    title = entry.title,
+                    subtitle = displaySubtitle,
+                )?.let { presentationsBuilder.setInlinePresentation(it) }
+            }
+            val builder = Dataset.Builder(presentationsBuilder.build())
             var filledAny = false
 
             if (usernameIds.isNotEmpty() && username.isNotEmpty()) {

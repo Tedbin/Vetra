@@ -41,4 +41,5 @@
     <string name="security_passkeys_count">%1$d Passkeys stored</string>
     <string name="authenticator_qr_imported">Imported %1$d account(s)</string>
     <string name="authenticator_qr_error">Failed to parse OTP URI</string>
+    <string name="security_audited_logins">%1$d login entries audited locally</string>
 </resources>

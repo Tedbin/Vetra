@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dedup_title">Duplicates &amp; Password Reuse</string>
+    <string name="dedup_back">Back</string>
+    <string name="dedup_rescan">Rescan</string>
+    <string name="dedup_empty">No duplicate entries or reused passwords detected.</string>
+    <string name="dedup_reused_desc">Reused password across %1$d accounts</string>
+    <string name="dedup_duplicate_desc">Duplicate site + username (%1$d entries)</string>
+    <string name="dedup_merge_action">Lossless Merge &amp; Recycle Others</string>
+    <string name="dedup_merge_success">Merged %1$d duplicate(s) losslessly into primary entry and recycled copies</string>
+    <string name="dedup_merge_failed">Failed to merge duplicate entries</string>
+    <string name="dedup_scan_failed">Deduplication scan failed</string>
+    <string name="dedup_readonly_hint">Read-only KDBX 3.1 vault cannot merge duplicates</string>
+</resources>

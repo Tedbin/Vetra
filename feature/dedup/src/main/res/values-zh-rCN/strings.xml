@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dedup_title">重复条目与密码复用</string>
+    <string name="dedup_back">返回</string>
+    <string name="dedup_rescan">重新扫描</string>
+    <string name="dedup_empty">未检测到重复条目或密码复用。</string>
+    <string name="dedup_reused_desc">%1$d 个账号复用了相同密码</string>
+    <string name="dedup_duplicate_desc">相同站点与用户名（共 %1$d 条）</string>
+    <string name="dedup_merge_action">无损合并至最新条目并回收副本</string>
+    <string name="dedup_merge_success">已将 %1$d 个副本无损合并至主条目并移入回收站</string>
+    <string name="dedup_merge_failed">无损合并重复条目失败</string>
+    <string name="dedup_scan_failed">去重扫描失败</string>
+    <string name="dedup_readonly_hint">只读 KDBX 3.1 密码库不支持合并重复条目</string>
+</resources>

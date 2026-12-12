@@ -9,11 +9,16 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.nfc.NfcAdapter
 import android.nfc.NfcManager
+import android.nfc.Tag
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
@@ -30,25 +35,33 @@ import androidx.credentials.provider.PendingIntentHandler
 import androidx.credentials.provider.ProviderCreateCredentialRequest
 import androidx.credentials.provider.ProviderGetCredentialRequest
 import dev.tedbin.vetra.core.dalverifier.DalVerifier
+import dev.tedbin.vetra.core.designsystem.VetraColorPalette
+import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.session.ScreenRecordingGuard
+import dev.tedbin.vetra.core.session.VetraPreferencesStore
+import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Arrays
 
 /**
  * Modal host for Android Credential Manager Passkey assertions, registrations,
- * inline unlock, and NFC / USB-C FIDO2 hardware keys.
+ * inline unlock, and real NFC / USB-C FIDO2 CTAP2 hardware keys (zero Haze).
  */
 class CredentialHardwareHostActivity : ComponentActivity() {
 
     private var nfcAdapter: NfcAdapter? = null
     private val originResolver by lazy { PasskeyOriginResolver(DalVerifier()) }
-    private val statusText = mutableStateOf("Ready to authenticate")
+    private val screenRecordingGuard by lazy { ScreenRecordingGuard(windowManager, mainExecutor) }
+    private val statusText = mutableStateOf("")
     private val errorText = mutableStateOf<String?>(null)
     private val isBusy = mutableStateOf(false)
     private val isUnlockedState = mutableStateOf(false)
+    private val hardwarePinState = TextFieldState()
 
     private var mode: String = MODE_ASSERT
     private var entryUuid: String? = null
@@ -67,18 +80,24 @@ class CredentialHardwareHostActivity : ComponentActivity() {
             val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
             val device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
             if (!granted || device == null) {
-                statusText.value = "USB security key permission denied"
+                statusText.value = getString(R.string.passkey_host_status_usb_denied)
                 return
             }
-            launchUsbFidoProbe(device)
+            executeHardwareFidoFlow(usbDevice = device, nfcTag = null)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         nfcAdapter = getSystemService(NfcManager::class.java)?.defaultAdapter
+        statusText.value = getString(R.string.passkey_host_status_ready)
+
+        val prefs = VetraPreferencesStore(this).read()
+        val themeMode = runCatching { VetraThemeMode.valueOf(prefs.themeMode) }.getOrDefault(VetraThemeMode.SYSTEM)
+        val palette = runCatching { VetraColorPalette.valueOf(prefs.colorPalette) }.getOrDefault(VetraColorPalette.DYNAMIC_MONET)
 
         mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_ASSERT
         entryUuid = intent.getStringExtra(EXTRA_ENTRY_UUID)
@@ -110,6 +129,11 @@ class CredentialHardwareHostActivity : ComponentActivity() {
                 errorText = errorText.value,
                 isBusy = isBusy.value,
                 isUnlocked = isUnlockedState.value,
+                isScreenRecordingActive = screenRecordingGuard.isScreenRecording.collectAsState().value,
+                themeMode = themeMode,
+                amoledBlack = prefs.amoledBlack,
+                colorPalette = palette,
+                hardwarePinState = hardwarePinState,
                 onUnlockWithPassword = { chars -> unlockVaultInPlace(chars) },
                 onSavePasskey = { performSoftwarePasskeyRegistration() },
                 onSignPasskey = { performSoftwarePasskeyAssertion() },
@@ -121,9 +145,20 @@ class CredentialHardwareHostActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        hardwarePinState.clearText()
         activityScope.cancel()
         runCatching { unregisterReceiver(usbPermissionReceiver) }
         super.onDestroy()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        screenRecordingGuard.start()
+    }
+
+    override fun onStop() {
+        screenRecordingGuard.stop()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -132,7 +167,7 @@ class CredentialHardwareHostActivity : ComponentActivity() {
         val flags = NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
         adapter.enableReaderMode(
             this,
-            { tag -> HardwareFidoProbe.probeNfcTagBlocking(tag)?.let { statusText.value = it } },
+            { tag -> executeHardwareFidoFlow(usbDevice = null, nfcTag = tag) },
             flags,
             null,
         )
@@ -167,7 +202,7 @@ class CredentialHardwareHostActivity : ComponentActivity() {
             result.onSuccess {
                 userVerifiedThisSession = true
                 refreshUnlockedState()
-                statusText.value = "Vault unlocked"
+                statusText.value = getString(R.string.passkey_host_status_unlocked)
                 when {
                     mode == MODE_CREATE && providerCreateReq != null -> performSoftwarePasskeyRegistration()
                     mode == MODE_ASSERT && providerGetReq != null && entryUuid != null -> performSoftwarePasskeyAssertion()
@@ -191,6 +226,46 @@ class CredentialHardwareHostActivity : ComponentActivity() {
         )
     }
 
+    private fun executeHardwareFidoFlow(usbDevice: UsbDevice?, nfcTag: Tag?) {
+        activityScope.launch(Dispatchers.Main.immediate) {
+            if (isBusy.value) return@launch
+            val pinChars = if (hardwarePinState.text.isNotEmpty()) {
+                hardwarePinState.text.toZeroizableCharArray().also { hardwarePinState.clearText() }
+            } else {
+                null
+            }
+            isBusy.value = true
+            errorText.value = null
+            statusText.value = getString(R.string.passkey_host_status_communicating_hw)
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    HardwareFidoProbe.runHardwareRequest(
+                        context = this@CredentialHardwareHostActivity,
+                        mode = mode,
+                        usbDevice = usbDevice,
+                        nfcTag = nfcTag,
+                        providerCreateReq = providerCreateReq,
+                        providerGetReq = providerGetReq,
+                        fallbackCredentialIdB64Url = credentialIdB64Url,
+                        pinChars = pinChars,
+                        verifyOrigin = ::verifyCallerOrigin,
+                    )
+                }
+                when (outcome) {
+                    is HardwareFidoOutcome.CreateResponse -> finishWithCreateResponse(outcome.responseJson)
+                    is HardwareFidoOutcome.GetResponse -> finishWithGetResponse(outcome.responseJson)
+                    is HardwareFidoOutcome.ProbeInfo -> statusText.value = outcome.summary
+                }
+            } catch (t: Throwable) {
+                errorText.value = t.message ?: "Hardware FIDO2 operation failed"
+                statusText.value = getString(R.string.passkey_host_status_hw_error)
+            } finally {
+                if (pinChars != null) Arrays.fill(pinChars, '\u0000')
+                isBusy.value = false
+            }
+        }
+    }
+
     private fun performSoftwarePasskeyAssertion() {
         val handle = VetraCredentialProviderService.sessionProvider?.invoke()?.session?.value?.vaultHandle
         val targetEntryUuid = entryUuid
@@ -201,49 +276,27 @@ class CredentialHardwareHostActivity : ComponentActivity() {
             failGetCredential("Passkey assertion context unavailable")
             return
         }
-        val parsed = PasskeyWebAuthnBuilder.parseGetRequest(option.requestJson) ?: run {
-            failGetCredential("Malformed WebAuthn assertion request")
-            return
-        }
-        if (parsed.allowCredentialIds.isNotEmpty() && credId !in parsed.allowCredentialIds) {
-            failGetCredential("Selected credential is not permitted by allowCredentials")
-            return
-        }
-        val expectedRp = rpId
-        if (expectedRp != null && !parsed.rpId.equals(expectedRp, ignoreCase = true)) {
-            failGetCredential("Request RP ID mismatch")
-            return
-        }
-
         isBusy.value = true
-        statusText.value = "Verifying caller & signing WebAuthn assertion..."
+        statusText.value = getString(R.string.passkey_host_status_signing)
         val uvFlag = userVerifiedThisSession
         activityScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val resolved = verifyCallerOrigin(req.callingAppInfo, parsed.rpId)
-                    if (resolved !is ResolvedPasskeyOrigin.Valid) {
-                        error((resolved as ResolvedPasskeyOrigin.Rejected).reason)
-                    }
-                    val clientDataJson = PasskeyWebAuthnBuilder.buildClientDataJson(
-                        type = "webauthn.get",
-                        challenge = parsed.challenge,
-                        origin = resolved.origin,
+                    SoftwarePasskeyExecutor.executeAssertion(
+                        handle = handle,
+                        targetEntryUuid = targetEntryUuid,
+                        req = req,
+                        option = option,
+                        credentialIdB64Url = credId,
+                        expectedRpId = rpId,
+                        userVerified = uvFlag,
+                        verifyOrigin = ::verifyCallerOrigin,
                     )
-                    val clientDataHash = option.clientDataHash ?: PasskeyWebAuthnBuilder.sha256(clientDataJson)
-                    val assertion = handle.signPasskeyAssertion(targetEntryUuid, clientDataHash, userVerified = uvFlag)
-                    PasskeyWebAuthnBuilder.buildGetAssertionResponseJson(credId, clientDataJson, assertion)
                 }
             }
             isBusy.value = false
-            result.onSuccess { responseJson ->
-                val resultIntent = Intent()
-                PendingIntentHandler.setGetCredentialResponse(resultIntent, GetCredentialResponse(PublicKeyCredential(responseJson)))
-                setResult(RESULT_OK, resultIntent)
-                finish()
-            }.onFailure { err ->
-                failGetCredential(err.message ?: "Passkey assertion failed")
-            }
+            result.onSuccess(::finishWithGetResponse)
+                .onFailure { err -> failGetCredential(err.message ?: "Passkey assertion failed") }
         }
     }
 
@@ -255,58 +308,25 @@ class CredentialHardwareHostActivity : ComponentActivity() {
             failCreateCredential("Passkey registration context unavailable")
             return
         }
-        if (handle.isReadOnlyLegacyKdbx3()) {
-            failCreateCredential("Vault is read-only KDBX 3.1; upgrade to KDBX 4.1 first")
-            return
-        }
-        val parsed = PasskeyWebAuthnBuilder.parseCreateRequest(createReq.requestJson) ?: run {
-            failCreateCredential("Malformed WebAuthn registration request")
-            return
-        }
-        val expectedRp = rpId
-        if (expectedRp != null && !parsed.rpId.equals(expectedRp, ignoreCase = true)) {
-            failCreateCredential("Registration RP ID mismatch")
-            return
-        }
-
         isBusy.value = true
-        statusText.value = "Verifying caller & creating passkey in KDBX vault..."
+        statusText.value = getString(R.string.passkey_host_status_saving)
         val uvFlag = userVerifiedThisSession
         activityScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val resolved = verifyCallerOrigin(req.callingAppInfo, parsed.rpId)
-                    if (resolved !is ResolvedPasskeyOrigin.Valid) {
-                        error((resolved as ResolvedPasskeyOrigin.Rejected).reason)
-                    }
-                    val clientDataJson = PasskeyWebAuthnBuilder.buildClientDataJson(
-                        type = "webauthn.create",
-                        challenge = parsed.challenge,
-                        origin = resolved.origin,
-                    )
-                    val clientDataHash = createReq.clientDataHash ?: PasskeyWebAuthnBuilder.sha256(clientDataJson)
-                    val registration = handle.createPasskeyEntry(
-                        rpId = resolved.normalizedRpId,
-                        userName = parsed.userName,
-                        userDisplayName = parsed.userDisplayName,
-                        userHandle = parsed.userHandle,
-                        clientDataHash = clientDataHash,
+                    SoftwarePasskeyExecutor.executeRegistration(
+                        handle = handle,
+                        req = req,
+                        createReq = createReq,
+                        expectedRpId = rpId,
                         userVerified = uvFlag,
-                        bindToEntryUuid = null,
+                        verifyOrigin = ::verifyCallerOrigin,
                     )
-                    VetraCredentialProviderService.persistMutationProvider?.invoke()
-                    PasskeyWebAuthnBuilder.buildCreateRegistrationResponseJson(clientDataJson, registration)
                 }
             }
             isBusy.value = false
-            result.onSuccess { responseJson ->
-                val resultIntent = Intent()
-                PendingIntentHandler.setCreateCredentialResponse(resultIntent, CreatePublicKeyCredentialResponse(responseJson))
-                setResult(RESULT_OK, resultIntent)
-                finish()
-            }.onFailure { err ->
-                failCreateCredential(err.message ?: "Passkey creation failed")
-            }
+            result.onSuccess(::finishWithCreateResponse)
+                .onFailure { err -> failCreateCredential(err.message ?: "Passkey creation failed") }
         }
     }
 
@@ -339,6 +359,20 @@ class CredentialHardwareHostActivity : ComponentActivity() {
         }
     }
 
+    private fun finishWithGetResponse(responseJson: String) {
+        val resultIntent = Intent()
+        PendingIntentHandler.setGetCredentialResponse(resultIntent, GetCredentialResponse(PublicKeyCredential(responseJson)))
+        setResult(RESULT_OK, resultIntent)
+        finish()
+    }
+
+    private fun finishWithCreateResponse(responseJson: String) {
+        val resultIntent = Intent()
+        PendingIntentHandler.setCreateCredentialResponse(resultIntent, CreatePublicKeyCredentialResponse(responseJson))
+        setResult(RESULT_OK, resultIntent)
+        finish()
+    }
+
     private fun failGetCredential(message: String) {
         val resultIntent = Intent()
         PendingIntentHandler.setGetCredentialException(resultIntent, GetCredentialUnknownException(message))
@@ -355,15 +389,10 @@ class CredentialHardwareHostActivity : ComponentActivity() {
 
     private fun cancelAndFinish() {
         val resultIntent = Intent()
-        when (mode) {
-            MODE_CREATE -> PendingIntentHandler.setCreateCredentialException(
-                resultIntent,
-                CreateCredentialCancellationException("User cancelled passkey creation"),
-            )
-            else -> PendingIntentHandler.setGetCredentialException(
-                resultIntent,
-                GetCredentialCancellationException("User cancelled passkey request"),
-            )
+        if (mode == MODE_CREATE) {
+            PendingIntentHandler.setCreateCredentialException(resultIntent, CreateCredentialCancellationException("User cancelled"))
+        } else {
+            PendingIntentHandler.setGetCredentialException(resultIntent, GetCredentialCancellationException("User cancelled"))
         }
         setResult(RESULT_OK, resultIntent)
         finish()
@@ -371,32 +400,21 @@ class CredentialHardwareHostActivity : ComponentActivity() {
 
     private fun requestFirstUsbFidoPermission() {
         val usbManager = getSystemService(UsbManager::class.java) ?: return
-        val device = usbManager.deviceList.values.firstOrNull { HardwareFidoProbe.findFidoHidInterface(it) != null }
-            ?: run {
-                statusText.value = "No USB HID FIDO2 security key detected"
-                return
-            }
-        if (usbManager.hasPermission(device)) {
-            launchUsbFidoProbe(device)
+        val fidoDevice = usbManager.deviceList.values.firstOrNull { HardwareFidoProbe.findFidoHidInterface(it) != null }
+        if (fidoDevice == null) {
+            statusText.value = getString(R.string.passkey_host_status_no_usb_key)
             return
         }
-        val explicitIntent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
-        val pi = PendingIntent.getBroadcast(
-            this,
-            2301,
-            explicitIntent,
-            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        usbManager.requestPermission(device, pi)
-        statusText.value = "Requested USB permission for ${device.deviceName}"
-    }
-
-    private fun launchUsbFidoProbe(device: UsbDevice) {
-        statusText.value = "Probing USB FIDO2 security key..."
-        activityScope.launch {
-            statusText.value = withContext(Dispatchers.IO) {
-                HardwareFidoProbe.probeUsbDeviceBlocking(this@CredentialHardwareHostActivity, device)
-            }
+        if (usbManager.hasPermission(fidoDevice)) {
+            executeHardwareFidoFlow(usbDevice = fidoDevice, nfcTag = null)
+        } else {
+            val pi = PendingIntent.getBroadcast(
+                this,
+                3001,
+                Intent(ACTION_USB_PERMISSION).setPackage(packageName),
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            usbManager.requestPermission(fidoDevice, pi)
         }
     }
 
@@ -404,11 +422,11 @@ class CredentialHardwareHostActivity : ComponentActivity() {
         const val EXTRA_MODE = "vetra.passkey.extra.MODE"
         const val EXTRA_ENTRY_UUID = "vetra.passkey.extra.ENTRY_UUID"
         const val EXTRA_CREDENTIAL_ID = "vetra.passkey.extra.CREDENTIAL_ID"
-        const val EXTRA_VERIFIED_ORIGIN = "vetra.passkey.extra.VERIFIED_ORIGIN"
         const val EXTRA_RP_ID = "vetra.passkey.extra.RP_ID"
-        const val MODE_UNLOCK = "unlock"
-        const val MODE_ASSERT = "assert"
-        const val MODE_CREATE = "create"
-        const val ACTION_USB_PERMISSION = "dev.tedbin.vetra.passkey.USB_PERMISSION"
+        const val EXTRA_VERIFIED_ORIGIN = "vetra.passkey.extra.VERIFIED_ORIGIN"
+        const val MODE_ASSERT = "ASSERT"
+        const val MODE_CREATE = "CREATE"
+        const val MODE_UNLOCK = "UNLOCK"
+        private const val ACTION_USB_PERMISSION = "dev.tedbin.vetra.USB_FIDO_PERMISSION"
     }
 }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="autofill_unlock_title">解锁 Vetra</string>
+    <string name="autofill_unlock_subtitle">点击解锁密码库</string>
+    <string name="autofill_picker_title">Vetra 自动填充</string>
+    <string name="autofill_picker_unlock_prompt">解锁密码库以为 %1$s 填充凭据。</string>
+    <string name="autofill_picker_select_prompt">选择要为 %1$s 填充的凭据：</string>
+    <string name="autofill_picker_master_password">主密码</string>
+    <string name="autofill_picker_biometric_btn">使用生物识别解锁</string>
+    <string name="autofill_picker_unlock_btn">解锁并填充</string>
+    <string name="autofill_picker_unlocking">正在解锁…</string>
+    <string name="autofill_picker_search">搜索密码库</string>
+    <string name="autofill_picker_cancel">取消</string>
+    <string name="autofill_picker_no_fields">所选条目无可填充字段</string>
+    <string name="autofill_picker_not_ready">密码库解锁处理器尚未就绪</string>
+    <string name="autofill_picker_invalid_pw">主密码不正确</string>
+    <string name="autofill_picker_reveal_password">显示密码</string>
+    <string name="autofill_picker_hide_password">隐藏密码</string>
+</resources>

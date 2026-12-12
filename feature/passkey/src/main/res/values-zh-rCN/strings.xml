@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="passkey_manager_title">通行密钥总览</string>
+    <string name="passkey_manager_back">返回</string>
+    <string name="passkey_manager_count">密码库中共存有 %1$d 个通行密钥</string>
+    <string name="passkey_manager_empty">当前 KDBX 密码库中暂无通行密钥。</string>
+    <string name="passkey_manager_open_entry">查看条目</string>
+    <string name="passkey_manager_delete">解绑移除</string>
+    <string name="passkey_manager_delete_title">确认移除通行密钥？</string>
+    <string name="passkey_manager_delete_body">此操作将从 KDBX 条目中永久移除 %1$s（%2$s）的通行密钥私钥。若该站点无其他登录方式，请谨慎操作。</string>
+    <string name="passkey_manager_confirm_delete">确认移除</string>
+    <string name="passkey_manager_cancel">取消</string>
+    <string name="passkey_manager_deleted">已从密码库移除通行密钥</string>
+    <string name="passkey_manager_created">创建于：%1$s</string>
+    <string name="passkey_host_title">Vetra 通行密钥</string>
+    <string name="passkey_host_master_password">主密码</string>
+    <string name="passkey_host_unlock">解锁密码库</string>
+    <string name="passkey_host_unlocking">正在解锁…</string>
+    <string name="passkey_host_save">保存通行密钥到 Vetra</string>
+    <string name="passkey_host_saving">正在保存…</string>
+    <string name="passkey_host_sign">使用 Vetra 通行密钥签名</string>
+    <string name="passkey_host_signing">正在签名…</string>
+    <string name="passkey_host_continue">继续使用已解锁密码库</string>
+    <string name="passkey_host_use_hardware">使用 USB / NFC 硬件安全密钥</string>
+    <string name="passkey_host_hardware_pin_label">硬件密钥 PIN（如已设置）</string>
+    <string name="passkey_host_nfc_hint">将 NFC 安全密钥轻贴手机背面，或通过 USB-C 插入。</string>
+    <string name="passkey_host_cancel">取消</string>
+    <string name="passkey_host_reveal_secret">显示</string>
+    <string name="passkey_host_hide_secret">隐藏</string>
+    <string name="passkey_host_status_ready">准备验证通行密钥</string>
+    <string name="passkey_host_status_communicating_hw">正在与 FIDO2 硬件密钥通信…</string>
+    <string name="passkey_host_status_hw_error">硬件密钥出错，请重试或输入 PIN</string>
+    <string name="passkey_host_status_usb_denied">已拒绝 USB 安全密钥权限</string>
+    <string name="passkey_host_status_no_usb_key">未检测到 USB-C FIDO2 安全密钥</string>
+    <string name="passkey_host_status_unlocked">密码库已解锁</string>
+    <string name="passkey_host_status_signing">正在校验来源并签名 WebAuthn 断言…</string>
+    <string name="passkey_host_status_saving">正在校验来源并生成 P-256 通行密钥…</string>
+</resources>

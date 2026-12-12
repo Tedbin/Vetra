@@ -10,10 +10,12 @@ import androidx.navigation3.runtime.EntryProviderScope
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.navigation.AuthenticatorKey
 import dev.tedbin.vetra.core.navigation.DedupKey
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
+import dev.tedbin.vetra.core.navigation.PasskeyManagerKey
 import dev.tedbin.vetra.core.navigation.SecurityCenterKey
 import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.SteamKey
@@ -28,6 +30,7 @@ import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.feature.dedup.DedupEvent
 import dev.tedbin.vetra.feature.dedup.DedupPresenter
 import dev.tedbin.vetra.feature.dedup.DedupScreen
+import dev.tedbin.vetra.feature.passkey.PasskeyManagerScreen
 import dev.tedbin.vetra.feature.settings.SettingsScreen
 import dev.tedbin.vetra.feature.settings.SettingsUiState
 import dev.tedbin.vetra.feature.settings.WalRecoveryScreen
@@ -42,7 +45,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Navigation 3 entries for Authenticator, Security Center, Steam Guard, Dedup, Settings, and WAL Recovery.
+ * Navigation 3 entries for Authenticator, Security Center, Passkey Manager, Steam Guard,
+ * Dedup, Settings, and WAL Recovery.
  */
 internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     controller: VetraVaultController,
@@ -76,10 +80,16 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     onGlassEffectChanged: (Boolean) -> Unit,
     onLanguageTagChanged: (String) -> Unit,
     onFaviconFetchChanged: (Boolean) -> Unit,
+    onAutofillSubdomainMatchChanged: (Boolean) -> Unit,
+    onAutofillAutoCopyTotpChanged: (Boolean) -> Unit,
+    onAddExcludedAutofillPackage: (String) -> Unit,
+    onRemoveExcludedAutofillPackage: (String) -> Unit,
     onOpenAutofillSettings: () -> Unit,
     onOpenCredentialProviderSettings: () -> Unit,
+    onImportCsv: (CsvImportFormat) -> Unit,
     onExportStandardKdbx: () -> Unit,
     onExportLocalSnapshot: () -> Unit,
+    onExportDiagnosticLog: () -> Unit,
     onImportSteamMaFile: () -> Unit,
     onExportSteamMaFile: (entryUuid: String) -> Unit,
     onSubmitMaFilePassphrase: (CharArray) -> Unit,
@@ -104,6 +114,18 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             handle = handle,
             glassState = glassState,
             onOpenDedup = { backStack.add(DedupKey) },
+            onOpenPasskeyManager = { backStack.add(PasskeyManagerKey) },
+            onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
+        )
+    }
+
+    entry<PasskeyManagerKey> {
+        val handle = unlockedHandle ?: return@entry
+        PasskeyManagerScreen(
+            handle = handle,
+            persistMutation = persistMutation,
+            onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
+            onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
         )
     }
 
@@ -165,6 +187,9 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 glassEffectEnabled = prefs.glassEffectEnabled,
                 languageTag = prefs.languageTag,
                 faviconFetchEnabled = prefs.faviconFetchEnabled,
+                autofillSubdomainMatch = prefs.autofillSubdomainMatch,
+                autofillAutoCopyTotp = prefs.autofillAutoCopyTotp,
+                autofillExcludedPackages = prefs.autofillExcludedPackages,
                 statusMessage = settingsStatusMessage,
                 errorMessage = settingsErrorMessage,
                 diagnosticSizeBytes = diagnosticLog.currentSizeBytes(),
@@ -183,13 +208,19 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onGlassEffectChanged = onGlassEffectChanged,
             onLanguageTagChanged = onLanguageTagChanged,
             onFaviconFetchChanged = onFaviconFetchChanged,
+            onAutofillSubdomainMatchChanged = onAutofillSubdomainMatchChanged,
+            onAutofillAutoCopyTotpChanged = onAutofillAutoCopyTotpChanged,
+            onAddExcludedAutofillPackage = onAddExcludedAutofillPackage,
+            onRemoveExcludedAutofillPackage = onRemoveExcludedAutofillPackage,
             onOpenAutofillSettings = onOpenAutofillSettings,
             onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
             onOpenSteamGuard = { backStack.add(SteamKey) },
             onOpenDedup = { backStack.add(DedupKey) },
             onOpenWalRecovery = { backStack.add(WalRecoveryKey(prefs.activeVaultId)) },
+            onImportCsv = onImportCsv,
             onExportStandardKdbx = onExportStandardKdbx,
             onSwitchVaultFile = onPickExternalKdbx,
+            onExportDiagnosticLog = onExportDiagnosticLog,
             onClearDiagnosticLog = {
                 diagnosticLog.clear()
                 diagRefreshTick += 1

@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,8 +34,6 @@ import java.net.URLDecoder
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraGlassCard
-import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraOtpCountdownRing
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.formatOtpCode
@@ -46,7 +42,6 @@ import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
-import dev.tedbin.vetra.core.model.VaultHealthReport
 import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.feature.vault.QrScannerSheet
@@ -291,104 +286,6 @@ internal fun AuthenticatorTabScreen(
             },
             onDismiss = { showQrSheet = false },
         )
-    }
-}
-
-/**
- * Top-level Security Center tab powered by zero-plaintext Rust `auditVaultHealth`
- * and `listAllPasskeys`. Upgraded further in M5-D with lossless merge and Passkey manager.
- */
-@Composable
-internal fun SecurityCenterTabScreen(
-    handle: VaultHandle,
-    glassState: VetraGlassState,
-    onOpenDedup: () -> Unit,
-) {
-    var report by remember { mutableStateOf<VaultHealthReport?>(null) }
-    var passkeyCount by remember { mutableStateOf(0) }
-
-    LaunchedEffect(handle) {
-        withContext(Dispatchers.IO) {
-            val nowSec = System.currentTimeMillis() / 1000L
-            report = runCatching { handle.auditVaultHealth(nowSec) }.getOrNull()
-            passkeyCount = runCatching { handle.listAllPasskeys().size }.getOrDefault(0)
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.security_center_title),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-
-        VetraGlassCard(glassState = glassState, modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.security_score_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = "${report?.score ?: 100} / 100",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = stringResource(R.string.security_passkeys_count, passkeyCount),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        val r = report
-        if (r != null) {
-            val metrics = listOf(
-                R.string.security_metric_weak to r.weakPasswordUuids.size,
-                R.string.security_metric_reused to r.reusedPasswordGroups.sumOf { it.size },
-                R.string.security_metric_old to r.oldPasswordUuids.size,
-                R.string.security_metric_expiring to (r.expiredUuids.size + r.expiringSoonUuids.size),
-                R.string.security_metric_http to r.insecureHttpUuids.size,
-                R.string.security_metric_no_2fa to r.missing2faUuids.size,
-            )
-            metrics.forEach { (labelRes, count) ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(text = stringResource(labelRes), style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = count.toString(),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (count > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
-        }
-
-        Button(
-            onClick = onOpenDedup,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.security_action_dedup))
-        }
-
-        Spacer(modifier = Modifier.height(84.dp))
     }
 }
 

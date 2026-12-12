@@ -41,4 +41,5 @@
     <string name="security_passkeys_count">已存储 %1$d 个通行密钥</string>
     <string name="authenticator_qr_imported">已导入 %1$d 个账号</string>
     <string name="authenticator_qr_error">解析 OTP URI 失败</string>
+    <string name="security_audited_logins">本地已审计 %1$d 条登录凭据</string>
 </resources>

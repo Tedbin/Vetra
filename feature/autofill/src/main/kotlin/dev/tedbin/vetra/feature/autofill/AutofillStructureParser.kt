@@ -4,6 +4,7 @@ import android.app.assist.AssistStructure
 import android.text.InputType
 import android.view.View
 import android.view.autofill.AutofillId
+import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
 data class ParsedAutofillForm(
     val packageName: String?,
@@ -21,6 +22,22 @@ data class ParsedAutofillForm(
 
     val isHttpsWebDomain: Boolean
         get() = !webDomain.isNullOrBlank() && webScheme.equals("https", ignoreCase = true)
+}
+
+/**
+ * Extracted credentials from an Autofill `onSaveRequest` AssistStructure.
+ * Password is extracted directly into a mutable zeroizable [CharArray].
+ */
+data class ParsedSaveCredential(
+    val packageName: String?,
+    val webDomain: String?,
+    val webScheme: String?,
+    val username: String,
+    val passwordChars: CharArray,
+) {
+    fun clearSecrets() {
+        passwordChars.fill('\u0000')
+    }
 }
 
 enum class AutofillFieldKind {
@@ -117,6 +134,61 @@ object AutofillStructureParser {
             usernameIds = usernameIds,
             passwordIds = passwordIds,
             otpIds = otpIds,
+        )
+    }
+
+    fun parseSaveValues(structure: AssistStructure): ParsedSaveCredential? {
+        var webDomain: String? = null
+        var webScheme: String? = null
+        var username = ""
+        var passwordChars: CharArray? = null
+        val pkgName = structure.activityComponent?.packageName
+
+        fun walk(node: AssistStructure.ViewNode) {
+            val domain = node.webDomain
+            if (webDomain == null && !domain.isNullOrBlank()) {
+                webDomain = domain
+                webScheme = node.webScheme
+            }
+            val attrs = node.htmlInfo?.attributes.orEmpty()
+            val htmlName = attrs.firstOrNull { it.first.equals("name", ignoreCase = true) }?.second
+            val htmlType = attrs.firstOrNull { it.first.equals("type", ignoreCase = true) }?.second
+            val kind = AutofillFieldClassifier.classifyHintsAndMetadata(
+                autofillHints = node.autofillHints,
+                hintText = node.hint,
+                idEntry = node.idEntry,
+                inputType = node.inputType,
+                htmlName = htmlName,
+                htmlType = htmlType,
+            )
+            val textValue = node.autofillValue?.takeIf { it.isText }?.textValue ?: node.text
+            if (textValue != null && textValue.isNotEmpty()) {
+                when (kind) {
+                    AutofillFieldKind.USERNAME -> if (username.isEmpty()) username = textValue.toString().trim()
+                    AutofillFieldKind.PASSWORD -> if (passwordChars == null) {
+                        passwordChars = textValue.toZeroizableCharArray()
+                    }
+                    else -> Unit
+                }
+            }
+            for (i in 0 until node.childCount) {
+                val child = node.getChildAt(i) ?: continue
+                walk(child)
+            }
+        }
+
+        for (i in 0 until structure.windowNodeCount) {
+            val root = structure.getWindowNodeAt(i).rootViewNode ?: continue
+            walk(root)
+        }
+        val pw = passwordChars ?: return null
+        if (pw.isEmpty()) return null
+        return ParsedSaveCredential(
+            packageName = pkgName,
+            webDomain = webDomain,
+            webScheme = webScheme,
+            username = username,
+            passwordChars = pw,
         )
     }
 

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="passkey_manager_title">Passkey Manager</string>
+    <string name="passkey_manager_back">Back</string>
+    <string name="passkey_manager_count">%1$d stored passkeys in vault</string>
+    <string name="passkey_manager_empty">No passkeys stored in this KDBX vault yet.</string>
+    <string name="passkey_manager_open_entry">Open Entry</string>
+    <string name="passkey_manager_delete">Remove</string>
+    <string name="passkey_manager_delete_title">Remove Passkey?</string>
+    <string name="passkey_manager_delete_body">This will permanently remove the KPEX passkey private key for %1$s (%2$s) from its KDBX entry. You may lose passkey sign-in access to that site unless another credential exists.</string>
+    <string name="passkey_manager_confirm_delete">Remove Passkey</string>
+    <string name="passkey_manager_cancel">Cancel</string>
+    <string name="passkey_manager_deleted">Passkey removed from vault</string>
+    <string name="passkey_manager_created">Created: %1$s</string>
+    <string name="passkey_host_title">Vetra Passkey</string>
+    <string name="passkey_host_master_password">Master Password</string>
+    <string name="passkey_host_unlock">Unlock Vault</string>
+    <string name="passkey_host_unlocking">Unlocking…</string>
+    <string name="passkey_host_save">Save Passkey to Vetra Vault</string>
+    <string name="passkey_host_saving">Saving…</string>
+    <string name="passkey_host_sign">Sign with Vetra Passkey</string>
+    <string name="passkey_host_signing">Signing…</string>
+    <string name="passkey_host_continue">Continue with Unlocked Vault</string>
+    <string name="passkey_host_use_hardware">Use USB / NFC Security Key</string>
+    <string name="passkey_host_hardware_pin_label">Hardware Key PIN (optional)</string>
+    <string name="passkey_host_nfc_hint">Tap your NFC security key on the back of the phone, or connect via USB-C.</string>
+    <string name="passkey_host_cancel">Cancel</string>
+    <string name="passkey_host_reveal_secret">Show</string>
+    <string name="passkey_host_hide_secret">Hide</string>
+    <string name="passkey_host_status_ready">Ready to authenticate</string>
+    <string name="passkey_host_status_communicating_hw">Communicating with FIDO2 hardware key…</string>
+    <string name="passkey_host_status_hw_error">Hardware key error — retry or enter PIN</string>
+    <string name="passkey_host_status_usb_denied">USB security key permission denied</string>
+    <string name="passkey_host_status_no_usb_key">No USB-C FIDO2 security key detected</string>
+    <string name="passkey_host_status_unlocked">Vault unlocked</string>
+    <string name="passkey_host_status_signing">Verifying caller and signing WebAuthn assertion…</string>
+    <string name="passkey_host_status_saving">Verifying caller and generating P-256 passkey…</string>
+</resources>

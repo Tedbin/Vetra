@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="autofill_unlock_title">Unlock Vetra</string>
+    <string name="autofill_unlock_subtitle">Tap to unlock vault</string>
+    <string name="autofill_picker_title">Vetra Autofill</string>
+    <string name="autofill_picker_unlock_prompt">Unlock your vault to fill credentials for %1$s.</string>
+    <string name="autofill_picker_select_prompt">Select a credential to fill for %1$s:</string>
+    <string name="autofill_picker_master_password">Master Password</string>
+    <string name="autofill_picker_biometric_btn">Unlock with Biometrics</string>
+    <string name="autofill_picker_unlock_btn">Unlock &amp; Fill</string>
+    <string name="autofill_picker_unlocking">Unlocking…</string>
+    <string name="autofill_picker_search">Search vault</string>
+    <string name="autofill_picker_cancel">Cancel</string>
+    <string name="autofill_picker_no_fields">Selected entry has no fillable fields</string>
+    <string name="autofill_picker_not_ready">Vault unlock handler is not initialized</string>
+    <string name="autofill_picker_invalid_pw">Invalid master password</string>
+    <string name="autofill_picker_reveal_password">Show password</string>
+    <string name="autofill_picker_hide_password">Hide password</string>
+</resources>

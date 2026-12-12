@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.ClipboardManager
 import android.content.Intent
 import androidx.core.app.AppComponentFactory
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import dev.tedbin.vetra.core.session.DiagnosticCategory
 import dev.tedbin.vetra.core.session.ScreenOffLockReceiver
 import dev.tedbin.vetra.feature.autofill.VetraAutofillService
@@ -46,15 +48,36 @@ class VetraApplication : Application() {
                 is UnlockOutcome.Failure -> Result.failure(IllegalStateException(outcome.message))
             }
         }
+        val persistHandler: suspend () -> Unit = {
+            vaultController.persistActiveVault().getOrThrow()
+        }
 
         VetraAutofillService.sessionProvider = { appGraph.sessionController }
         VetraAutofillService.unlockWithPasswordProvider = unlockHandler
+        VetraAutofillService.persistMutationProvider = persistHandler
+        VetraAutofillService.hasBiometricSlotProvider = {
+            vaultController.biometricKeyStore.hasSlot(vaultController.prefsStore.read().activeVaultId)
+        }
+        VetraAutofillService.biometricUnlockProvider = { hostActivity: FragmentActivity, onSuccess, onError ->
+            val vaultId = vaultController.prefsStore.read().activeVaultId
+            VetraBiometricHelper.authenticateForUnlock(
+                activity = hostActivity,
+                vaultId = vaultId,
+                keyStore = vaultController.biometricKeyStore,
+                onAuthenticatedCipher = { cipher ->
+                    hostActivity.lifecycleScope.launch {
+                        vaultController.unlockWithBiometricCipher(cipher)
+                            .onSuccess { onSuccess() }
+                            .onFailure { err -> onError(err.message ?: "Biometric unlock failed") }
+                    }
+                },
+                onError = onError,
+            )
+        }
 
         VetraCredentialProviderService.sessionProvider = { appGraph.sessionController }
         VetraCredentialProviderService.unlockWithPasswordProvider = unlockHandler
-        VetraCredentialProviderService.persistMutationProvider = {
-            vaultController.persistActiveVault().getOrThrow()
-        }
+        VetraCredentialProviderService.persistMutationProvider = persistHandler
 
         val receiver = ScreenOffLockReceiver(
             onScreenOffDrainAndLock = {

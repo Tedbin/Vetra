@@ -151,10 +151,30 @@ class MainActivity(
                         controller.prefsStore.updateFaviconFetchEnabled(enabled)
                         prefsState.value = controller.prefsStore.read()
                     },
+                    onAutofillSubdomainMatchChanged = { enabled ->
+                        controller.prefsStore.updateAutofillRules(subdomainMatch = enabled)
+                        prefsState.value = controller.prefsStore.read()
+                    },
+                    onAutofillAutoCopyTotpChanged = { enabled ->
+                        controller.prefsStore.updateAutofillRules(autoCopyTotp = enabled)
+                        prefsState.value = controller.prefsStore.read()
+                    },
+                    onAddExcludedAutofillPackage = { pkg ->
+                        val updated = prefsState.value.autofillExcludedPackages + pkg
+                        controller.prefsStore.updateAutofillRules(excludedPackages = updated)
+                        prefsState.value = controller.prefsStore.read()
+                    },
+                    onRemoveExcludedAutofillPackage = { pkg ->
+                        val updated = prefsState.value.autofillExcludedPackages - pkg
+                        controller.prefsStore.updateAutofillRules(excludedPackages = updated)
+                        prefsState.value = controller.prefsStore.read()
+                    },
                     onOpenAutofillSettings = { openSystemAutofillSettings() },
                     onOpenCredentialProviderSettings = { openSystemCredentialProviderSettings() },
+                    onImportCsv = { fmt -> docLaunchers.launchImportCsv(fmt) },
                     onExportStandardKdbx = { docLaunchers.launchExportStandardKdbx() },
                     onExportLocalSnapshot = { docLaunchers.launchExportLocalSnapshot() },
+                    onExportDiagnosticLog = { docLaunchers.launchExportDiagnostics() },
                     onAddAttachment = { uuid -> docLaunchers.launchAddAttachment(uuid) },
                     onPreviewAttachment = { uuid, name ->
                         lifecycleScope.launch {

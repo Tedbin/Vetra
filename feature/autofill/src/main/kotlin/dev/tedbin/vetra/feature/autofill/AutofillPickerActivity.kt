@@ -6,12 +6,14 @@ import android.view.View
 import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,18 +21,27 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.VetraTheme
+import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.model.EntrySummary
+import dev.tedbin.vetra.core.session.ScreenRecordingGuard
+import dev.tedbin.vetra.core.session.VetraPreferencesStore
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,11 +52,13 @@ import kotlinx.coroutines.withContext
 
 /**
  * Lightweight modal unlock & manual picker for Autofill authentication datasets.
- * Protected with `FLAG_SECURE` and `IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS`.
+ * Zero Haze/LiquidGlass (preserves `< 150ms` cold frame), synchronized with dark/AMOLED theme,
+ * protected with `FLAG_SECURE`, `IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS`, and Class 3 Biometrics.
  */
-class AutofillPickerActivity : ComponentActivity() {
+class AutofillPickerActivity : FragmentActivity() {
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val screenRecordingGuard by lazy { ScreenRecordingGuard(windowManager, mainExecutor) }
     private val isBusy = mutableStateOf(false)
     private val errorMessage = mutableStateOf<String?>(null)
     private val isUnlocked = mutableStateOf(false)
@@ -60,6 +73,7 @@ class AutofillPickerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
 
@@ -69,30 +83,47 @@ class AutofillPickerActivity : ComponentActivity() {
         passwordIds = intent.getParcelableArrayListExtra(EXTRA_PASSWORD_IDS, AutofillId::class.java).orEmpty()
         otpIds = intent.getParcelableArrayListExtra(EXTRA_OTP_IDS, AutofillId::class.java).orEmpty()
 
-        val targetDomain = targetWebDomain ?: targetPackage ?: "Requested App"
+        val prefs = VetraPreferencesStore(this).read()
+        val themeMode = runCatching { VetraThemeMode.valueOf(prefs.themeMode) }.getOrDefault(VetraThemeMode.SYSTEM)
+        val palette = runCatching { VetraColorPalette.valueOf(prefs.colorPalette) }.getOrDefault(VetraColorPalette.DYNAMIC_MONET)
+        val targetDomain = targetWebDomain ?: targetPackage ?: "App"
+        val canUseBiometric = VetraAutofillService.hasBiometricSlotProvider?.invoke() == true &&
+            VetraAutofillService.biometricUnlockProvider != null
         observeSessionLockState()
 
         val currentHandle = VetraAutofillService.sessionProvider?.invoke()?.session?.value?.vaultHandle
         if (currentHandle != null && !currentHandle.isLocked()) {
             isUnlocked.value = true
-            attemptAutoFillOrLoadPicker()
+            attemptAutoFillOrLoadPicker(prefs.autofillSubdomainMatch)
         }
 
         setContent {
             // Non-saveable TextFieldState so master password never enters Android SavedState.
+            val isScreenRecording = screenRecordingGuard.isScreenRecording.collectAsState().value
             val passwordState = remember { TextFieldState() }
-            VetraTheme {
-                Surface {
+            DisposableEffect(Unit) {
+                onDispose { passwordState.clearText() }
+            }
+            VetraTheme(
+                themeMode = themeMode,
+                amoledBlack = prefs.amoledBlack,
+                colorPalette = palette,
+                glassEnabled = false,
+            ) {
+                Surface(modifier = Modifier.fillMaxSize()) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(text = "Vetra Autofill", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            text = stringResource(R.string.autofill_picker_title),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
                         Text(
                             text = if (!isUnlocked.value) {
-                                "Unlock your vault to fill credentials for $targetDomain."
+                                stringResource(R.string.autofill_picker_unlock_prompt, targetDomain)
                             } else {
-                                "Select a credential to fill for $targetDomain:"
+                                stringResource(R.string.autofill_picker_select_prompt, targetDomain)
                             },
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -102,20 +133,37 @@ class AutofillPickerActivity : ComponentActivity() {
                         }
 
                         if (!isUnlocked.value) {
+                            if (canUseBiometric) {
+                                Button(
+                                    enabled = !isBusy.value,
+                                    onClick = { unlockWithBiometrics(prefs.autofillSubdomainMatch) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(stringResource(R.string.autofill_picker_biometric_btn))
+                                }
+                            }
                             VetraSecurePasswordField(
                                 state = passwordState,
-                                label = "Master Password",
+                                label = stringResource(R.string.autofill_picker_master_password),
                                 enabled = !isBusy.value,
+                                isScreenRecordingActive = isScreenRecording,
+                                revealLabel = stringResource(R.string.autofill_picker_reveal_password),
+                                hideLabel = stringResource(R.string.autofill_picker_hide_password),
                             )
                             Button(
                                 enabled = !isBusy.value,
                                 onClick = {
                                     val chars = passwordState.text.toZeroizableCharArray()
                                     passwordState.clearText()
-                                    unlockAndFill(chars)
+                                    unlockAndFill(chars, prefs.autofillSubdomainMatch)
                                 },
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(if (isBusy.value) "Unlocking..." else "Unlock & Fill")
+                                Text(
+                                    stringResource(
+                                        if (isBusy.value) R.string.autofill_picker_unlocking else R.string.autofill_picker_unlock_btn,
+                                    ),
+                                )
                             }
                         } else {
                             OutlinedTextField(
@@ -124,7 +172,7 @@ class AutofillPickerActivity : ComponentActivity() {
                                     searchQuery.value = q
                                     loadManualEntries(q)
                                 },
-                                label = { Text("Search vault") },
+                                label = { Text(stringResource(R.string.autofill_picker_search)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -135,13 +183,24 @@ class AutofillPickerActivity : ComponentActivity() {
                                 items(manualEntries.value, key = { it.uuid }) { entry ->
                                     Card(
                                         modifier = Modifier.fillMaxWidth().clickable {
-                                            fillWithSelectedEntry(entry)
+                                            fillWithSelectedEntry(
+                                                entry = entry,
+                                                autoCopyTotp = prefs.autofillAutoCopyTotp,
+                                                clipboardDelaySec = prefs.clipboardClearDelaySec,
+                                            )
                                         },
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        ),
                                     ) {
                                         Column(modifier = Modifier.padding(12.dp)) {
                                             Text(entry.title, style = MaterialTheme.typography.titleSmall)
                                             if (entry.subtitle.isNotBlank()) {
-                                                Text(entry.subtitle, style = MaterialTheme.typography.bodySmall)
+                                                Text(
+                                                    entry.subtitle,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
                                             }
                                         }
                                     }
@@ -156,8 +215,9 @@ class AutofillPickerActivity : ComponentActivity() {
                                 setResult(RESULT_CANCELED)
                                 finish()
                             },
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Cancel")
+                            Text(stringResource(R.string.autofill_picker_cancel))
                         }
                     }
                 }
@@ -165,7 +225,13 @@ class AutofillPickerActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        screenRecordingGuard.start()
+    }
+
     override fun onStop() {
+        screenRecordingGuard.stop()
         clearLoadedSensitiveUiState()
         super.onStop()
     }
@@ -194,11 +260,29 @@ class AutofillPickerActivity : ComponentActivity() {
         searchQuery.value = ""
     }
 
-    private fun unlockAndFill(passwordChars: CharArray) {
+    private fun unlockWithBiometrics(allowSubdomains: Boolean) {
+        val bio = VetraAutofillService.biometricUnlockProvider ?: return
+        isBusy.value = true
+        errorMessage.value = null
+        bio(
+            this,
+            {
+                isBusy.value = false
+                isUnlocked.value = true
+                attemptAutoFillOrLoadPicker(allowSubdomains)
+            },
+            { msg ->
+                isBusy.value = false
+                errorMessage.value = msg
+            },
+        )
+    }
+
+    private fun unlockAndFill(passwordChars: CharArray, allowSubdomains: Boolean) {
         val unlocker = VetraAutofillService.unlockWithPasswordProvider
         if (unlocker == null) {
             passwordChars.fill('\u0000')
-            errorMessage.value = "Vault unlock handler is not initialized"
+            errorMessage.value = getString(R.string.autofill_picker_not_ready)
             return
         }
         isBusy.value = true
@@ -212,14 +296,14 @@ class AutofillPickerActivity : ComponentActivity() {
             isBusy.value = false
             result.onSuccess {
                 isUnlocked.value = true
-                attemptAutoFillOrLoadPicker()
+                attemptAutoFillOrLoadPicker(allowSubdomains)
             }.onFailure { err ->
-                errorMessage.value = err.message ?: "Invalid master password"
+                errorMessage.value = err.message ?: getString(R.string.autofill_picker_invalid_pw)
             }
         }
     }
 
-    private fun attemptAutoFillOrLoadPicker() {
+    private fun attemptAutoFillOrLoadPicker(allowSubdomains: Boolean) {
         val handle = VetraAutofillService.sessionProvider?.invoke()?.session?.value?.vaultHandle ?: return
         if (handle.isLocked()) return
         val form = ParsedAutofillForm(
@@ -238,6 +322,7 @@ class AutofillPickerActivity : ComponentActivity() {
                     form = form,
                     handle = handle,
                     trustedWebDomain = targetWebDomain,
+                    allowSubdomains = allowSubdomains,
                 )
             }
             if (fillResponse != null) {
@@ -264,12 +349,24 @@ class AutofillPickerActivity : ComponentActivity() {
         }
     }
 
-    private fun fillWithSelectedEntry(entry: EntrySummary) {
+    private fun fillWithSelectedEntry(
+        entry: EntrySummary,
+        autoCopyTotp: Boolean,
+        clipboardDelaySec: Int,
+    ) {
         val handle = VetraAutofillService.sessionProvider?.invoke()?.session?.value?.vaultHandle ?: return
         if (handle.isLocked()) return
         isBusy.value = true
         activityScope.launch {
             val dataset = withContext(Dispatchers.IO) {
+                if (autoCopyTotp && entry.hasTotp && otpIds.isEmpty()) {
+                    AutofillInlineHelper.copyTotpIfEnabled(
+                        context = this@AutofillPickerActivity,
+                        handle = handle,
+                        entryUuid = entry.uuid,
+                        clearDelaySec = clipboardDelaySec,
+                    )
+                }
                 VetraAutofillService.buildEntryDataset(
                     context = this@AutofillPickerActivity,
                     usernameIds = usernameIds,
@@ -286,7 +383,7 @@ class AutofillPickerActivity : ComponentActivity() {
                 setResult(RESULT_OK, resultIntent)
                 finish()
             } else {
-                errorMessage.value = "Selected entry has no fillable fields"
+                errorMessage.value = getString(R.string.autofill_picker_no_fields)
             }
         }
     }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import dev.tedbin.vetra.core.model.CsvImportFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,6 +43,7 @@ class VetraDocumentLaunchers(
     private var pendingEncryptedMaFileBytes: ByteArray? = null
     private var pendingAttachmentEntryUuid: String? = null
     private var pendingExportMaFileEntryUuid: String? = null
+    private var pendingCsvFormat: CsvImportFormat = CsvImportFormat.Chrome
 
     private val pickExternalKdbxLauncher = activity.registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -141,6 +143,28 @@ class VetraDocumentLaunchers(
         }
     }
 
+    private val pickCsvLauncher = activity.registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val fmt = pendingCsvFormat
+        activity.lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) { readUriBytesCapped(uri, 16 * 1024 * 1024) }
+            if (bytes == null) {
+                onSettingsError("Unable to read CSV file (max 16 MiB)")
+                return@launch
+            }
+            controllerProvider().importCsvBytes(bytes, fmt)
+                .onSuccess { report ->
+                    onSettingsError(null)
+                    onSettingsStatus("Imported ${report.importedCount} entries from ${fmt.name} CSV (skipped ${report.skippedCount})")
+                }
+                .onFailure { err ->
+                    onSettingsError(err.message ?: "CSV import failed")
+                }
+        }
+    }
+
     private val exportStandardKdbxLauncher = activity.registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
@@ -176,10 +200,20 @@ class VetraDocumentLaunchers(
         }
     }
 
-    /**
-     * Auto-loads a previously bound keyfile URI (read-only SAF permission) into memory
-     * on unlock screen entry so users do not need to re-pick their keyfile every launch.
-     */
+    private val exportDiagnosticsLauncher = activity.registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        activity.lifecycleScope.launch {
+            controllerProvider().exportDiagnosticsToUri(uri)
+                .onSuccess {
+                    onSettingsError(null)
+                    onSettingsStatus("Exported sanitized diagnostic log")
+                }
+                .onFailure { err -> onSettingsError(err.message ?: "Diagnostic log export failed") }
+        }
+    }
+
     fun restorePersistedKeyfileIfBound() {
         val controller = controllerProvider()
         val prefs = controller.prefsStore.read()
@@ -209,6 +243,12 @@ class VetraDocumentLaunchers(
         pickExternalKdbxLauncher.launch(arrayOf("*/*"))
     }
 
+    fun launchImportCsv(format: CsvImportFormat) {
+        pendingCsvFormat = format
+        vetraAppProvider().suppressNextBackgroundLockOnce()
+        pickCsvLauncher.launch(arrayOf("text/*", "application/csv", "*/*"))
+    }
+
     fun launchExportStandardKdbx() {
         vetraAppProvider().suppressNextBackgroundLockOnce()
         exportStandardKdbxLauncher.launch("vetra-export.kdbx")
@@ -217,6 +257,11 @@ class VetraDocumentLaunchers(
     fun launchExportLocalSnapshot() {
         vetraAppProvider().suppressNextBackgroundLockOnce()
         exportLocalSnapshotLauncher.launch("vetra-snapshot.kdbx")
+    }
+
+    fun launchExportDiagnostics() {
+        vetraAppProvider().suppressNextBackgroundLockOnce()
+        exportDiagnosticsLauncher.launch("vetra-diagnostics.txt")
     }
 
     fun launchAddAttachment(entryUuid: String) {

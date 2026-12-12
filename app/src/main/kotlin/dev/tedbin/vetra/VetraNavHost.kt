@@ -26,6 +26,7 @@ import androidx.navigation3.ui.NavDisplay
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
+import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.navigation.AuthenticatorKey
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
@@ -81,10 +82,16 @@ fun VetraNavHost(
     onGlassEffectChanged: (Boolean) -> Unit,
     onLanguageTagChanged: (String) -> Unit,
     onFaviconFetchChanged: (Boolean) -> Unit,
+    onAutofillSubdomainMatchChanged: (Boolean) -> Unit,
+    onAutofillAutoCopyTotpChanged: (Boolean) -> Unit,
+    onAddExcludedAutofillPackage: (String) -> Unit,
+    onRemoveExcludedAutofillPackage: (String) -> Unit,
     onOpenAutofillSettings: () -> Unit,
     onOpenCredentialProviderSettings: () -> Unit,
+    onImportCsv: (CsvImportFormat) -> Unit,
     onExportStandardKdbx: () -> Unit,
     onExportLocalSnapshot: () -> Unit,
+    onExportDiagnosticLog: () -> Unit,
     onAddAttachment: (entryUuid: String) -> Unit,
     onPreviewAttachment: (entryUuid: String, attachmentName: String) -> Unit,
     onImportSteamMaFile: () -> Unit,
@@ -252,10 +259,16 @@ fun VetraNavHost(
                         onGlassEffectChanged = onGlassEffectChanged,
                         onLanguageTagChanged = onLanguageTagChanged,
                         onFaviconFetchChanged = onFaviconFetchChanged,
+                        onAutofillSubdomainMatchChanged = onAutofillSubdomainMatchChanged,
+                        onAutofillAutoCopyTotpChanged = onAutofillAutoCopyTotpChanged,
+                        onAddExcludedAutofillPackage = onAddExcludedAutofillPackage,
+                        onRemoveExcludedAutofillPackage = onRemoveExcludedAutofillPackage,
                         onOpenAutofillSettings = onOpenAutofillSettings,
                         onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
+                        onImportCsv = onImportCsv,
                         onExportStandardKdbx = onExportStandardKdbx,
                         onExportLocalSnapshot = onExportLocalSnapshot,
+                        onExportDiagnosticLog = onExportDiagnosticLog,
                         onImportSteamMaFile = onImportSteamMaFile,
                         onExportSteamMaFile = onExportSteamMaFile,
                         onSubmitMaFilePassphrase = onSubmitMaFilePassphrase,

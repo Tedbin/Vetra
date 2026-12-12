@@ -18,6 +18,7 @@ internal data class ParsedWebAuthnCreateRequest(
     val userHandle: ByteArray,
     val userName: String,
     val userDisplayName: String,
+    val excludeCredentialIds: List<String> = emptyList(),
 )
 
 /**
@@ -60,6 +61,10 @@ object PasskeyWebAuthnBuilder {
         val userHandle = decodeBase64UrlFlexible(userIdStr) ?: return null
         val userName = (user["name"] as? String).orEmpty().ifBlank { rpId }
         val userDisplayName = (user["displayName"] as? String).orEmpty().ifBlank { userName }
+        val excludeCreds = (root["excludeCredentials"] as? List<*>)
+            ?.mapNotNull { item -> (item as? Map<*, *>)?.get("id") as? String }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
         return ParsedWebAuthnCreateRequest(
             rpId = rpId,
             rpName = rpName,
@@ -67,6 +72,7 @@ object PasskeyWebAuthnBuilder {
             userHandle = userHandle,
             userName = userName,
             userDisplayName = userDisplayName,
+            excludeCredentialIds = excludeCreds,
         )
     }
 

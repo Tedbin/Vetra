@@ -92,6 +92,7 @@ class UsbHidCtapTransport(
     private val endpointIn: UsbEndpoint,
     private val endpointOut: UsbEndpoint,
     private val timeoutMs: Int = 5_000,
+    private val cborTimeoutMs: Int = 25_000,
 ) : Ctap2Transport {
     override val transportType: HardwareTransportType = HardwareTransportType.USB_HID
     private var channelId: Int = Ctap2Protocol.CTAPHID_BROADCAST_CID
@@ -114,18 +115,18 @@ class UsbHidCtapTransport(
         if (channelId == Ctap2Protocol.CTAPHID_BROADCAST_CID) {
             initializeChannel()
         }
-        val cborResp = transceiveHid(channelId, Ctap2Protocol.CTAPHID_CBOR, commandPayload)
+        val cborResp = transceiveHid(channelId, Ctap2Protocol.CTAPHID_CBOR, commandPayload, cborTimeoutMs)
         return Ctap2Protocol.parseCtap2Response(cborResp)
     }
 
-    private fun transceiveHid(cid: Int, cmd: Byte, payload: ByteArray): ByteArray {
+    private fun transceiveHid(cid: Int, cmd: Byte, payload: ByteArray, waitTimeoutMs: Int = timeoutMs): ByteArray {
         val packets = Ctap2Protocol.encodeCtapHidPackets(cid, cmd, payload)
         for (pkt in packets) {
             val sent = connection.bulkTransfer(endpointOut, pkt, pkt.size, timeoutMs)
             require(sent == pkt.size) { "USB HID write failed ($sent/${pkt.size})" }
         }
 
-        val deadlineNs = System.nanoTime() + timeoutMs.toLong() * 1_000_000L
+        val deadlineNs = System.nanoTime() + waitTimeoutMs.toLong() * 1_000_000L
         var first: ByteArray
         var read: Int
         while (true) {

@@ -3,6 +3,8 @@ package dev.tedbin.vetra
 import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
+import dev.tedbin.vetra.core.model.CsvImportFormat
+import dev.tedbin.vetra.core.model.CsvImportReport
 import dev.tedbin.vetra.core.session.DiagnosticCategory
 import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import kotlinx.coroutines.Dispatchers
@@ -12,7 +14,8 @@ import java.io.FileInputStream
 import java.util.Arrays
 
 /**
- * Attachment streaming, KDBX export, and Steam `.maFile` I/O extensions for [VetraVaultController].
+ * Attachment streaming, KDBX export, CSV import, diagnostic export, and Steam `.maFile` I/O
+ * extensions for [VetraVaultController].
  */
 suspend fun VetraVaultController.exportStandardKdbxToUri(destUri: Uri): Result<Unit> =
     withContext(Dispatchers.IO) {
@@ -39,6 +42,42 @@ suspend fun VetraVaultController.exportLocalSnapshotToUri(destUri: Uri): Result<
             require(localFile.isFile) { "No local ciphertext snapshot exists" }
             copyLocalFileToUri(localFile, destUri)
             diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Exported local ciphertext snapshot")
+        }
+    }
+
+suspend fun VetraVaultController.importCsvBytes(
+    csvBytes: ByteArray,
+    format: CsvImportFormat,
+): Result<CsvImportReport> = withContext(Dispatchers.IO) {
+    try {
+        val handle = sessionController.session.value?.vaultHandle
+            ?: return@withContext Result.failure(IllegalStateException("Vault is locked"))
+        if (handle.isReadOnlyLegacyKdbx3()) {
+            return@withContext Result.failure(IllegalStateException("Read-only KDBX 3.1 vault cannot import CSV"))
+        }
+        val report = handle.importCsvEntries(csvBytes, format, targetGroupUuid = null)
+        if (report.importedCount > 0) {
+            persistActiveVault().getOrThrow()
+        }
+        diagnosticLog.record(
+            DiagnosticCategory.SAF_WAL,
+            "Imported ${report.importedCount} entries from ${format.name} CSV (skipped=${report.skippedCount})",
+        )
+        Result.success(report)
+    } catch (t: Throwable) {
+        Result.failure(t)
+    } finally {
+        Arrays.fill(csvBytes, 0.toByte())
+    }
+}
+
+suspend fun VetraVaultController.exportDiagnosticsToUri(destUri: Uri): Result<Unit> =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val text = diagnosticLog.exportText()
+            val out = appContext.contentResolver.openOutputStream(destUri, "wt")
+                ?: error("Unable to open destination file for diagnostics")
+            out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
         }
     }
 

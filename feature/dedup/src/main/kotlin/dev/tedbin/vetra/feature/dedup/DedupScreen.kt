@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -17,10 +18,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -33,14 +36,15 @@ import kotlinx.coroutines.withContext
 @Immutable
 data class DedupUiState(
     val clusters: List<DuplicateCluster> = emptyList(),
+    val isReadOnlyLegacyKdbx3: Boolean = false,
     val isBusy: Boolean = false,
-    val statusMessage: String? = null,
+    val lastMergedCount: Int? = null,
     val errorMessage: String? = null,
 )
 
 sealed interface DedupEvent {
     data object Rescan : DedupEvent
-    data class KeepPrimaryAndRecycleOthers(
+    data class MergeIntoPrimary(
         val clusterId: String,
         val primaryEntryUuid: String,
     ) : DedupEvent
@@ -55,9 +59,10 @@ fun DedupPresenter(
 ): DedupUiState {
     var clusters by remember(handle) { mutableStateOf<List<DuplicateCluster>>(emptyList()) }
     var isBusy by remember(handle) { mutableStateOf(false) }
-    var statusMessage by remember(handle) { mutableStateOf<String?>(null) }
+    var lastMergedCount by remember(handle) { mutableStateOf<Int?>(null) }
     var errorMessage by remember(handle) { mutableStateOf<String?>(null) }
-    var scanTick by remember(handle) { mutableStateOf(0) }
+    var scanTick by remember(handle) { mutableIntStateOf(0) }
+    val readOnly = remember(handle) { runCatching { handle.isReadOnlyLegacyKdbx3() }.getOrDefault(false) }
 
     LaunchedEffect(handle, scanTick) {
         if (handle.isLocked()) {
@@ -76,22 +81,26 @@ fun DedupPresenter(
         events.collect { event ->
             when (event) {
                 DedupEvent.Rescan -> scanTick += 1
-                is DedupEvent.KeepPrimaryAndRecycleOthers -> {
+                is DedupEvent.MergeIntoPrimary -> {
                     val cluster = clusters.firstOrNull { it.id == event.clusterId } ?: return@collect
+                    val secondaryUuids = cluster.entries
+                        .filterNot { it.uuid == event.primaryEntryUuid }
+                        .map { it.uuid }
+                    if (secondaryUuids.isEmpty()) return@collect
                     isBusy = true
                     runCatching {
-                        val toRecycle = cluster.entries.filterNot { it.uuid == event.primaryEntryUuid }
                         withContext(ioDispatcher) {
-                            toRecycle.forEach { entry ->
-                                handle.deleteEntry(entry.uuid, permanent = false)
-                            }
+                            handle.mergeDuplicateEntries(
+                                primaryUuid = event.primaryEntryUuid,
+                                secondaryUuids = secondaryUuids,
+                            )
                         }
                         onPersistMutation()
-                        statusMessage = "Moved ${toRecycle.size} duplicate(s) to Recycle Bin"
+                        lastMergedCount = secondaryUuids.size
                         errorMessage = null
                         scanTick += 1
                     }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to recycle duplicates"
+                        errorMessage = err.message ?: "Failed to merge duplicate entries"
                     }
                     isBusy = false
                 }
@@ -101,8 +110,9 @@ fun DedupPresenter(
 
     return DedupUiState(
         clusters = clusters,
+        isReadOnlyLegacyKdbx3 = readOnly,
         isBusy = isBusy,
-        statusMessage = statusMessage,
+        lastMergedCount = lastMergedCount,
         errorMessage = errorMessage,
     )
 }
@@ -125,31 +135,51 @@ fun DedupScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            OutlinedButton(onClick = onBackClick) { Text("Back") }
+            OutlinedButton(onClick = onBackClick) { Text(stringResource(R.string.dedup_back)) }
             OutlinedButton(
                 enabled = !state.isBusy,
                 onClick = { onEvent(DedupEvent.Rescan) },
-            ) { Text("Rescan") }
+            ) { Text(stringResource(R.string.dedup_rescan)) }
         }
         Text(
-            text = "Duplicates & Password Reuse",
+            text = stringResource(R.string.dedup_title),
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.semantics { heading() },
         )
-        state.statusMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        state.lastMergedCount?.let { count ->
+            Text(
+                text = stringResource(R.string.dedup_merge_success, count),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         state.errorMessage?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
+        if (state.isReadOnlyLegacyKdbx3) {
+            Text(
+                text = stringResource(R.string.dedup_readonly_hint),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         if (state.clusters.isEmpty()) {
-            Text("No duplicate entries or reused passwords detected.", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = stringResource(R.string.dedup_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             return@Column
         }
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(state.clusters, key = { it.id }) { cluster ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -157,34 +187,38 @@ fun DedupScreen(
                         Text(cluster.label, style = MaterialTheme.typography.titleSmall)
                         Text(
                             text = if (cluster.reason == DuplicateReason.REUSED_PASSWORD) {
-                                "Reused password across ${cluster.entries.size} accounts"
+                                stringResource(R.string.dedup_reused_desc, cluster.entries.size)
                             } else {
-                                "Duplicate site + username (${cluster.entries.size} entries)"
+                                stringResource(R.string.dedup_duplicate_desc, cluster.entries.size)
                             },
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         cluster.entries.forEach { entry ->
                             OutlinedButton(
                                 onClick = { onOpenEntry(entry.uuid) },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("${entry.title} — ${entry.subtitle}")
+                                Text(
+                                    if (entry.subtitle.isNotBlank()) "${entry.title} — ${entry.subtitle}" else entry.title,
+                                )
                             }
                         }
                         if (cluster.reason == DuplicateReason.SAME_SITE_AND_USERNAME && cluster.entries.size > 1) {
                             val newest = cluster.entries.first()
                             Button(
-                                enabled = !state.isBusy,
+                                enabled = !state.isBusy && !state.isReadOnlyLegacyKdbx3,
                                 onClick = {
                                     onEvent(
-                                        DedupEvent.KeepPrimaryAndRecycleOthers(
+                                        DedupEvent.MergeIntoPrimary(
                                             clusterId = cluster.id,
                                             primaryEntryUuid = newest.uuid,
                                         ),
                                     )
                                 },
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Keep Newest & Recycle Others")
+                                Text(stringResource(R.string.dedup_merge_action))
                             }
                         }
                     }
