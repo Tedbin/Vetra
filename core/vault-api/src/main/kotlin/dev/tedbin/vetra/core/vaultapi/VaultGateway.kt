@@ -37,15 +37,15 @@ interface VaultEngine {
         outputCiphertextPath: String,
         vaultName: String,
         passwordUtf8: ByteArray,
+        cancelToken: VaultCancelToken,
         keyfileBytes: ByteArray? = null,
         kdfPreset: KdfPreset = KdfPreset.Argon2idBalanced,
-        cancelToken: VaultCancelToken = newCancelToken(),
     ): VaultHandle
 
     fun openKdbxFromPath(
         ciphertextKdbxPath: String,
         passwordUtf8: ByteArray,
+        cancelToken: VaultCancelToken,
         keyfileBytes: ByteArray? = null,
-        cancelToken: VaultCancelToken = newCancelToken(),
     ): VaultHandle
 }

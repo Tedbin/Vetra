@@ -81,8 +81,8 @@ private suspend fun executeFullStackProbe(
                     outputCiphertextPath = probeFile.absolutePath,
                     vaultName = "Vetra M0 Probe",
                     passwordUtf8 = password,
-                    kdfPreset = KdfPreset.Argon2idBalanced,
                     cancelToken = cancelToken,
+                    kdfPreset = KdfPreset.Argon2idBalanced,
                 )
                 val activeGraph = sessionController.attachUnlocked(requireNotNull(handle))
                 val groups = activeGraph.vaultHandle.listGroups()
@@ -130,6 +130,13 @@ private suspend fun executeFullStackProbe(
         } finally {
             password.fill(0)
             wrongPassword.fill(0)
+            val remainingHandle = sessionController.detachUiSessionImmediate()
+            if (remainingHandle != null) {
+                remainingHandle.lock()
+                if (remainingHandle !== handle) {
+                    remainingHandle.close()
+                }
+            }
             handle?.close()
             probeFile.delete()
         }

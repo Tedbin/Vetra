@@ -5,8 +5,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUST_DIR="$REPO_ROOT/rust"
 JNI_OUT="$REPO_ROOT/core/vault-native/src/main/jniLibs"
 UNIFFI_OUT="$REPO_ROOT/core/vault-native/src/main/kotlin"
+CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
 
-export PATH="$HOME/.cargo/bin:$PATH"
+export PATH="$CARGO_HOME_DIR/bin:$HOME/.cargo/bin:$PATH"
 
 cd "$RUST_DIR"
 
@@ -23,7 +24,7 @@ echo "==> [4/6] Running cargo-audit..."
 cargo audit
 
 echo "==> [5/6] Cross-compiling libvetra_ffi.so (arm64-v8a, x86_64, API 35, 16KB aligned, remap-path-prefix)..."
-RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 --remap-path-prefix=$HOME=/build --remap-path-prefix=$RUST_DIR=/workspace" \
+RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 --remap-path-prefix=$HOME=/build --remap-path-prefix=$CARGO_HOME_DIR=/cargo --remap-path-prefix=$RUST_DIR=/workspace" \
   cargo ndk -t arm64-v8a -t x86_64 --platform 35 -o "$JNI_OUT" build --locked --release -p vetra-ffi
 
 echo "==> [6/6] Regenerating UniFFI Kotlin bindings..."

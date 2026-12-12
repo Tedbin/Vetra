@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.buildlogic
 
+import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -8,13 +9,21 @@ import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedComponentResult
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 
 /**
  * Enforces Vetra Architecture Blueprint v2.5 module topology, encapsulation & dual-layer network allowlist:
- * 1. Network allowlist Layer 1 (all variant compileClasspaths + *Api exposure check):
+ * 1. Network allowlist Layer 1 (all non-test variant *CompileClasspath + *Api exposure check):
  *    Only :feature:steam, :core:icon-loader, :core:dal-verifier may reference okhttp/ktor on compileClasspath,
  *    and they must NEVER expose network libraries via `*Api`.
- * 2. Network allowlist Layer 2 (all variant runtimeClasspaths ResolvedDependencyResult path check):
+ * 2. Network allowlist Layer 2 (all non-test variant *RuntimeClasspath ResolvedDependencyResult path check):
  *    Pure domain/offline modules must have ZERO okhttp/ktor in runtimeClasspath;
  *    any other module (e.g. :app) may only receive okhttp/ktor transitively via one of the 3 allowlisted modules.
  * 3. Module & layer isolation:
@@ -27,9 +36,126 @@ import org.gradle.api.artifacts.result.ResolvedDependencyResult
  *    - dev.chrisbanes.haze* is encapsulated strictly inside :core:designsystem (never exposed via *Api or compiled elsewhere).
  *    - com.slack.circuit:circuit-overlay is encapsulated strictly inside :core:navigation (never exposed via *Api or compiled elsewhere).
  * 5. UI file length guard:
- *    - Kotlin source files under :app, :core:designsystem, :core:navigation, and :feature:* must be <= 450 lines.
+ *    - Kotlin source files under all non-test source sets (main, debug, release, etc.) of
+ *      :app, :core:designsystem, :core:navigation, and :feature:* must be <= 450 lines.
  */
 class VetraArchitectureGuardPlugin : Plugin<Project> {
+
+    override fun apply(rootProject: Project) {
+        val aggregateTask = rootProject.tasks.register("verifyModuleDependencies") {
+            group = "verification"
+            description = "Verifies Vetra dual-layer network allowlist, module topology, encapsulation, and UI line limits."
+        }
+
+        rootProject.subprojects {
+            val sub = this
+            val path = sub.path
+
+            val moduleTask = sub.tasks.register(
+                "verifyModuleDependencies",
+                VerifyModuleDependenciesTask::class.java,
+            ) {
+                group = "verification"
+                description = "Verifies Vetra architecture constraints for $path."
+                modulePath.set(path)
+                if (ArchitectureGuardRules.requiresUiLineLimit(path)) {
+                    uiKotlinFiles.from(
+                        sub.fileTree("src") {
+                            include("*/kotlin/**/*.kt", "*/java/**/*.kt")
+                            exclude("test/**", "androidTest/**", "*Test/**")
+                        },
+                    )
+                }
+            }
+
+            sub.configurations
+                .matching { it.isCanBeResolved && ArchitectureGuardRules.isNonTestCompileClasspath(it.name) }
+                .configureEach {
+                    val configName = name
+                    val violationsProvider = incoming.resolutionResult.rootComponent.map { root ->
+                        ArchitectureGuardRules.checkCompileClasspath(
+                            modulePath = path,
+                            configName = configName,
+                            root = root,
+                        )
+                    }
+                    moduleTask.configure {
+                        precomputedViolations.addAll(violationsProvider)
+                    }
+                }
+
+            sub.configurations
+                .matching { it.isCanBeResolved && ArchitectureGuardRules.isNonTestRuntimeClasspath(it.name) }
+                .configureEach {
+                    val configName = name
+                    val violationsProvider = incoming.resolutionResult.rootComponent.map { root ->
+                        ArchitectureGuardRules.checkRuntimeClasspath(
+                            modulePath = path,
+                            configName = configName,
+                            root = root,
+                        )
+                    }
+                    moduleTask.configure {
+                        precomputedViolations.addAll(violationsProvider)
+                    }
+                }
+
+            sub.afterEvaluate {
+                val staticViolations = ArchitectureGuardRules.checkPluginsAndDeclaredDependencies(sub)
+                moduleTask.configure {
+                    precomputedViolations.addAll(staticViolations)
+                }
+            }
+
+            sub.tasks.matching { it.name == "check" }.configureEach {
+                dependsOn(moduleTask)
+            }
+            aggregateTask.configure { dependsOn(moduleTask) }
+        }
+    }
+}
+
+abstract class VerifyModuleDependenciesTask : DefaultTask() {
+
+    @get:Input
+    abstract val modulePath: Property<String>
+
+    @get:Input
+    abstract val precomputedViolations: ListProperty<String>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val uiKotlinFiles: ConfigurableFileCollection
+
+    @TaskAction
+    fun verify() {
+        val path = modulePath.get()
+        val violations = mutableListOf<String>()
+        violations += precomputedViolations.get()
+
+        uiKotlinFiles.files
+            .asSequence()
+            .filter { it.isFile && it.extension == "kt" }
+            .sortedBy { it.path }
+            .forEach { ktFile ->
+                val lineCount = ktFile.readLines().size
+                if (lineCount > 450) {
+                    val normalized = ktFile.invariantSeparatorsPath
+                    val displayPath = normalized.substringAfter("/src/", ktFile.name)
+                    violations += "UI file line-count violation ($lineCount > 450): $path/src/$displayPath"
+                }
+            }
+
+        if (violations.isNotEmpty()) {
+            throw GradleException(
+                "Vetra architecture guard failed for $path with ${violations.size} violation(s):\n" +
+                    violations.distinct().joinToString("\n") { " - $it" },
+            )
+        }
+    }
+}
+
+internal object ArchitectureGuardRules {
 
     private val networkAllowlist = setOf(
         ":feature:steam",
@@ -78,202 +204,170 @@ class VetraArchitectureGuardPlugin : Plugin<Project> {
         "io.ktor",
     )
 
-    private val compileClasspathNames = setOf(
-        "compileClasspath",
-        "debugCompileClasspath",
-        "releaseCompileClasspath",
-    )
+    fun requiresUiLineLimit(modulePath: String): Boolean =
+        modulePath.startsWith(":feature:") || modulePath in uiLineLimitModules
 
-    private val runtimeClasspathNames = setOf(
-        "runtimeClasspath",
-        "debugRuntimeClasspath",
-        "releaseRuntimeClasspath",
-    )
+    fun isNonTestCompileClasspath(name: String): Boolean {
+        if (isTestConfig(name)) return false
+        return name == "compileClasspath" || name.endsWith("CompileClasspath")
+    }
 
-    override fun apply(rootProject: Project) {
-        val aggregateTask = rootProject.tasks.register("verifyModuleDependencies") {
-            group = "verification"
-            description = "Verifies Vetra dual-layer network allowlist, module topology, encapsulation, and UI line limits."
+    fun isNonTestRuntimeClasspath(name: String): Boolean {
+        if (isTestConfig(name)) return false
+        return name == "runtimeClasspath" || name.endsWith("RuntimeClasspath")
+    }
+
+    fun checkPluginsAndDeclaredDependencies(sub: Project): List<String> {
+        val path = sub.path
+        val violations = mutableListOf<String>()
+
+        if (path in pureJvmModules) {
+            if (sub.plugins.hasPlugin("com.android.library") || sub.plugins.hasPlugin("com.android.application")) {
+                violations += "Pure-JVM module $path must not apply Android Gradle Plugin"
+            }
+        }
+        if (path in domainModules && sub.plugins.hasPlugin("org.jetbrains.kotlin.plugin.compose")) {
+            violations += "Domain module $path must not apply Compose compiler plugin"
         }
 
-        rootProject.subprojects {
-            val sub = this
-            val moduleTask = sub.tasks.register("verifyModuleDependencies") {
-                group = "verification"
-                description = "Verifies Vetra architecture constraints for ${sub.path}."
+        sub.configurations
+            .filter { isNonTestDeclaredConfig(it.name) }
+            .forEach { cfg ->
+                val apiConfig = isApiConfig(cfg.name)
 
-                doLast {
-                    val path = sub.path
-                    val violations = mutableListOf<String>()
+                cfg.dependencies.withType(ProjectDependency::class.java).forEach { dep ->
+                    val targetPath = dep.path
 
-                    // 0. Plugin checks for pure-JVM and domain modules
-                    if (path in pureJvmModules) {
-                        if (sub.plugins.hasPlugin("com.android.library") || sub.plugins.hasPlugin("com.android.application")) {
-                            violations += "Pure-JVM module $path must not apply Android Gradle Plugin"
+                    if (targetPath == ":core:vault-native" && path != ":app") {
+                        violations += "Forbidden :core:vault-native dependency in $path (${cfg.name}); only :app may assemble :core:vault-native"
+                    }
+                    if (path.startsWith(":feature:") && targetPath.startsWith(":feature:")) {
+                        if ((path to targetPath) !in allowedFeatureEdges) {
+                            violations += "Forbidden cross-feature dependency (${cfg.name}): $path -> $targetPath"
                         }
                     }
-                    if (path in domainModules && sub.plugins.hasPlugin("org.jetbrains.kotlin.plugin.compose")) {
-                        violations += "Domain module $path must not apply Compose compiler plugin"
+                    if (path in domainModules &&
+                        (targetPath == ":core:designsystem" ||
+                            targetPath == ":core:navigation" ||
+                            targetPath == ":core:icon-loader" ||
+                            targetPath.startsWith(":feature:"))
+                    ) {
+                        violations += "Domain module $path must not depend on $targetPath (${cfg.name})"
                     }
+                }
 
-                    // 1. Declared project & external dependencies across ALL non-test / variant configurations
-                    sub.configurations
-                        .filter { isNonTestDeclaredConfig(it.name) }
-                        .forEach { cfg ->
-                            val apiConfig = isApiConfig(cfg.name)
-
-                            cfg.dependencies.withType(ProjectDependency::class.java).forEach { dep ->
-                                val targetPath = dep.path
-
-                                if (targetPath == ":core:vault-native" && path != ":app") {
-                                    violations += "Forbidden :core:vault-native dependency in $path (${cfg.name}); only :app may assemble :core:vault-native"
-                                }
-                                if (path.startsWith(":feature:") && targetPath.startsWith(":feature:")) {
-                                    if ((path to targetPath) !in allowedFeatureEdges) {
-                                        violations += "Forbidden cross-feature dependency (${cfg.name}): $path -> $targetPath"
-                                    }
-                                }
-                                if (path in domainModules &&
-                                    (targetPath == ":core:designsystem" ||
-                                        targetPath == ":core:navigation" ||
-                                        targetPath == ":core:icon-loader" ||
-                                        targetPath.startsWith(":feature:"))
-                                ) {
-                                    violations += "Domain module $path must not depend on $targetPath (${cfg.name})"
-                                }
-                            }
-
-                            cfg.dependencies.forEach { dep ->
-                                val group = dep.group.orEmpty()
-                                val name = dep.name
-                                if (path in networkAllowlist && apiConfig && isNetworkGroup(group)) {
-                                    violations += "Allowlisted module $path must not expose network library $group:$name via `${cfg.name}`"
-                                }
-                                if (isHazeGroup(group)) {
-                                    if (path != ":core:designsystem") {
-                                        violations += "Haze encapsulation violation (${cfg.name}): $path must not depend on $group:$name"
-                                    } else if (apiConfig) {
-                                        violations += "Haze encapsulation violation: :core:designsystem must not expose $group:$name via `${cfg.name}`"
-                                    }
-                                }
-                                if (isCircuitOverlay(group, name)) {
-                                    if (path != ":core:navigation") {
-                                        violations += "Overlay encapsulation violation (${cfg.name}): $path must not depend on $group:$name"
-                                    } else if (apiConfig) {
-                                        violations += "Overlay encapsulation violation: :core:navigation must not expose $group:$name via `${cfg.name}`"
-                                    }
-                                }
-                            }
-                        }
-
-                    // 2. Layer 1: compileClasspath scan (JVM + debug + release)
-                    sub.configurations
-                        .filter { it.isCanBeResolved && it.name in compileClasspathNames }
-                        .forEach { cfg ->
-                            val resolved = collectAllComponents(cfg.incoming.resolutionResult.root)
-                            resolved.forEach { comp ->
-                                when (val id = comp.id) {
-                                    is ProjectComponentIdentifier -> {
-                                        val targetPath = id.projectPath
-                                        if (targetPath != path) {
-                                            if (targetPath == ":core:vault-native" && path != ":app") {
-                                                violations += "Compile-classpath violation (${cfg.name}): $path must not resolve :core:vault-native"
-                                            }
-                                            if (path in domainModules &&
-                                                (targetPath == ":core:designsystem" ||
-                                                    targetPath == ":core:navigation" ||
-                                                    targetPath == ":core:icon-loader" ||
-                                                    targetPath.startsWith(":feature:"))
-                                            ) {
-                                                violations += "Domain compile-classpath violation (${cfg.name}): $path resolves $targetPath"
-                                            }
-                                        }
-                                    }
-                                    is ModuleComponentIdentifier -> {
-                                        if (path !in networkAllowlist && isNetworkGroup(id.group)) {
-                                            violations += "Layer-1 compileClasspath violation (${cfg.name}): non-allowlisted module $path references ${id.group}:${id.module}"
-                                        }
-                                        if (path in domainModules && id.group.startsWith("androidx.compose")) {
-                                            violations += "Domain isolation violation (${cfg.name}): $path depends on Compose artifact ${id.group}:${id.module}"
-                                        }
-                                        if (path in pureJvmModules && isForbiddenInPureJvm(id.group)) {
-                                            violations += "Pure-JVM violation (${cfg.name}): $path depends on ${id.group}:${id.module}"
-                                        }
-                                        if (path != ":core:designsystem" && isHazeGroup(id.group)) {
-                                            violations += "Haze encapsulation violation (${cfg.name}): $path compiles against ${id.group}:${id.module}"
-                                        }
-                                        if (path != ":core:navigation" && isCircuitOverlay(id.group, id.module)) {
-                                            violations += "Overlay encapsulation violation (${cfg.name}): $path compiles against ${id.group}:${id.module}"
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                    // 3. Layer 2: runtimeClasspath scan (JVM + debug + release)
-                    sub.configurations
-                        .filter { it.isCanBeResolved && it.name in runtimeClasspathNames }
-                        .forEach { cfg ->
-                            val root = cfg.incoming.resolutionResult.root
-                            violations += findUnauthorizedNetworkPaths(
-                                root = root,
-                                modulePath = path,
-                                configName = cfg.name,
-                                mustBeZero = path in zeroNetworkRuntimeModules,
-                            )
-
-                            val resolved = collectAllComponents(root)
-                            resolved.forEach { comp ->
-                                when (val id = comp.id) {
-                                    is ProjectComponentIdentifier -> {
-                                        if (id.projectPath != path && id.projectPath == ":core:vault-native" && path != ":app") {
-                                            violations += "Runtime-classpath violation (${cfg.name}): $path must not resolve :core:vault-native"
-                                        }
-                                    }
-                                    is ModuleComponentIdentifier -> {
-                                        if (path in domainModules && id.group.startsWith("androidx.compose")) {
-                                            violations += "Domain runtime isolation violation (${cfg.name}): $path pulls Compose ${id.group}:${id.module}"
-                                        }
-                                        if (path in pureJvmModules && isForbiddenInPureJvm(id.group)) {
-                                            violations += "Pure-JVM runtime violation (${cfg.name}): $path pulls ${id.group}:${id.module}"
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                    // 4. UI file 450-line guard (:app, :core:designsystem, :core:navigation, :feature:*)
-                    if (path.startsWith(":feature:") || path in uiLineLimitModules) {
-                        val mainSrc = sub.file("src/main")
-                        if (mainSrc.exists()) {
-                            mainSrc.walkTopDown()
-                                .filter { it.isFile && it.extension == "kt" }
-                                .forEach { ktFile ->
-                                    val lineCount = ktFile.readLines().size
-                                    if (lineCount > 450) {
-                                        violations += "UI file line-count violation ($lineCount > 450): ${ktFile.relativeTo(rootProject.projectDir)}"
-                                    }
-                                }
+                cfg.dependencies.forEach { dep ->
+                    val group = dep.group.orEmpty()
+                    val name = dep.name
+                    if (path in networkAllowlist && apiConfig && isNetworkGroup(group)) {
+                        violations += "Allowlisted module $path must not expose network library $group:$name via `${cfg.name}`"
+                    }
+                    if (isHazeGroup(group)) {
+                        if (path != ":core:designsystem") {
+                            violations += "Haze encapsulation violation (${cfg.name}): $path must not depend on $group:$name"
+                        } else if (apiConfig) {
+                            violations += "Haze encapsulation violation: :core:designsystem must not expose $group:$name via `${cfg.name}`"
                         }
                     }
-
-                    if (violations.isNotEmpty()) {
-                        throw GradleException(
-                            "Vetra architecture guard failed for $path with ${violations.size} violation(s):\n" +
-                                violations.distinct().joinToString("\n") { " - $it" },
-                        )
+                    if (isCircuitOverlay(group, name)) {
+                        if (path != ":core:navigation") {
+                            violations += "Overlay encapsulation violation (${cfg.name}): $path must not depend on $group:$name"
+                        } else if (apiConfig) {
+                            violations += "Overlay encapsulation violation: :core:navigation must not expose $group:$name via `${cfg.name}`"
+                        }
                     }
                 }
             }
-            sub.tasks.matching { it.name == "check" }.configureEach {
-                dependsOn(moduleTask)
-            }
-            aggregateTask.configure { dependsOn(moduleTask) }
-        }
+
+        return violations
     }
 
+    fun checkCompileClasspath(
+        modulePath: String,
+        configName: String,
+        root: ResolvedComponentResult,
+    ): List<String> {
+        val violations = mutableListOf<String>()
+        val resolved = collectAllComponents(root)
+        resolved.forEach { comp ->
+            when (val id = comp.id) {
+                is ProjectComponentIdentifier -> {
+                    val targetPath = id.projectPath
+                    if (targetPath != modulePath) {
+                        if (targetPath == ":core:vault-native" && modulePath != ":app") {
+                            violations += "Compile-classpath violation ($configName): $modulePath must not resolve :core:vault-native"
+                        }
+                        if (modulePath in domainModules &&
+                            (targetPath == ":core:designsystem" ||
+                                targetPath == ":core:navigation" ||
+                                targetPath == ":core:icon-loader" ||
+                                targetPath.startsWith(":feature:"))
+                        ) {
+                            violations += "Domain compile-classpath violation ($configName): $modulePath resolves $targetPath"
+                        }
+                    }
+                }
+                is ModuleComponentIdentifier -> {
+                    if (modulePath !in networkAllowlist && isNetworkGroup(id.group)) {
+                        violations += "Layer-1 compileClasspath violation ($configName): non-allowlisted module $modulePath references ${id.group}:${id.module}"
+                    }
+                    if (modulePath in domainModules && id.group.startsWith("androidx.compose")) {
+                        violations += "Domain isolation violation ($configName): $modulePath depends on Compose artifact ${id.group}:${id.module}"
+                    }
+                    if (modulePath in pureJvmModules && isForbiddenInPureJvm(id.group)) {
+                        violations += "Pure-JVM violation ($configName): $modulePath depends on ${id.group}:${id.module}"
+                    }
+                    if (modulePath != ":core:designsystem" && isHazeGroup(id.group)) {
+                        violations += "Haze encapsulation violation ($configName): $modulePath compiles against ${id.group}:${id.module}"
+                    }
+                    if (modulePath != ":core:navigation" && isCircuitOverlay(id.group, id.module)) {
+                        violations += "Overlay encapsulation violation ($configName): $modulePath compiles against ${id.group}:${id.module}"
+                    }
+                }
+            }
+        }
+        return violations
+    }
+
+    fun checkRuntimeClasspath(
+        modulePath: String,
+        configName: String,
+        root: ResolvedComponentResult,
+    ): List<String> {
+        val violations = mutableListOf<String>()
+        violations += findUnauthorizedNetworkPaths(
+            root = root,
+            modulePath = modulePath,
+            configName = configName,
+            mustBeZero = modulePath in zeroNetworkRuntimeModules,
+        )
+
+        val resolved = collectAllComponents(root)
+        resolved.forEach { comp ->
+            when (val id = comp.id) {
+                is ProjectComponentIdentifier -> {
+                    if (id.projectPath != modulePath && id.projectPath == ":core:vault-native" && modulePath != ":app") {
+                        violations += "Runtime-classpath violation ($configName): $modulePath must not resolve :core:vault-native"
+                    }
+                }
+                is ModuleComponentIdentifier -> {
+                    if (modulePath in domainModules && id.group.startsWith("androidx.compose")) {
+                        violations += "Domain runtime isolation violation ($configName): $modulePath pulls Compose ${id.group}:${id.module}"
+                    }
+                    if (modulePath in pureJvmModules && isForbiddenInPureJvm(id.group)) {
+                        violations += "Pure-JVM runtime violation ($configName): $modulePath pulls ${id.group}:${id.module}"
+                    }
+                }
+            }
+        }
+        return violations
+    }
+
+    private fun isTestConfig(name: String): Boolean =
+        name.contains("Test", ignoreCase = true) || name.startsWith("test")
+
     private fun isNonTestDeclaredConfig(name: String): Boolean {
-        if (name.contains("Test", ignoreCase = true) || name.startsWith("test")) return false
+        if (isTestConfig(name)) return false
         return name in setOf("api", "implementation", "compileOnly", "runtimeOnly") ||
             name.endsWith("Api") ||
             name.endsWith("Implementation") ||
@@ -282,7 +376,7 @@ class VetraArchitectureGuardPlugin : Plugin<Project> {
     }
 
     private fun isApiConfig(name: String): Boolean =
-        !name.contains("Test", ignoreCase = true) && (name == "api" || name.endsWith("Api"))
+        !isTestConfig(name) && (name == "api" || name.endsWith("Api"))
 
     private fun isNetworkGroup(group: String): Boolean =
         networkGroupPrefixes.any { group == it || group.startsWith("$it.") }

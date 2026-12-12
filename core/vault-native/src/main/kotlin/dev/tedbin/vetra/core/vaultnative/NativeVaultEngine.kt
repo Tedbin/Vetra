@@ -40,9 +40,9 @@ class NativeVaultEngine : VaultEngine {
         outputCiphertextPath: String,
         vaultName: String,
         passwordUtf8: ByteArray,
+        cancelToken: VaultCancelToken,
         keyfileBytes: ByteArray?,
         kdfPreset: KdfPreset,
-        cancelToken: VaultCancelToken,
     ): VaultHandle {
         val passwordCopy = passwordUtf8.copyOf()
         val keyfileCopy = keyfileBytes?.copyOf()
@@ -68,8 +68,8 @@ class NativeVaultEngine : VaultEngine {
     override fun openKdbxFromPath(
         ciphertextKdbxPath: String,
         passwordUtf8: ByteArray,
-        keyfileBytes: ByteArray?,
         cancelToken: VaultCancelToken,
+        keyfileBytes: ByteArray?,
     ): VaultHandle {
         val passwordCopy = passwordUtf8.copyOf()
         val keyfileCopy = keyfileBytes?.copyOf()

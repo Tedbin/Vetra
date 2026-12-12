@@ -148,7 +148,10 @@ fn parse_kdf_variant_dictionary(
         if value_type == 0 {
             break;
         }
-        if pos + 4 > bytes.len() {
+        let key_len_end = pos.checked_add(4).ok_or_else(|| {
+            KdbxAdapterError::CorruptedKdbx("variant key length overflow".to_owned())
+        })?;
+        if key_len_end > bytes.len() {
             return Err(KdbxAdapterError::CorruptedKdbx(
                 "truncated variant key length".to_owned(),
             ));
@@ -159,28 +162,40 @@ fn parse_kdf_variant_dictionary(
             bytes[pos + 2],
             bytes[pos + 3],
         ]) as usize;
-        pos += 4;
-        if pos + key_len + 4 > bytes.len() {
+        pos = key_len_end;
+
+        let key_end = pos.checked_add(key_len).ok_or_else(|| {
+            KdbxAdapterError::CorruptedKdbx("variant key length overflow".to_owned())
+        })?;
+        let val_len_end = key_end.checked_add(4).ok_or_else(|| {
+            KdbxAdapterError::CorruptedKdbx("variant value length overflow".to_owned())
+        })?;
+        if val_len_end > bytes.len() {
             return Err(KdbxAdapterError::CorruptedKdbx(
                 "truncated variant key/value".to_owned(),
             ));
         }
-        let key = std::str::from_utf8(&bytes[pos..pos + key_len]).unwrap_or_default();
-        pos += key_len;
+        let key = std::str::from_utf8(&bytes[pos..key_end]).unwrap_or_default();
+        pos = key_end;
+
         let val_len = u32::from_le_bytes([
             bytes[pos],
             bytes[pos + 1],
             bytes[pos + 2],
             bytes[pos + 3],
         ]) as usize;
-        pos += 4;
-        if pos + val_len > bytes.len() {
+        pos = val_len_end;
+
+        let val_end = pos.checked_add(val_len).ok_or_else(|| {
+            KdbxAdapterError::CorruptedKdbx("variant value length overflow".to_owned())
+        })?;
+        if val_end > bytes.len() {
             return Err(KdbxAdapterError::CorruptedKdbx(
                 "truncated variant value body".to_owned(),
             ));
         }
-        let val = &bytes[pos..pos + val_len];
-        pos += val_len;
+        let val = &bytes[pos..val_end];
+        pos = val_end;
 
         match (key, val_len) {
             ("M", 8) => {
@@ -343,6 +358,31 @@ mod tests {
         let result = inspect_kdbx_header(&path);
         let _ = std::fs::remove_file(&path);
         assert!(matches!(result, Err(KdbxAdapterError::CorruptedKdbx(_))));
+    }
+
+    #[test]
+    fn rejects_variant_dictionary_with_max_u32_lengths() {
+        let mut mem = 0u64;
+        let mut iter = 0u64;
+        let mut par = 0u32;
+
+        // Crafted key_len = u32::MAX
+        let mut bad_key = vec![0x00, 0x01, 0x04];
+        bad_key.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert!(matches!(
+            parse_kdf_variant_dictionary(&bad_key, &mut mem, &mut iter, &mut par),
+            Err(KdbxAdapterError::CorruptedKdbx(_))
+        ));
+
+        // Crafted val_len = u32::MAX
+        let mut bad_val = vec![0x00, 0x01, 0x04];
+        bad_val.extend_from_slice(&1u32.to_le_bytes());
+        bad_val.push(b'M');
+        bad_val.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert!(matches!(
+            parse_kdf_variant_dictionary(&bad_val, &mut mem, &mut iter, &mut par),
+            Err(KdbxAdapterError::CorruptedKdbx(_))
+        ));
     }
 
     #[test]

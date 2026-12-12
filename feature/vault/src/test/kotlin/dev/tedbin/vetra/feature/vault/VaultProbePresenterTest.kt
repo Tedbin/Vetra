@@ -72,9 +72,56 @@ class VaultProbePresenterTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `probe detaches UI session and locks handle if exception occurs after attach`() = runTest {
+        val events = MutableSharedFlow<VaultProbeEvent>(extraBufferCapacity = 1)
+        val fakeEngine = FakeJvmVaultEngine(failHeaderInspect = true)
+        val writeCoordinator = WriteCoordinator()
+        val sessionController = VaultSessionController(
+            unlockedGraphFactory = object : UnlockedVaultGraph.Factory {
+                override fun create(vaultHandle: VaultHandle): UnlockedVaultGraph =
+                    object : UnlockedVaultGraph {
+                        override val vaultHandle: VaultHandle = vaultHandle
+                    }
+            },
+            writeCoordinator = writeCoordinator,
+        )
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+
+        moleculeFlow(RecompositionMode.Immediate) {
+            VaultProbePresenter(
+                engine = fakeEngine,
+                writeCoordinator = writeCoordinator,
+                sessionController = sessionController,
+                events = events,
+                kdfDispatcher = testDispatcher,
+            )
+        }.test {
+            awaitItem() // Idle
+            val tempDir = File(System.getProperty("java.io.tmpdir") ?: "/tmp")
+            events.emit(VaultProbeEvent.RunProbe(tempDir))
+
+            var latest = awaitItem()
+            if (latest.status.startsWith("Running")) {
+                latest = awaitItem()
+            }
+
+            assertEquals(VaultErrorCode.CorruptedKdbx, latest.errorCode)
+            assertNull(sessionController.session.value)
+            val created = requireNotNull(fakeEngine.lastCreatedHandle)
+            assertTrue(created.isLocked())
+            assertTrue(created.closed)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
 
-private class FakeJvmVaultEngine : VaultEngine {
+private class FakeJvmVaultEngine(
+    private val failHeaderInspect: Boolean = false,
+) : VaultEngine {
+    var lastCreatedHandle: FakeVaultHandle? = null
+
     override fun newCancelToken(): VaultCancelToken = object : VaultCancelToken {
         private var cancelled = false
         override fun cancel() {
@@ -83,29 +130,33 @@ private class FakeJvmVaultEngine : VaultEngine {
         override fun isCancelled(): Boolean = cancelled
     }
 
-    override fun inspectKdbxHeader(ciphertextKdbxPath: String): KdbxHeaderInfo =
-        KdbxHeaderInfo(
+    override fun inspectKdbxHeader(ciphertextKdbxPath: String): KdbxHeaderInfo {
+        if (failHeaderInspect) {
+            throw VaultException(VaultErrorCode.CorruptedKdbx, "simulated failure")
+        }
+        return KdbxHeaderInfo(
             formatMajor = 4,
             formatMinor = 1,
             kdfMemoryBytes = 32L * 1024 * 1024,
             kdfIterations = 3,
             kdfParallelism = 2,
         )
+    }
 
     override fun createEmptyKdbxToPath(
         outputCiphertextPath: String,
         vaultName: String,
         passwordUtf8: ByteArray,
+        cancelToken: VaultCancelToken,
         keyfileBytes: ByteArray?,
         kdfPreset: KdfPreset,
-        cancelToken: VaultCancelToken,
-    ): VaultHandle = FakeVaultHandle(vaultName)
+    ): VaultHandle = FakeVaultHandle(vaultName).also { lastCreatedHandle = it }
 
     override fun openKdbxFromPath(
         ciphertextKdbxPath: String,
         passwordUtf8: ByteArray,
-        keyfileBytes: ByteArray?,
         cancelToken: VaultCancelToken,
+        keyfileBytes: ByteArray?,
     ): VaultHandle {
         if (passwordUtf8.decodeToString().startsWith("wrong")) {
             throw VaultException(VaultErrorCode.InvalidCredentials)
@@ -116,6 +167,7 @@ private class FakeJvmVaultEngine : VaultEngine {
 
 private class FakeVaultHandle(private val name: String) : VaultHandle {
     private var locked = false
+    var closed = false
 
     override fun isLocked(): Boolean = locked
     override fun isReadOnlyLegacyKdbx3(): Boolean = false
@@ -123,6 +175,9 @@ private class FakeVaultHandle(private val name: String) : VaultHandle {
         locked = true
     }
     override fun dirtyRevision(): Long = 0L
+    override fun close() {
+        closed = true
+    }
 
     override fun listGroups(): List<GroupSummary> {
         if (locked) throw VaultException(VaultErrorCode.VaultLocked)
