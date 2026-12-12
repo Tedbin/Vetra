@@ -7,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.GroupSummary
@@ -170,24 +169,7 @@ fun VaultListPresenter(
                     runCatching {
                         withContext(ioDispatcher) {
                             val detail = handle.getEntryDetail(event.entryUuid)
-                            val plainFields = detail.customFields
-                                .filter { !it.isProtected && it.plainValue != null }
-                                .associate { it.key to it.plainValue!! }
-                            handle.updateEntry(
-                                event.entryUuid,
-                                EntryDraft(
-                                    groupUuid = detail.summary.groupUuid,
-                                    kind = detail.summary.kind,
-                                    title = detail.summary.title,
-                                    username = detail.username,
-                                    urls = detail.summary.urls,
-                                    tags = detail.summary.tags,
-                                    notes = detail.notes,
-                                    isFavorite = !detail.summary.isFavorite,
-                                    iconKey = detail.summary.iconKey,
-                                    plainCustomFields = plainFields,
-                                ),
-                            )
+                            handle.setEntryFavorite(event.entryUuid, !detail.summary.isFavorite)
                         }
                         onPersistMutation()
                         errorMessage = null
@@ -215,6 +197,7 @@ fun VaultListPresenter(
                     groupUuid = selectedGroupUuid,
                     kindFilter = selectedKind,
                     query = searchQuery.takeIf { it.isNotBlank() },
+                    includeRecycleBin = false,
                 )
                 g to e
             }

@@ -1,4 +1,6 @@
 mod attachments;
+mod health;
+mod migration;
 pub mod models;
 mod pinyin_table;
 mod search;
@@ -11,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
 use keepass::config::DatabaseConfig;
-use keepass::db::{Entry, EntryId, EntryRef, GroupId, GroupRef, History, Icon, Times, Value};
+use keepass::db::{CustomIconId, Entry, EntryId, EntryRef, GroupId, GroupRef, History, Icon, Times, Value};
 use keepass::{Database, DatabaseKey};
 use uuid::Uuid;
 use vetra_crypto::passkey::{
@@ -35,6 +37,7 @@ use vetra_kdbx::{
 };
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+pub use migration::parse_otpauth_migration_uri;
 pub use models::*;
 use search::VaultSearchIndex;
 
@@ -89,7 +92,7 @@ struct VaultSession {
 impl VaultSession {
     fn new(db: Database, credentials: SessionCredentials, is_read_only_legacy_kdbx3: bool) -> Self {
         let mut entries = Vec::new();
-        collect_entries(db.root(), None, None, None, &mut entries);
+        collect_entries(db.root(), None, None, None, None, true, &mut entries);
         let search_index = VaultSearchIndex::build(&entries);
         Self {
             db,
@@ -103,7 +106,7 @@ impl VaultSession {
 
     fn rebuild_search_index(&mut self) {
         let mut entries = Vec::new();
-        collect_entries(self.db.root(), None, None, None, &mut entries);
+        collect_entries(self.db.root(), None, None, None, None, true, &mut entries);
         self.search_index = VaultSearchIndex::build(&entries);
     }
 
@@ -445,11 +448,84 @@ impl VaultHandle {
         Ok(())
     }
 
+    pub fn update_group(
+        &self,
+        group_uuid: String,
+        name: String,
+        icon_key: Option<String>,
+    ) -> Result<(), VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+
+        let group_id = parse_group_id(&group_uuid)?;
+        let mut group = session
+            .db
+            .group_mut(group_id)
+            .ok_or(VetraError::GroupNotFound)?;
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            group.name = trimmed.to_owned();
+        }
+        apply_group_icon(&mut group, icon_key.as_deref());
+        group.times.last_modification = Some(Times::now());
+        self.bump_dirty();
+        Ok(())
+    }
+
+    pub fn move_group(
+        &self,
+        group_uuid: String,
+        new_parent_uuid: String,
+    ) -> Result<(), VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+
+        let group_id = parse_group_id(&group_uuid)?;
+        let new_parent_id = parse_group_id(&new_parent_uuid)?;
+        if group_id == session.db.root().id() {
+            return Err(VetraError::InternalFailure(
+                "cannot move root group".to_owned(),
+            ));
+        }
+        if session
+            .db
+            .meta
+            .recyclebin_uuid
+            .map(GroupId::from_uuid)
+            == Some(group_id)
+        {
+            return Err(VetraError::InternalFailure(
+                "cannot move recycle bin".to_owned(),
+            ));
+        }
+        if group_id == new_parent_id || is_group_descendant(&session.db, group_id, new_parent_id) {
+            return Err(VetraError::InternalFailure(
+                "cannot move group into itself or its descendant".to_owned(),
+            ));
+        }
+        if session.db.group(new_parent_id).is_none() {
+            return Err(VetraError::GroupNotFound);
+        }
+        let mut group = session
+            .db
+            .group_mut(group_id)
+            .ok_or(VetraError::GroupNotFound)?;
+        group
+            .move_to(new_parent_id)
+            .map_err(|_| VetraError::GroupNotFound)?;
+        group.times.location_changed = Some(Times::now());
+        self.bump_dirty();
+        Ok(())
+    }
+
     pub fn list_entries(
         &self,
         group_uuid: Option<String>,
         kind_filter: Option<EntryKind>,
         query: Option<String>,
+        include_recycle_bin: bool,
     ) -> Result<Vec<EntrySummary>, VetraError> {
         let guard = self.read_guard()?;
         let session = guard.as_ref().ok_or(VetraError::VaultLocked)?;
@@ -458,6 +534,7 @@ impl VaultHandle {
             .map(str::trim)
             .filter(|q| !q.is_empty())
             .map(|q| session.search_index.search_uuids(q));
+        let recycle_uuid = session.db.meta.recyclebin_uuid;
 
         let mut out = Vec::new();
         collect_entries(
@@ -465,6 +542,8 @@ impl VaultHandle {
             group_uuid.as_deref(),
             kind_filter,
             matched_uuids.as_ref(),
+            recycle_uuid,
+            include_recycle_bin,
             &mut out,
         );
         Ok(out)
@@ -709,6 +788,200 @@ impl VaultHandle {
         Ok(())
     }
 
+    pub fn set_entry_favorite(
+        &self,
+        entry_uuid: String,
+        is_favorite: bool,
+    ) -> Result<(), VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+        let entry_id = parse_entry_id(&entry_uuid)?;
+        let mut entry = session
+            .db
+            .entry_mut(entry_id)
+            .ok_or(VetraError::EntryNotFound)?;
+        if is_favorite {
+            entry.set_unprotected(FIELD_VETRA_FAVORITE, "true");
+        } else {
+            entry.fields.remove(FIELD_VETRA_FAVORITE);
+            entry.tags.retain(|t| !t.eq_ignore_ascii_case("favorite"));
+        }
+        entry.times.last_modification = Some(Times::now());
+        self.bump_dirty();
+        Ok(())
+    }
+
+    pub fn batch_move_entries(
+        &self,
+        entry_uuids: Vec<String>,
+        target_group_uuid: String,
+    ) -> Result<u32, VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+        let target_group_id = parse_group_id(&target_group_uuid)?;
+        if session.db.group(target_group_id).is_none() {
+            return Err(VetraError::GroupNotFound);
+        }
+        let now = Times::now();
+        let mut moved = 0u32;
+        for uuid_str in entry_uuids {
+            let Ok(entry_id) = parse_entry_id(&uuid_str) else {
+                continue;
+            };
+            if let Some(mut entry) = session.db.entry_mut(entry_id)
+                && entry.move_to(target_group_id).is_ok()
+            {
+                entry.times.location_changed = Some(now);
+                moved = moved.saturating_add(1);
+            }
+        }
+        if moved > 0 {
+            session.rebuild_search_index();
+            self.bump_dirty();
+        }
+        Ok(moved)
+    }
+
+    pub fn batch_delete_entries(
+        &self,
+        entry_uuids: Vec<String>,
+        permanent: bool,
+    ) -> Result<u32, VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+        let recycle_id = if permanent {
+            None
+        } else {
+            Some(ensure_recycle_bin(&mut session.db))
+        };
+        let now = Times::now();
+        let mut count = 0u32;
+        let mut removed_any = false;
+        for uuid_str in entry_uuids {
+            let Ok(entry_id) = parse_entry_id(&uuid_str) else {
+                continue;
+            };
+            if let Some(mut entry) = session.db.entry_mut(entry_id) {
+                if let Some(rid) = recycle_id {
+                    if entry.as_ref().parent().id() == rid {
+                        entry.track_changes().remove();
+                        removed_any = true;
+                    } else if entry.move_to(rid).is_ok() {
+                        entry.times.location_changed = Some(now);
+                    }
+                } else {
+                    entry.track_changes().remove();
+                    removed_any = true;
+                }
+                count = count.saturating_add(1);
+            }
+        }
+        if removed_any {
+            session.db.remove_unused_attachments();
+        }
+        if count > 0 {
+            session.rebuild_search_index();
+            self.bump_dirty();
+        }
+        Ok(count)
+    }
+
+    pub fn batch_add_tag(
+        &self,
+        entry_uuids: Vec<String>,
+        tag: String,
+    ) -> Result<u32, VetraError> {
+        let cleaned = tag.trim().to_owned();
+        if cleaned.is_empty() {
+            return Ok(0);
+        }
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+        let now = Times::now();
+        let mut updated = 0u32;
+        for uuid_str in entry_uuids {
+            let Ok(entry_id) = parse_entry_id(&uuid_str) else {
+                continue;
+            };
+            if let Some(mut entry) = session.db.entry_mut(entry_id)
+                && !entry.tags.iter().any(|t| t.eq_ignore_ascii_case(&cleaned))
+            {
+                entry.tags.push(cleaned.clone());
+                entry.times.last_modification = Some(now);
+                updated = updated.saturating_add(1);
+            }
+        }
+        if updated > 0 {
+            session.rebuild_search_index();
+            self.bump_dirty();
+        }
+        Ok(updated)
+    }
+
+    // --- Custom Icons (KDBX 4.1 <Meta><CustomIcons>) ---
+
+    pub fn list_custom_icons(&self) -> Result<Vec<CustomIconMeta>, VetraError> {
+        let guard = self.read_guard()?;
+        let session = guard.as_ref().ok_or(VetraError::VaultLocked)?;
+        let mut icons: Vec<CustomIconMeta> = session
+            .db
+            .iter_all_custom_icons()
+            .map(|icon| CustomIconMeta {
+                uuid: icon.id().uuid().to_string(),
+                name: icon.name.clone(),
+                size_bytes: icon.data.len() as u64,
+            })
+            .collect();
+        icons.sort_by(|a, b| a.uuid.cmp(&b.uuid));
+        Ok(icons)
+    }
+
+    pub fn get_custom_icon_bytes(&self, icon_uuid: String) -> Result<Vec<u8>, VetraError> {
+        let guard = self.read_guard()?;
+        let session = guard.as_ref().ok_or(VetraError::VaultLocked)?;
+        let parsed = Uuid::parse_str(icon_uuid.trim())
+            .map_err(|_| VetraError::EntryNotFound)?;
+        let icon = session
+            .db
+            .custom_icon(CustomIconId::from_uuid(parsed))
+            .ok_or(VetraError::EntryNotFound)?;
+        Ok(icon.data.clone())
+    }
+
+    pub fn put_custom_icon(
+        &self,
+        image_bytes: Vec<u8>,
+        name: Option<String>,
+    ) -> Result<String, VetraError> {
+        const MAX_ICON_BYTES: usize = 256 * 1024;
+        if image_bytes.is_empty() || image_bytes.len() > MAX_ICON_BYTES {
+            return Err(VetraError::AttachmentTooLarge);
+        }
+        if !is_valid_png_or_ico(&image_bytes) {
+            return Err(VetraError::InternalFailure(
+                "custom icon must be valid PNG or ICO".to_owned(),
+            ));
+        }
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+        let clean_name = name.and_then(|n| {
+            let trimmed = n.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.chars().take(64).collect())
+            }
+        });
+        let id = session.db.add_custom_icon(image_bytes, clean_name);
+        self.bump_dirty();
+        Ok(id.uuid().to_string())
+    }
+
     // --- Lock-Free Streaming Attachments & History ---
 
     pub fn read_attachment_to_fd(
@@ -871,6 +1144,304 @@ impl VaultHandle {
         Ok(())
     }
 
+    pub fn get_history_entry_detail(
+        &self,
+        entry_uuid: String,
+        timestamp_epoch_sec: i64,
+    ) -> Result<HistoryEntryDetail, VetraError> {
+        let guard = self.read_guard()?;
+        let session = guard.as_ref().ok_or(VetraError::VaultLocked)?;
+        let entry_id = parse_entry_id(&entry_uuid)?;
+        let entry = session
+            .db
+            .entry(entry_id)
+            .ok_or(VetraError::EntryNotFound)?;
+        let hist = find_history_entry(&entry, timestamp_epoch_sec)
+            .ok_or(VetraError::EntryNotFound)?;
+        Ok(history_entry_to_detail(hist, timestamp_epoch_sec))
+    }
+
+    pub fn reveal_history_password_utf8(
+        &self,
+        entry_uuid: String,
+        timestamp_epoch_sec: i64,
+    ) -> Result<Zeroizing<Vec<u8>>, VetraError> {
+        let guard = self.read_guard()?;
+        let session = guard.as_ref().ok_or(VetraError::VaultLocked)?;
+        let entry_id = parse_entry_id(&entry_uuid)?;
+        let entry = session
+            .db
+            .entry(entry_id)
+            .ok_or(VetraError::EntryNotFound)?;
+        let hist = find_history_entry(&entry, timestamp_epoch_sec)
+            .ok_or(VetraError::EntryNotFound)?;
+        Ok(Zeroizing::new(
+            hist.get_password().unwrap_or_default().as_bytes().to_vec(),
+        ))
+    }
+
+    // --- Vault Health Audit, CSV Import & Lossless Duplicate Merge ---
+
+    pub fn audit_vault_health(
+        &self,
+        now_epoch_sec: i64,
+        old_days: u32,
+        expiring_days: u32,
+    ) -> Result<VaultHealthReport, VetraError> {
+        let guard = self.read_guard()?;
+        let session = guard.as_ref().ok_or(VetraError::VaultLocked)?;
+        Ok(health::audit_vault_health(
+            &session.db,
+            now_epoch_sec,
+            old_days,
+            expiring_days,
+        ))
+    }
+
+    pub fn import_csv_entries(
+        &self,
+        csv_utf8: Zeroizing<Vec<u8>>,
+        format: CsvImportFormat,
+        target_group_uuid: Option<String>,
+    ) -> Result<CsvImportReport, VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+        let target_group_id = match target_group_uuid {
+            Some(ref s) if !s.trim().is_empty() => parse_group_id(s)?,
+            _ => session.db.root().id(),
+        };
+        if session.db.group(target_group_id).is_none() {
+            return Err(VetraError::GroupNotFound);
+        }
+        let target_uuid_str = target_group_id.uuid().to_string();
+        let (drafts, skipped_count) =
+            migration::parse_csv_to_drafts(&csv_utf8, format, &target_uuid_str)?;
+        let now = Times::now();
+        let mut created_uuids = Vec::with_capacity(drafts.len());
+        for draft in &drafts {
+            let mut group = session
+                .db
+                .group_mut(target_group_id)
+                .ok_or(VetraError::GroupNotFound)?;
+            let mut entry = group.add_entry();
+            entry.times.creation = Some(now);
+            entry.times.last_modification = Some(now);
+            entry.times.last_access = Some(now);
+            apply_draft_to_entry(&mut entry, draft)?;
+            created_uuids.push(entry.id().uuid().to_string());
+        }
+        let imported_count = u32::try_from(created_uuids.len()).unwrap_or(u32::MAX);
+        if imported_count > 0 {
+            session.rebuild_search_index();
+            self.bump_dirty();
+        }
+        Ok(CsvImportReport {
+            imported_count,
+            skipped_count,
+            created_uuids,
+        })
+    }
+
+    pub fn merge_duplicate_entries(
+        &self,
+        primary_uuid: String,
+        secondary_uuids: Vec<String>,
+    ) -> Result<(), VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+
+        let primary_id = parse_entry_id(&primary_uuid)?;
+        if session.db.entry(primary_id).is_none() {
+            return Err(VetraError::EntryNotFound);
+        }
+
+        let mut secondary_ids = Vec::new();
+        for s in secondary_uuids {
+            let Ok(sid) = parse_entry_id(&s) else {
+                continue;
+            };
+            if sid != primary_id
+                && session.db.entry(sid).is_some()
+                && !secondary_ids.contains(&sid)
+            {
+                secondary_ids.push(sid);
+            }
+        }
+        if secondary_ids.is_empty() {
+            return Ok(());
+        }
+
+        // Gather all distinct metadata/fields/attachments from secondaries before mutating primary
+        let mut extra_urls: Vec<String> = Vec::new();
+        let mut extra_tags: Vec<String> = Vec::new();
+        let mut extra_notes: Vec<String> = Vec::new();
+        let mut fallback_totp: Option<(Option<String>, Option<String>, Option<String>)> = None;
+        let mut extra_fields: Vec<(String, Value<String>)> = Vec::new();
+        let mut extra_attachments: Vec<(String, Value<Vec<u8>>)> = Vec::new();
+
+        for &sid in &secondary_ids {
+            if let Some(sec) = session.db.entry(sid) {
+                if let Some(u) = sec.get_url()
+                    && !u.trim().is_empty()
+                {
+                    extra_urls.push(u.trim().to_owned());
+                }
+                for (k, v) in &sec.fields {
+                    if k.starts_with("KP2A_URL_") && !v.get().trim().is_empty() {
+                        extra_urls.push(v.get().trim().to_owned());
+                    } else if !is_managed_system_field(k) {
+                        extra_fields.push((k.clone(), v.clone()));
+                    }
+                }
+                for tag in &sec.tags {
+                    if !tag.trim().is_empty() {
+                        extra_tags.push(tag.clone());
+                    }
+                }
+                if let Some(note) = sec.get("Notes")
+                    && !note.trim().is_empty()
+                {
+                    extra_notes.push(note.trim().to_owned());
+                }
+                if fallback_totp.is_none()
+                    && (sec.fields.contains_key("otp") || sec.fields.contains_key("TOTP Seed"))
+                {
+                    fallback_totp = Some((
+                        sec.get("otp").map(ToOwned::to_owned),
+                        sec.get("TOTP Seed").map(ToOwned::to_owned),
+                        sec.get("TOTP Settings").map(ToOwned::to_owned),
+                    ));
+                }
+                for (att_name, att_id) in sec.attachment_ids() {
+                    if let Some(att) = session.db.attachment(att_id) {
+                        extra_attachments.push((att_name.to_owned(), att.data.clone()));
+                    }
+                }
+            }
+        }
+
+        // Apply lossless merge onto primary (snapshotting history first)
+        {
+            let mut primary = session
+                .db
+                .entry_mut(primary_id)
+                .ok_or(VetraError::EntryNotFound)?;
+            let mut snapshot: Entry = (*primary).clone();
+            snapshot.history = None;
+            let history = primary.history.get_or_insert_with(History::default);
+            push_unique_history_snapshot(history, snapshot);
+
+            // Merge URLs
+            let mut existing_urls: Vec<String> = Vec::new();
+            if let Some(u) = primary.get_url()
+                && !u.trim().is_empty()
+            {
+                existing_urls.push(u.trim().to_owned());
+            }
+            for (k, v) in &primary.fields {
+                if k.starts_with("KP2A_URL_") && !v.get().trim().is_empty() {
+                    existing_urls.push(v.get().trim().to_owned());
+                }
+            }
+            for u in extra_urls {
+                if !existing_urls.iter().any(|e| e.eq_ignore_ascii_case(&u)) {
+                    existing_urls.push(u);
+                }
+            }
+            let old_kp2a: Vec<String> = primary
+                .fields
+                .keys()
+                .filter(|k| k.starts_with("KP2A_URL_"))
+                .cloned()
+                .collect();
+            for k in old_kp2a {
+                primary.fields.remove(&k);
+            }
+            if let Some(first) = existing_urls.first() {
+                primary.set_unprotected("URL", first);
+            }
+            for (idx, u) in existing_urls.iter().skip(1).enumerate() {
+                primary.set_unprotected(format!("KP2A_URL_{}", idx + 1), u);
+            }
+
+            // Merge tags
+            for tag in extra_tags {
+                if !primary.tags.iter().any(|t| t.eq_ignore_ascii_case(&tag)) {
+                    primary.tags.push(tag);
+                }
+            }
+
+            // Merge notes if distinct
+            let mut combined_notes = primary.get("Notes").unwrap_or_default().to_owned();
+            for n in extra_notes {
+                if !combined_notes.contains(&n) {
+                    if !combined_notes.is_empty() {
+                        combined_notes.push_str("
+
+---
+");
+                    }
+                    combined_notes.push_str(&n);
+                }
+            }
+            primary.set_unprotected("Notes", &combined_notes);
+
+            // Merge TOTP if primary lacks one
+            if !primary.fields.contains_key("otp")
+                && !primary.fields.contains_key("TOTP Seed")
+                && let Some((otp, seed, settings)) = fallback_totp
+            {
+                if let Some(v) = otp {
+                    primary.set_protected("otp", v);
+                }
+                if let Some(v) = seed {
+                    primary.set_protected("TOTP Seed", v);
+                }
+                if let Some(v) = settings {
+                    primary.set_unprotected("TOTP Settings", v);
+                }
+            }
+
+            // Merge custom fields if missing on primary
+            for (k, v) in extra_fields {
+                primary.fields.entry(k).or_insert(v);
+            }
+
+            // Merge attachments if missing on primary
+            let existing_att_names: HashSet<String> = primary
+                .as_ref()
+                .attachments_named()
+                .map(|(n, _)| n.to_owned())
+                .collect();
+            let mut added_att_names = existing_att_names;
+            for (name, data) in extra_attachments {
+                if added_att_names.insert(name.clone()) {
+                    primary.add_attachment(name, data);
+                }
+            }
+
+            primary.times.last_modification = Some(Times::now());
+        }
+
+        // Move merged secondaries into Recycle Bin
+        let recycle_id = ensure_recycle_bin(&mut session.db);
+        let now = Times::now();
+        for sid in secondary_ids {
+            if let Some(mut sec) = session.db.entry_mut(sid)
+                && sec.as_ref().parent().id() != recycle_id
+                && sec.move_to(recycle_id).is_ok()
+            {
+                sec.times.location_changed = Some(now);
+            }
+        }
+
+        session.rebuild_search_index();
+        self.bump_dirty();
+        Ok(())
+    }
+
     // --- On-Demand Secret Reveal & TOTP Batch ---
 
     pub fn reveal_secret_utf8(
@@ -975,6 +1546,7 @@ impl VaultHandle {
                 .unwrap_or_default();
             matches.push(PasskeyMatch {
                 entry_uuid: entry.id().uuid().to_string(),
+                entry_title: entry.get_title().unwrap_or_default().to_owned(),
                 rp_id: entry_rp.to_owned(),
                 credential_id_b64url: cred_id.to_owned(),
                 user_name: entry
@@ -988,9 +1560,18 @@ impl VaultHandle {
                     .unwrap_or_default()
                     .to_owned(),
                 user_handle,
+                created_at_epoch_sec: entry
+                    .times
+                    .creation
+                    .map(|dt| dt.and_utc().timestamp())
+                    .unwrap_or(0),
             });
         }
         Ok(matches)
+    }
+
+    pub fn list_all_passkeys(&self) -> Result<Vec<PasskeyMatch>, VetraError> {
+        self.find_passkeys(String::new(), Vec::new())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1623,7 +2204,14 @@ fn apply_group_icon(group: &mut keepass::db::GroupMut<'_>, icon_key: Option<&str
     let Some(key) = icon_key else {
         return;
     };
-    if let Ok(id) = key.parse::<usize>() {
+    let trimmed = key.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+        group.set_icon_none();
+    } else if let Some(uuid_str) = trimmed.strip_prefix("custom:") {
+        if let Ok(uuid) = Uuid::parse_str(uuid_str.trim()) {
+            let _ = group.set_icon_custom(CustomIconId::from_uuid(uuid));
+        }
+    } else if let Ok(id) = trimmed.parse::<usize>() {
         group.set_icon_builtin(id);
     }
 }
@@ -1632,7 +2220,14 @@ fn apply_entry_icon(entry: &mut keepass::db::EntryMut<'_>, icon_key: Option<&str
     let Some(key) = icon_key else {
         return;
     };
-    if let Ok(id) = key.parse::<usize>() {
+    let trimmed = key.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+        entry.set_icon_none();
+    } else if let Some(uuid_str) = trimmed.strip_prefix("custom:") {
+        if let Ok(uuid) = Uuid::parse_str(uuid_str.trim()) {
+            let _ = entry.set_icon_custom(CustomIconId::from_uuid(uuid));
+        }
+    } else if let Ok(id) = trimmed.parse::<usize>() {
         entry.set_icon_builtin(id);
     }
 }
@@ -1667,7 +2262,7 @@ fn entry_kind_to_str(kind: EntryKind) -> &'static str {
     }
 }
 
-fn infer_entry_kind(entry: &EntryRef<'_>) -> EntryKind {
+pub(crate) fn infer_entry_kind(entry: &EntryRef<'_>) -> EntryKind {
     if let Some(raw) = entry.get(FIELD_VETRA_KIND) {
         match raw {
             "Login" => return EntryKind::Login,
@@ -1789,15 +2384,30 @@ fn apply_draft_to_entry(
     entry.tags = draft.tags.clone();
     apply_entry_icon(entry, draft.icon_key.as_deref());
 
+    // Expiry metadata (<Times><Expires> + <ExpiryTime>)
+    entry.times.expires = Some(draft.expires);
+    if let Some(epoch_sec) = draft.expiry_time_epoch_sec
+        && let Some(dt) = chrono::DateTime::from_timestamp(epoch_sec, 0)
+    {
+        entry.times.expiry = dt.naive_utc();
+    }
+
     let removed_custom_keys: Vec<String> = entry
         .fields
-        .keys()
-        .filter(|k| {
-            !is_managed_system_field(k)
-                && !draft.plain_custom_fields.contains_key(k.as_str())
-                && !draft.protected_custom_fields_utf8.contains_key(k.as_str())
+        .iter()
+        .filter(|(k, v)| {
+            if is_managed_system_field(k)
+                || draft.plain_custom_fields.contains_key(k.as_str())
+                || draft.protected_custom_fields_utf8.contains_key(k.as_str())
+            {
+                return false;
+            }
+            if draft.preserve_unlisted_protected_fields && matches!(v, Value::Protected(_)) {
+                return false;
+            }
+            true
         })
-        .cloned()
+        .map(|(k, _)| k.clone())
         .collect();
     for k in removed_custom_keys {
         entry.fields.remove(&k);
@@ -1890,6 +2500,12 @@ fn entry_to_summary(entry: &EntryRef<'_>) -> EntrySummary {
             .last_modification
             .map(|dt| dt.and_utc().timestamp())
             .unwrap_or(0),
+        expires: entry.times.expires.unwrap_or(false),
+        expiry_time_epoch_sec: if entry.times.expires == Some(true) {
+            Some(entry.times.expiry.and_utc().timestamp())
+        } else {
+            None
+        },
     }
 }
 
@@ -2014,14 +2630,34 @@ fn collect_groups(
     }
 }
 
+fn group_subtree_contains_uuid(group: &GroupRef<'_>, target_uuid: &str) -> bool {
+    for child in group.groups() {
+        if child.id().uuid().to_string() == target_uuid || group_subtree_contains_uuid(&child, target_uuid) {
+            return true;
+        }
+    }
+    false
+}
+
 fn collect_entries(
     group: GroupRef<'_>,
     group_uuid_filter: Option<&str>,
     kind_filter: Option<EntryKind>,
     matched_uuids: Option<&HashSet<String>>,
+    recycle_bin_uuid: Option<Uuid>,
+    include_recycle_bin: bool,
     out: &mut Vec<EntrySummary>,
 ) {
-    let current_group_uuid = group.id().uuid().to_string();
+    let current_uuid = group.id().uuid();
+    let current_group_uuid = current_uuid.to_string();
+    let is_recycle_bin = recycle_bin_uuid == Some(current_uuid);
+    let explicitly_selected = group_uuid_filter
+        .is_some_and(|target| target == current_group_uuid || group_subtree_contains_uuid(&group, target));
+
+    if is_recycle_bin && !include_recycle_bin && !explicitly_selected {
+        return;
+    }
+
     let group_matches = group_uuid_filter.is_none_or(|target| target == current_group_uuid);
 
     if group_matches {
@@ -2042,7 +2678,102 @@ fn collect_entries(
     }
 
     for child in group.groups() {
-        collect_entries(child, group_uuid_filter, kind_filter, matched_uuids, out);
+        collect_entries(
+            child,
+            group_uuid_filter,
+            kind_filter,
+            matched_uuids,
+            recycle_bin_uuid,
+            include_recycle_bin || explicitly_selected,
+            out,
+        );
+    }
+}
+
+pub(crate) fn is_entry_in_recycle_bin(entry: &EntryRef<'_>, recycle_id: Option<GroupId>) -> bool {
+    let Some(rid) = recycle_id else {
+        return false;
+    };
+    let db = entry.database();
+    let mut current_id = Some(entry.parent().id());
+    while let Some(gid) = current_id {
+        if gid == rid {
+            return true;
+        }
+        current_id = db.group(gid).and_then(|g| g.parent().map(|p| p.id()));
+    }
+    false
+}
+
+fn is_group_descendant(db: &Database, ancestor: GroupId, candidate: GroupId) -> bool {
+    let mut current_id = Some(candidate);
+    while let Some(gid) = current_id {
+        if gid == ancestor {
+            return true;
+        }
+        current_id = db.group(gid).and_then(|g| g.parent().map(|p| p.id()));
+    }
+    false
+}
+
+fn is_valid_png_or_ico(bytes: &[u8]) -> bool {
+    const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    const ICO_MAGIC: [u8; 4] = [0x00, 0x00, 0x01, 0x00];
+    bytes.starts_with(&PNG_MAGIC) || bytes.starts_with(&ICO_MAGIC)
+}
+
+fn find_history_entry<'a>(entry: &'a EntryRef<'_>, timestamp_epoch_sec: i64) -> Option<&'a Entry> {
+    entry.history.as_ref().and_then(|h| {
+        h.get_entries().iter().find(|he| {
+            he.times
+                .last_modification
+                .map(|dt| dt.and_utc().timestamp())
+                == Some(timestamp_epoch_sec)
+        })
+    })
+}
+
+fn history_entry_to_detail(hist: &Entry, timestamp_epoch_sec: i64) -> HistoryEntryDetail {
+    let mut urls = Vec::new();
+    if let Some(u) = hist.get_url()
+        && !u.trim().is_empty()
+    {
+        urls.push(u.to_owned());
+    }
+    for (k, v) in &hist.fields {
+        if k.starts_with("KP2A_URL_") && !v.get().trim().is_empty() {
+            urls.push(v.get().to_owned());
+        }
+    }
+    let mut custom_fields = Vec::new();
+    for (k, v) in &hist.fields {
+        if matches!(
+            k.as_str(),
+            "Title" | "UserName" | "Password" | "URL" | "Notes"
+        ) || k.starts_with("KP2A_URL_")
+        {
+            continue;
+        }
+        let is_protected = matches!(v, Value::Protected(_));
+        custom_fields.push(CustomFieldMeta {
+            key: k.clone(),
+            plain_value: if is_protected {
+                None
+            } else {
+                Some(v.get().to_owned())
+            },
+            is_protected,
+        });
+    }
+    HistoryEntryDetail {
+        timestamp_epoch_sec,
+        title: hist.get_title().unwrap_or_default().to_owned(),
+        username: hist.get_username().unwrap_or_default().to_owned(),
+        notes: hist.get("Notes").unwrap_or_default().to_owned(),
+        urls,
+        tags: hist.tags.clone(),
+        custom_fields,
+        has_password: hist.get_password().is_some_and(|p| !p.is_empty()),
     }
 }
 
@@ -2067,6 +2798,9 @@ mod tests {
             icon_key: None,
             plain_custom_fields: HashMap::new(),
             protected_custom_fields_utf8: HashMap::new(),
+            preserve_unlisted_protected_fields: false,
+            expires: false,
+            expiry_time_epoch_sec: None,
         }
     }
 
@@ -2106,7 +2840,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e}"));
 
         let py_hits = handle
-            .list_entries(None, None, Some("zsyh".to_owned()))
+            .list_entries(None, None, Some("zsyh".to_owned()), false)
             .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(py_hits.len(), 1);
         assert_eq!(py_hits[0].uuid, entry_uuid);
@@ -2268,6 +3002,9 @@ mod tests {
                 icon_key: None,
                 plain_custom_fields: plain,
                 protected_custom_fields_utf8: prot,
+                preserve_unlisted_protected_fields: false,
+                expires: false,
+                expiry_time_epoch_sec: None,
             })
             .unwrap_or_else(|e| panic!("{e}"));
 
@@ -2290,6 +3027,9 @@ mod tests {
                     icon_key: None,
                     plain_custom_fields: updated_plain,
                     protected_custom_fields_utf8: std::collections::HashMap::new(),
+                    preserve_unlisted_protected_fields: false,
+                    expires: false,
+                    expiry_time_epoch_sec: None,
                 },
             )
             .unwrap_or_else(|e| panic!("{e}"));
@@ -2343,6 +3083,238 @@ mod tests {
 
         handle.lock();
         assert!(handle.is_locked());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn p0_1_preserve_unlisted_protected_fields_and_set_favorite_never_delete_secrets() {
+        let dir = std::env::temp_dir().join(format!("vetra_m5a_p01_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+        let path = dir.join("p01.kdbx");
+        let token = CancelToken::new();
+        let handle = create_empty_kdbx_to_path(
+            &path.to_string_lossy(),
+            "P01",
+            Zeroizing::new(b"pw".to_vec()),
+            None,
+            KdfPreset::Argon2idBalanced,
+            &token,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let root_uuid = handle.list_groups().unwrap_or_default()[0].uuid.clone();
+
+        let mut draft = empty_draft(&root_uuid, "Bank Card");
+        draft.kind = EntryKind::BankCard;
+        draft.protected_custom_fields_utf8.insert(
+            "CardNumber".to_owned(),
+            Zeroizing::new(b"4111222233334242".to_vec()),
+        );
+        draft.protected_custom_fields_utf8.insert(
+            "CardCvv".to_owned(),
+            Zeroizing::new(b"987".to_vec()),
+        );
+        let uuid = handle.create_entry(draft).unwrap_or_else(|e| panic!("{e}"));
+
+        // Toggle favorite via dedicated API: no history bloat, protected fields intact
+        handle.set_entry_favorite(uuid.clone(), true).unwrap_or_else(|e| panic!("{e}"));
+        let d1 = handle.get_entry_detail(uuid.clone()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(d1.summary.is_favorite);
+        assert!(d1.history_timestamps_epoch_sec.is_empty());
+
+        // Update title with preserve_unlisted_protected_fields = true and empty protected map
+        let mut edit = empty_draft(&root_uuid, "Bank Card Renamed");
+        edit.kind = EntryKind::BankCard;
+        edit.is_favorite = true;
+        edit.preserve_unlisted_protected_fields = true;
+        handle.update_entry(uuid.clone(), edit).unwrap_or_else(|e| panic!("{e}"));
+
+        let card_num = handle
+            .reveal_secret_utf8(uuid.clone(), SecretFieldKey::CardNumber, None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let cvv = handle
+            .reveal_secret_utf8(uuid, SecretFieldKey::CardCvv, None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(card_num.as_slice(), b"4111222233334242");
+        assert_eq!(cvv.as_slice(), b"987");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn p0_2_recycle_bin_excluded_by_default_and_included_when_requested() {
+        let dir = std::env::temp_dir().join(format!("vetra_m5a_p02_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+        let path = dir.join("p02.kdbx");
+        let token = CancelToken::new();
+        let handle = create_empty_kdbx_to_path(
+            &path.to_string_lossy(),
+            "P02",
+            Zeroizing::new(b"pw".to_vec()),
+            None,
+            KdfPreset::Argon2idBalanced,
+            &token,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let root_uuid = handle.list_groups().unwrap_or_default()[0].uuid.clone();
+        let active_id = handle
+            .create_entry(empty_draft(&root_uuid, "Active Login"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let trashed_id = handle
+            .create_entry(empty_draft(&root_uuid, "Trashed Login"))
+            .unwrap_or_else(|e| panic!("{e}"));
+
+        handle.delete_entry(trashed_id.clone(), false).unwrap_or_else(|e| panic!("{e}"));
+
+        let default_list = handle.list_entries(None, None, None, false).unwrap_or_default();
+        assert_eq!(default_list.len(), 1);
+        assert_eq!(default_list[0].uuid, active_id);
+
+        let search_default = handle
+            .list_entries(None, None, Some("Trashed".to_owned()), false)
+            .unwrap_or_default();
+        assert!(search_default.is_empty());
+
+        let with_bin = handle.list_entries(None, None, None, true).unwrap_or_default();
+        assert_eq!(with_bin.len(), 2);
+
+        let bin_group = handle
+            .list_groups()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|g| g.is_recycle_bin)
+            .unwrap_or_else(|| panic!("recycle bin missing"));
+        let bin_only = handle
+            .list_entries(Some(bin_group.uuid), None, None, false)
+            .unwrap_or_default();
+        assert_eq!(bin_only.len(), 1);
+        assert_eq!(bin_only[0].uuid, trashed_id);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn m5a_groups_batch_icons_history_health_migration_csv_and_merge() {
+        let dir = std::env::temp_dir().join(format!("vetra_m5a_all_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+        let path = dir.join("all.kdbx");
+        let token = CancelToken::new();
+        let handle = create_empty_kdbx_to_path(
+            &path.to_string_lossy(),
+            "AllM5A",
+            Zeroizing::new(b"pw".to_vec()),
+            None,
+            KdfPreset::Argon2idBalanced,
+            &token,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let root_uuid = handle.list_groups().unwrap_or_default()[0].uuid.clone();
+
+        // Group update + move + cycle guard
+        let g1 = handle
+            .create_group(Some(root_uuid.clone()), "Parent".to_owned(), None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let g2 = handle
+            .create_group(Some(g1.clone()), "Child".to_owned(), None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(handle.move_group(g1.clone(), g2.clone()).is_err());
+        handle
+            .update_group(g2.clone(), "Child Renamed".to_owned(), Some("48".to_owned()))
+            .unwrap_or_else(|e| panic!("{e}"));
+        handle
+            .move_group(g2.clone(), root_uuid.clone())
+            .unwrap_or_else(|e| panic!("{e}"));
+
+        // Custom icon PNG validation + binding
+        let png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
+        let icon_uuid = handle
+            .put_custom_icon(png.clone(), Some("bank.png".to_owned()))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(handle.list_custom_icons().unwrap_or_default().len(), 1);
+        assert_eq!(handle.get_custom_icon_bytes(icon_uuid.clone()).unwrap_or_default(), png);
+        assert!(handle.put_custom_icon(b"not-an-image".to_vec(), None).is_err());
+
+        // Entries with expiry, weak/reused password, HTTP, custom icon
+        let mut e1 = empty_draft(&g1, "Dup Site");
+        e1.password_utf8 = Some(Zeroizing::new(b"123456".to_vec()));
+        e1.urls = vec!["http://dup.example.com".to_owned()];
+        e1.icon_key = Some(format!("custom:{icon_uuid}"));
+        e1.expires = true;
+        e1.expiry_time_epoch_sec = Some(1_700_000_000);
+        let id1 = handle.create_entry(e1.clone()).unwrap_or_else(|e| panic!("{e}"));
+
+        let mut e2 = empty_draft(&g1, "Dup Site");
+        e2.password_utf8 = Some(Zeroizing::new(b"123456".to_vec()));
+        e2.urls = vec!["https://dup.example.com/alt".to_owned()];
+        e2.tags = vec!["personal".to_owned()];
+        e2.totp_uri_utf8 = Some(Zeroizing::new(
+            b"otpauth://totp/Dup:alice?secret=JBSWY3DPEHPK3PXP".to_vec(),
+        ));
+        let id2 = handle.create_entry(e2).unwrap_or_else(|e| panic!("{e}"));
+
+        // Health audit (zero plaintext)
+        let report = handle
+            .audit_vault_health(1_800_000_000, 180, 30)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(report.total_login_entries, 2);
+        assert_eq!(report.weak_password_uuids.len(), 2);
+        assert_eq!(report.reused_password_groups.len(), 1);
+        assert_eq!(report.expired_uuids, vec![id1.clone()]);
+        assert_eq!(report.insecure_http_uuids, vec![id1.clone()]);
+        assert_eq!(report.duplicate_candidate_groups.len(), 1);
+
+        // Lossless duplicate merge
+        handle
+            .merge_duplicate_entries(id1.clone(), vec![id2.clone()])
+            .unwrap_or_else(|e| panic!("{e}"));
+        let merged = handle.get_entry_detail(id1.clone()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(merged.summary.has_totp);
+        assert_eq!(merged.summary.urls.len(), 2);
+        assert!(merged.summary.tags.contains(&"personal".to_owned()));
+        assert_eq!(merged.history_timestamps_epoch_sec.len(), 1);
+
+        // History preview & password reveal
+        let hist_ts = merged.history_timestamps_epoch_sec[0];
+        let hdet = handle
+            .get_history_entry_detail(id1.clone(), hist_ts)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(hdet.title, "Dup Site");
+        assert!(hdet.has_password);
+        let hpw = handle
+            .reveal_history_password_utf8(id1.clone(), hist_ts)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(hpw.as_slice(), b"123456");
+
+        // Batch tag + batch move + CSV import
+        assert_eq!(handle.batch_add_tag(vec![id1.clone()], "audited".to_owned()).unwrap_or(0), 1);
+        assert_eq!(handle.batch_move_entries(vec![id1.clone()], g2.clone()).unwrap_or(0), 1);
+        let csv = b"name,url,username,password,note
+GitHub,https://github.com,dev,Str0ng!Pass#99,repo
+";
+        let csv_report = handle
+            .import_csv_entries(Zeroizing::new(csv.to_vec()), CsvImportFormat::Chrome, Some(g2))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(csv_report.imported_count, 1);
+
+        // Google Authenticator otpauth-migration:// protobuf decode
+        // OtpParameters: secret=b"Hello!" (field 1), name="alice@example.com" (field 2), issuer="Example" (field 3), algo=1, digits=1, type=2
+        let mut inner = Vec::new();
+        inner.extend_from_slice(&[0x0A, 6]);
+        inner.extend_from_slice(b"Hello!");
+        inner.extend_from_slice(&[0x12, 17]);
+        inner.extend_from_slice(b"alice@example.com");
+        inner.extend_from_slice(&[0x1A, 7]);
+        inner.extend_from_slice(b"Example");
+        inner.extend_from_slice(&[0x20, 1, 0x28, 1, 0x30, 2]);
+        let mut payload = vec![0x0A, inner.len() as u8];
+        payload.extend_from_slice(&inner);
+        let b64 = BASE64_STD.encode(&payload);
+        let uri = format!("otpauth-migration://offline?data={b64}");
+        let accounts = parse_otpauth_migration_uri(uri.as_bytes()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(accounts[0].issuer, "Example");
+        let uri_str = std::str::from_utf8(&accounts[0].otpauth_uri_utf8).unwrap_or_default();
+        assert!(uri_str.starts_with("otpauth://totp/"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

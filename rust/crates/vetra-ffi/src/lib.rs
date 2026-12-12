@@ -83,6 +83,27 @@ impl From<SecretFieldKey> for vetra_core::SecretFieldKey {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CsvImportFormat {
+    Generic,
+    Chrome,
+    Bitwarden,
+    OnePassword,
+    KeePass,
+}
+
+impl From<CsvImportFormat> for vetra_core::CsvImportFormat {
+    fn from(value: CsvImportFormat) -> Self {
+        match value {
+            CsvImportFormat::Generic => Self::Generic,
+            CsvImportFormat::Chrome => Self::Chrome,
+            CsvImportFormat::Bitwarden => Self::Bitwarden,
+            CsvImportFormat::OnePassword => Self::OnePassword,
+            CsvImportFormat::KeePass => Self::KeePass,
+        }
+    }
+}
+
 #[derive(Debug, Error, uniffi::Error)]
 #[uniffi(flat_error)]
 pub enum VetraError {
@@ -196,6 +217,8 @@ pub struct EntrySummary {
     pub has_attachments: bool,
     pub icon_key: Option<String>,
     pub updated_at_epoch_sec: i64,
+    pub expires: bool,
+    pub expiry_time_epoch_sec: Option<i64>,
 }
 
 impl From<vetra_core::EntrySummary> for EntrySummary {
@@ -214,6 +237,8 @@ impl From<vetra_core::EntrySummary> for EntrySummary {
             has_attachments: v.has_attachments,
             icon_key: v.icon_key,
             updated_at_epoch_sec: v.updated_at_epoch_sec,
+            expires: v.expires,
+            expiry_time_epoch_sec: v.expiry_time_epoch_sec,
         }
     }
 }
@@ -292,6 +317,9 @@ pub struct EntryDraft {
     pub icon_key: Option<String>,
     pub plain_custom_fields: HashMap<String, String>,
     pub protected_custom_fields_utf8: HashMap<String, Vec<u8>>,
+    pub preserve_unlisted_protected_fields: bool,
+    pub expires: bool,
+    pub expiry_time_epoch_sec: Option<i64>,
 }
 
 impl From<EntryDraft> for vetra_core::EntryDraft {
@@ -314,6 +342,9 @@ impl From<EntryDraft> for vetra_core::EntryDraft {
                 .into_iter()
                 .map(|(k, val)| (k, Zeroizing::new(val)))
                 .collect(),
+            preserve_unlisted_protected_fields: v.preserve_unlisted_protected_fields,
+            expires: v.expires,
+            expiry_time_epoch_sec: v.expiry_time_epoch_sec,
         }
     }
 }
@@ -340,22 +371,26 @@ impl From<vetra_core::OtpCodeSnapshot> for OtpCodeSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PasskeyMatch {
     pub entry_uuid: String,
+    pub entry_title: String,
     pub rp_id: String,
     pub credential_id_b64url: String,
     pub user_name: String,
     pub user_display_name: String,
     pub user_handle: Vec<u8>,
+    pub created_at_epoch_sec: i64,
 }
 
 impl From<vetra_core::PasskeyMatch> for PasskeyMatch {
     fn from(v: vetra_core::PasskeyMatch) -> Self {
         Self {
             entry_uuid: v.entry_uuid,
+            entry_title: v.entry_title,
             rp_id: v.rp_id,
             credential_id_b64url: v.credential_id_b64url,
             user_name: v.user_name,
             user_display_name: v.user_display_name,
             user_handle: v.user_handle,
+            created_at_epoch_sec: v.created_at_epoch_sec,
         }
     }
 }
@@ -468,6 +503,115 @@ impl From<vetra_core::MergeReport> for MergeReport {
             updated_entries: v.updated_entries,
             deleted_entries: v.deleted_entries,
             conflicted_entries_preserved_in_history: v.conflicted_entries_preserved_in_history,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CustomIconMeta {
+    pub uuid: String,
+    pub name: Option<String>,
+    pub size_bytes: u64,
+}
+
+impl From<vetra_core::CustomIconMeta> for CustomIconMeta {
+    fn from(v: vetra_core::CustomIconMeta) -> Self {
+        Self {
+            uuid: v.uuid,
+            name: v.name,
+            size_bytes: v.size_bytes,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HistoryEntryDetail {
+    pub timestamp_epoch_sec: i64,
+    pub title: String,
+    pub username: String,
+    pub notes: String,
+    pub urls: Vec<String>,
+    pub tags: Vec<String>,
+    pub custom_fields: Vec<CustomFieldMeta>,
+    pub has_password: bool,
+}
+
+impl From<vetra_core::HistoryEntryDetail> for HistoryEntryDetail {
+    fn from(v: vetra_core::HistoryEntryDetail) -> Self {
+        Self {
+            timestamp_epoch_sec: v.timestamp_epoch_sec,
+            title: v.title,
+            username: v.username,
+            notes: v.notes,
+            urls: v.urls,
+            tags: v.tags,
+            custom_fields: v.custom_fields.into_iter().map(Into::into).collect(),
+            has_password: v.has_password,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct VaultHealthReport {
+    pub score: u32,
+    pub total_login_entries: u32,
+    pub weak_password_uuids: Vec<String>,
+    pub reused_password_groups: Vec<Vec<String>>,
+    pub old_password_uuids: Vec<String>,
+    pub expired_uuids: Vec<String>,
+    pub expiring_soon_uuids: Vec<String>,
+    pub insecure_http_uuids: Vec<String>,
+    pub missing_2fa_uuids: Vec<String>,
+    pub duplicate_candidate_groups: Vec<Vec<String>>,
+}
+
+impl From<vetra_core::VaultHealthReport> for VaultHealthReport {
+    fn from(v: vetra_core::VaultHealthReport) -> Self {
+        Self {
+            score: v.score,
+            total_login_entries: v.total_login_entries,
+            weak_password_uuids: v.weak_password_uuids,
+            reused_password_groups: v.reused_password_groups,
+            old_password_uuids: v.old_password_uuids,
+            expired_uuids: v.expired_uuids,
+            expiring_soon_uuids: v.expiring_soon_uuids,
+            insecure_http_uuids: v.insecure_http_uuids,
+            missing_2fa_uuids: v.missing_2fa_uuids,
+            duplicate_candidate_groups: v.duplicate_candidate_groups,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MigratedOtpAccount {
+    pub issuer: String,
+    pub account_name: String,
+    pub otpauth_uri_utf8: Vec<u8>,
+}
+
+impl From<vetra_core::MigratedOtpAccount> for MigratedOtpAccount {
+    fn from(v: vetra_core::MigratedOtpAccount) -> Self {
+        Self {
+            issuer: v.issuer,
+            account_name: v.account_name,
+            otpauth_uri_utf8: v.otpauth_uri_utf8.to_vec(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CsvImportReport {
+    pub imported_count: u32,
+    pub skipped_count: u32,
+    pub created_uuids: Vec<String>,
+}
+
+impl From<vetra_core::CsvImportReport> for CsvImportReport {
+    fn from(v: vetra_core::CsvImportReport) -> Self {
+        Self {
+            imported_count: v.imported_count,
+            skipped_count: v.skipped_count,
+            created_uuids: v.created_uuids,
         }
     }
 }
@@ -597,15 +741,105 @@ impl VaultHandle {
         self.inner.delete_group(group_uuid).map_err(Into::into)
     }
 
+    pub fn update_group(
+        &self,
+        group_uuid: String,
+        name: String,
+        icon_key: Option<String>,
+    ) -> Result<(), VetraError> {
+        self.inner
+            .update_group(group_uuid, name, icon_key)
+            .map_err(Into::into)
+    }
+
+    pub fn move_group(
+        &self,
+        group_uuid: String,
+        new_parent_uuid: String,
+    ) -> Result<(), VetraError> {
+        self.inner
+            .move_group(group_uuid, new_parent_uuid)
+            .map_err(Into::into)
+    }
+
     pub fn list_entries(
         &self,
         group_uuid: Option<String>,
         kind_filter: Option<EntryKind>,
         query: Option<String>,
+        include_recycle_bin: bool,
     ) -> Result<Vec<EntrySummary>, VetraError> {
         self.inner
-            .list_entries(group_uuid, kind_filter.map(Into::into), query)
+            .list_entries(
+                group_uuid,
+                kind_filter.map(Into::into),
+                query,
+                include_recycle_bin,
+            )
             .map(|entries| entries.into_iter().map(Into::into).collect())
+            .map_err(Into::into)
+    }
+
+    pub fn set_entry_favorite(
+        &self,
+        entry_uuid: String,
+        is_favorite: bool,
+    ) -> Result<(), VetraError> {
+        self.inner
+            .set_entry_favorite(entry_uuid, is_favorite)
+            .map_err(Into::into)
+    }
+
+    pub fn batch_move_entries(
+        &self,
+        entry_uuids: Vec<String>,
+        target_group_uuid: String,
+    ) -> Result<u32, VetraError> {
+        self.inner
+            .batch_move_entries(entry_uuids, target_group_uuid)
+            .map_err(Into::into)
+    }
+
+    pub fn batch_delete_entries(
+        &self,
+        entry_uuids: Vec<String>,
+        permanent: bool,
+    ) -> Result<u32, VetraError> {
+        self.inner
+            .batch_delete_entries(entry_uuids, permanent)
+            .map_err(Into::into)
+    }
+
+    pub fn batch_add_tag(
+        &self,
+        entry_uuids: Vec<String>,
+        tag: String,
+    ) -> Result<u32, VetraError> {
+        self.inner
+            .batch_add_tag(entry_uuids, tag)
+            .map_err(Into::into)
+    }
+
+    pub fn list_custom_icons(&self) -> Result<Vec<CustomIconMeta>, VetraError> {
+        self.inner
+            .list_custom_icons()
+            .map(|items| items.into_iter().map(Into::into).collect())
+            .map_err(Into::into)
+    }
+
+    pub fn get_custom_icon_bytes(&self, icon_uuid: String) -> Result<Vec<u8>, VetraError> {
+        self.inner
+            .get_custom_icon_bytes(icon_uuid)
+            .map_err(Into::into)
+    }
+
+    pub fn put_custom_icon(
+        &self,
+        image_bytes: Vec<u8>,
+        name: Option<String>,
+    ) -> Result<String, VetraError> {
+        self.inner
+            .put_custom_icon(image_bytes, name)
             .map_err(Into::into)
     }
 
@@ -696,6 +930,70 @@ impl VaultHandle {
     ) -> Result<(), VetraError> {
         self.inner
             .restore_history_version(entry_uuid, timestamp_epoch_sec)
+            .map_err(Into::into)
+    }
+
+    pub fn get_history_entry_detail(
+        &self,
+        entry_uuid: String,
+        timestamp_epoch_sec: i64,
+    ) -> Result<HistoryEntryDetail, VetraError> {
+        self.inner
+            .get_history_entry_detail(entry_uuid, timestamp_epoch_sec)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    pub fn reveal_history_password_utf8(
+        &self,
+        entry_uuid: String,
+        timestamp_epoch_sec: i64,
+    ) -> Result<Vec<u8>, VetraError> {
+        self.inner
+            .reveal_history_password_utf8(entry_uuid, timestamp_epoch_sec)
+            .map(|z| z.to_vec())
+            .map_err(Into::into)
+    }
+
+    pub fn audit_vault_health(
+        &self,
+        now_epoch_sec: i64,
+        old_days: u32,
+        expiring_days: u32,
+    ) -> Result<VaultHealthReport, VetraError> {
+        self.inner
+            .audit_vault_health(now_epoch_sec, old_days, expiring_days)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    pub fn import_csv_entries(
+        &self,
+        csv_utf8: Vec<u8>,
+        format: CsvImportFormat,
+        target_group_uuid: Option<String>,
+    ) -> Result<CsvImportReport, VetraError> {
+        let csv_utf8 = Zeroizing::new(csv_utf8);
+        self.inner
+            .import_csv_entries(csv_utf8, format.into(), target_group_uuid)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    pub fn merge_duplicate_entries(
+        &self,
+        primary_uuid: String,
+        secondary_uuids: Vec<String>,
+    ) -> Result<(), VetraError> {
+        self.inner
+            .merge_duplicate_entries(primary_uuid, secondary_uuids)
+            .map_err(Into::into)
+    }
+
+    pub fn list_all_passkeys(&self) -> Result<Vec<PasskeyMatch>, VetraError> {
+        self.inner
+            .list_all_passkeys()
+            .map(|items| items.into_iter().map(Into::into).collect())
             .map_err(Into::into)
     }
 
@@ -970,4 +1268,12 @@ pub fn verify_kdbx_password_from_path(
         &cancel_token.inner,
     )
     .map_err(Into::into)
+}
+
+#[uniffi::export]
+pub fn parse_otpauth_migration_uri(uri_utf8: Vec<u8>) -> Result<Vec<MigratedOtpAccount>, VetraError> {
+    let uri_utf8 = Zeroizing::new(uri_utf8);
+    vetra_core::parse_otpauth_migration_uri(&uri_utf8)
+        .map(|items| items.into_iter().map(Into::into).collect())
+        .map_err(Into::into)
 }

@@ -323,6 +323,8 @@ mod tests {
             has_attachments: false,
             icon_key: None,
             updated_at_epoch_sec: 0,
+            expires: false,
+            expiry_time_epoch_sec: None,
         }
     }
 

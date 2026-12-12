@@ -28,6 +28,7 @@ data class WalRecoveryUiState(
     val syncStatus: WalState? = null,
     val isPrivateSpaceIsolated: Boolean = false,
     val localSnapshotExists: Boolean = false,
+    val isVaultUnlocked: Boolean = false,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
 )
@@ -36,7 +37,9 @@ data class WalRecoveryUiState(
 fun WalRecoveryScreen(
     state: WalRecoveryUiState,
     onRetrySafSync: () -> Unit,
-    onOpenEmergencySnapshotReadOnly: () -> Unit,
+    onBidirectionalMerge: () -> Unit = {},
+    onOverwriteRemoteWithLocal: () -> Unit = {},
+    onOverwriteLocalWithRemote: () -> Unit = {},
     onExportLocalSnapshot: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -73,7 +76,7 @@ fun WalRecoveryScreen(
                 if (state.isPrivateSpaceIsolated) {
                     Text(
                         text = "Android Private Space / Work Profile isolation detected (SecurityException). " +
-                            "Remote SAF URI cannot cross profile boundaries; use Emergency Read-Only Snapshot or Export.",
+                            "Remote SAF URI cannot cross profile boundaries; export ciphertext snapshot to recover.",
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -88,12 +91,30 @@ fun WalRecoveryScreen(
                     ) {
                         Text(if (state.isBusy) "Syncing..." else "Retry SAF Sync")
                     }
-                    if (state.localSnapshotExists) {
+                    if (state.boundSafUriDisplay != null && state.isVaultUnlocked) {
+                        Button(
+                            enabled = !state.isBusy,
+                            onClick = onBidirectionalMerge,
+                        ) {
+                            Text("Bidirectional Merge")
+                        }
+                    }
+                }
+                if (state.boundSafUriDisplay != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.isVaultUnlocked) {
+                            OutlinedButton(
+                                enabled = !state.isBusy,
+                                onClick = onOverwriteRemoteWithLocal,
+                            ) {
+                                Text("Keep Local")
+                            }
+                        }
                         OutlinedButton(
                             enabled = !state.isBusy,
-                            onClick = onOpenEmergencySnapshotReadOnly,
+                            onClick = onOverwriteLocalWithRemote,
                         ) {
-                            Text("Emergency Read-Only")
+                            Text("Keep Remote")
                         }
                     }
                 }

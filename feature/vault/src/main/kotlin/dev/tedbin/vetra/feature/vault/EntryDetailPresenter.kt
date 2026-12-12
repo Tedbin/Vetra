@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.tedbin.vetra.core.model.EntryDetail
-import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.model.SecretFieldKey
@@ -192,24 +191,7 @@ fun EntryDetailPresenter(
                     isBusy = true
                     runCatching {
                         withContext(ioDispatcher) {
-                            val plainFields = current.customFields
-                                .filter { !it.isProtected && it.plainValue != null }
-                                .associate { it.key to it.plainValue!! }
-                            handle.updateEntry(
-                                entryUuid,
-                                EntryDraft(
-                                    groupUuid = current.summary.groupUuid,
-                                    kind = current.summary.kind,
-                                    title = current.summary.title,
-                                    username = current.username,
-                                    urls = current.summary.urls,
-                                    tags = current.summary.tags,
-                                    notes = current.notes,
-                                    isFavorite = !current.summary.isFavorite,
-                                    iconKey = current.summary.iconKey,
-                                    plainCustomFields = plainFields,
-                                ),
-                            )
+                            handle.setEntryFavorite(entryUuid, !current.summary.isFavorite)
                         }
                         onPersistMutation()
                         statusMessage = if (current.summary.isFavorite) "Removed from favorites" else "Added to favorites"

@@ -1,0 +1,215 @@
+package dev.tedbin.vetra
+
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.navigation3.runtime.EntryProviderScope
+import dev.tedbin.vetra.core.model.KdfPreset
+import dev.tedbin.vetra.core.navigation.DedupKey
+import dev.tedbin.vetra.core.navigation.EntryDetailKey
+import dev.tedbin.vetra.core.navigation.SettingsKey
+import dev.tedbin.vetra.core.navigation.SteamKey
+import dev.tedbin.vetra.core.navigation.VetraRoute
+import dev.tedbin.vetra.core.navigation.WalRecoveryKey
+import dev.tedbin.vetra.core.session.HardwareKeystoreTier
+import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
+import dev.tedbin.vetra.core.session.VetraSecurityPreferences
+import dev.tedbin.vetra.core.storagesaf.SafSyncResult
+import dev.tedbin.vetra.core.storagesaf.WalRecord
+import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import dev.tedbin.vetra.feature.dedup.DedupEvent
+import dev.tedbin.vetra.feature.dedup.DedupPresenter
+import dev.tedbin.vetra.feature.dedup.DedupScreen
+import dev.tedbin.vetra.feature.settings.SettingsScreen
+import dev.tedbin.vetra.feature.settings.SettingsUiState
+import dev.tedbin.vetra.feature.settings.WalRecoveryScreen
+import dev.tedbin.vetra.feature.settings.WalRecoveryUiState
+import dev.tedbin.vetra.feature.steam.SteamGuardEvent
+import dev.tedbin.vetra.feature.steam.SteamGuardPresenter
+import dev.tedbin.vetra.feature.steam.SteamGuardScreen
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Navigation 3 entries for Tools, Settings, and WAL Recovery / SAF Conflict Resolution.
+ */
+internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
+    controller: VetraVaultController,
+    unlockedHandle: VaultHandle?,
+    backStack: MutableList<VetraRoute>,
+    scope: CoroutineScope,
+    diagnosticLog: SanitizedDiagnosticLog,
+    prefs: VetraSecurityPreferences,
+    isScreenRecordingActive: Boolean,
+    selectedKeyfileName: String?,
+    pendingEncryptedMaFileName: String?,
+    steamReloadNonce: Int,
+    hasBiometricSlot: Boolean,
+    hardwareTier: HardwareKeystoreTier,
+    settingsStatusMessage: String?,
+    settingsErrorMessage: String?,
+    persistMutation: suspend () -> Unit,
+    onCopySensitive: (label: String, secret: String) -> Unit,
+    onEnrollBiometric: () -> Unit,
+    onDisableBiometric: () -> Unit,
+    onRekeyMasterPassword: (CharArray, KdfPreset) -> Unit,
+    onPickKeyfile: () -> Unit,
+    onClearKeyfile: () -> Unit,
+    onPickExternalKdbx: () -> Unit,
+    onClipboardDelayChanged: (Int) -> Unit,
+    onAutoLockTimeoutChanged: (Int) -> Unit,
+    onOpenAutofillSettings: () -> Unit,
+    onOpenCredentialProviderSettings: () -> Unit,
+    onExportStandardKdbx: () -> Unit,
+    onExportLocalSnapshot: () -> Unit,
+    onImportSteamMaFile: () -> Unit,
+    onExportSteamMaFile: (entryUuid: String) -> Unit,
+    onSubmitMaFilePassphrase: (CharArray) -> Unit,
+    onDismissMaFilePassphrase: () -> Unit,
+) {
+    entry<SteamKey> {
+        val handle = unlockedHandle ?: return@entry
+        val events = remember(handle) { MutableSharedFlow<SteamGuardEvent>(extraBufferCapacity = 16) }
+        LaunchedEffect(steamReloadNonce) {
+            if (steamReloadNonce > 0) events.tryEmit(SteamGuardEvent.RefreshAccounts)
+        }
+        val steamState = SteamGuardPresenter(handle = handle, events = events)
+        SteamGuardScreen(
+            state = steamState,
+            isScreenRecordingActive = isScreenRecordingActive,
+            pendingEncryptedMaFileName = pendingEncryptedMaFileName,
+            onEvent = { events.tryEmit(it) },
+            onCopyCode = { code -> onCopySensitive("Steam Guard", code) },
+            onImportMaFileClick = onImportSteamMaFile,
+            onExportMaFileClick = onExportSteamMaFile,
+            onSubmitMaFilePassphrase = onSubmitMaFilePassphrase,
+            onDismissMaFilePassphrase = onDismissMaFilePassphrase,
+            onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+        )
+    }
+
+    entry<DedupKey> {
+        val handle = unlockedHandle ?: return@entry
+        val events = remember(handle) { MutableSharedFlow<DedupEvent>(extraBufferCapacity = 16) }
+        val dedupState = DedupPresenter(handle = handle, events = events, onPersistMutation = persistMutation)
+        DedupScreen(
+            state = dedupState,
+            onEvent = { events.tryEmit(it) },
+            onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
+            onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+        )
+    }
+
+    entry<SettingsKey> {
+        var diagRefreshTick by remember { mutableIntStateOf(0) }
+        val preview = remember(diagRefreshTick) { diagnosticLog.exportText() }
+        SettingsScreen(
+            state = SettingsUiState(
+                hardwareKeystoreTier = hardwareTier,
+                hasBiometricEnrolled = hasBiometricSlot,
+                isReadOnlyLegacyKdbx3 = unlockedHandle?.isReadOnlyLegacyKdbx3() ?: false,
+                isScreenRecordingActive = isScreenRecordingActive,
+                clipboardClearDelaySec = prefs.clipboardClearDelaySec,
+                autoLockBackgroundTimeoutSec = prefs.autoLockBackgroundTimeoutSec,
+                activeVaultName = prefs.boundVaultDisplayName,
+                boundSafUriDisplay = prefs.boundSafUri,
+                selectedRekeyKeyfileName = selectedKeyfileName,
+                statusMessage = settingsStatusMessage,
+                errorMessage = settingsErrorMessage,
+                diagnosticSizeBytes = diagnosticLog.currentSizeBytes(),
+                diagnosticPreviewText = preview,
+            ),
+            onEnrollBiometric = onEnrollBiometric,
+            onDisableBiometric = onDisableBiometric,
+            onRekeyMasterPassword = onRekeyMasterPassword,
+            onPickRekeyKeyfile = onPickKeyfile,
+            onClearRekeyKeyfile = onClearKeyfile,
+            onClipboardDelayChanged = onClipboardDelayChanged,
+            onAutoLockTimeoutChanged = onAutoLockTimeoutChanged,
+            onOpenAutofillSettings = onOpenAutofillSettings,
+            onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
+            onOpenSteamGuard = { backStack.add(SteamKey) },
+            onOpenDedup = { backStack.add(DedupKey) },
+            onOpenWalRecovery = { backStack.add(WalRecoveryKey(prefs.activeVaultId)) },
+            onExportStandardKdbx = onExportStandardKdbx,
+            onSwitchVaultFile = onPickExternalKdbx,
+            onClearDiagnosticLog = {
+                diagnosticLog.clear()
+                diagRefreshTick += 1
+            },
+            onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+        )
+    }
+
+    entry<WalRecoveryKey> { key ->
+        var walRecord by remember(key.vaultId) { mutableStateOf<WalRecord?>(null) }
+        var reloadWalTick by remember { mutableIntStateOf(0) }
+        var walSyncBusy by remember { mutableStateOf(false) }
+        var walStatusMsg by remember { mutableStateOf<String?>(null) }
+        var walPrivateSpaceIsolated by remember { mutableStateOf(false) }
+        var localSnapshotExists by remember(key.vaultId) { mutableStateOf(false) }
+
+        LaunchedEffect(key.vaultId, reloadWalTick) {
+            walRecord = controller.readWalStatus(key.vaultId)
+            localSnapshotExists = withContext(Dispatchers.IO) {
+                controller.activeVaultFile(key.vaultId).isFile
+            }
+        }
+
+        fun runConflictResolution(strategy: SafConflictResolution) {
+            scope.launch {
+                walSyncBusy = true
+                walStatusMsg = null
+                controller.resolveSafConflict(strategy)
+                    .onSuccess { msg -> walStatusMsg = msg }
+                    .onFailure { err -> walStatusMsg = err.message ?: "Conflict resolution failed" }
+                walSyncBusy = false
+                reloadWalTick += 1
+            }
+        }
+
+        WalRecoveryScreen(
+            state = WalRecoveryUiState(
+                vaultId = key.vaultId,
+                boundSafUriDisplay = prefs.boundSafUri,
+                syncStatus = walRecord?.state,
+                isPrivateSpaceIsolated = walPrivateSpaceIsolated,
+                localSnapshotExists = localSnapshotExists,
+                isVaultUnlocked = unlockedHandle != null && !unlockedHandle.isLocked(),
+                isBusy = walSyncBusy,
+                statusMessage = walStatusMsg,
+            ),
+            onRetrySafSync = {
+                scope.launch {
+                    walSyncBusy = true
+                    walPrivateSpaceIsolated = false
+                    val res = controller.retrySafSync()
+                    walSyncBusy = false
+                    walStatusMsg = when (res) {
+                        is SafSyncResult.Synced -> "SAF synced (${res.committedTxCount} tx committed)"
+                        SafSyncResult.NothingToSync -> "Already synced with SAF"
+                        is SafSyncResult.ConflictPendingUnlock ->
+                            "Remote conflict detected; choose Bidirectional Merge or Overwrite below"
+                        is SafSyncResult.PermissionLost -> {
+                            walPrivateSpaceIsolated = res.isCrossProfileOrPrivateSpace
+                            "SAF permission lost for ${res.safUri}"
+                        }
+                        is SafSyncResult.RetryableFailure -> "Retryable error: ${res.reason}"
+                    }
+                    reloadWalTick += 1
+                }
+            },
+            onBidirectionalMerge = { runConflictResolution(SafConflictResolution.BIDIRECTIONAL_MERGE) },
+            onOverwriteRemoteWithLocal = { runConflictResolution(SafConflictResolution.KEEP_LOCAL_OVERWRITE_REMOTE) },
+            onOverwriteLocalWithRemote = { runConflictResolution(SafConflictResolution.KEEP_REMOTE_OVERWRITE_LOCAL) },
+            onExportLocalSnapshot = onExportLocalSnapshot,
+            onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+        )
+    }
+}

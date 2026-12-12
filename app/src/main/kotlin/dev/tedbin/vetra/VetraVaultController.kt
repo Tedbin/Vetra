@@ -1,7 +1,6 @@
 package dev.tedbin.vetra
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import dev.tedbin.vetra.core.model.KdfPreset
@@ -12,23 +11,17 @@ import dev.tedbin.vetra.core.session.KdfMemoryPreflightResult
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
 import dev.tedbin.vetra.core.session.VaultSessionController
 import dev.tedbin.vetra.core.session.VetraPreferencesStore
-import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 import dev.tedbin.vetra.core.session.WriteCoordinator
 import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
-import dev.tedbin.vetra.core.storagesaf.AndroidSafDocumentGateway
 import dev.tedbin.vetra.core.storagesaf.FileBackedSafStorageEngine
 import dev.tedbin.vetra.core.storagesaf.SafSyncResult
 import dev.tedbin.vetra.core.storagesaf.SafSyncRuntime
-import dev.tedbin.vetra.core.storagesaf.SafUploadCoordinator
-import dev.tedbin.vetra.core.storagesaf.VaultBaseline
 import dev.tedbin.vetra.core.storagesaf.WalRecord
-import dev.tedbin.vetra.core.storagesaf.WorkManagerSafSyncScheduler
 import dev.tedbin.vetra.core.vaultapi.VaultEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileInputStream
-import java.security.MessageDigest
 import java.util.Arrays
 import java.util.UUID
 import javax.crypto.Cipher
@@ -40,7 +33,8 @@ sealed interface UnlockOutcome {
 }
 
 /**
- * Process-scoped vault lifecycle, SAF CAS WAL write-through, KDBX upgrade & rekey controller.
+ * Process-scoped vault lifecycle, KDBX upgrade & rekey controller.
+ * SAF WAL priority unlock & conflict resolution is delegated to [VetraSyncCoordinator].
  */
 class VetraVaultController(
     internal val appContext: Context,
@@ -51,9 +45,15 @@ class VetraVaultController(
 ) {
     val prefsStore = VetraPreferencesStore(appContext)
     val biometricKeyStore = BiometricCompositeKeyStore(appContext.filesDir)
-    val safStorageEngine = FileBackedSafStorageEngine(appContext.filesDir)
-    private val safGateway = AndroidSafDocumentGateway(appContext.contentResolver)
-    private val safUploadCoordinator = SafUploadCoordinator(safStorageEngine, safGateway)
+    val syncCoordinator = VetraSyncCoordinator(
+        appContext = appContext,
+        vaultEngine = vaultEngine,
+        writeCoordinator = writeCoordinator,
+        prefsStore = prefsStore,
+        diagnosticLog = diagnosticLog,
+    )
+    val safStorageEngine: FileBackedSafStorageEngine get() = syncCoordinator.safStorageEngine
+    val activeConflict: StateFlow<SafConflictBanner?> get() = syncCoordinator.activeConflict
 
     private val vaultsDir: File get() = File(appContext.filesDir, "vaults").apply { mkdirs() }
 
@@ -71,10 +71,11 @@ class VetraVaultController(
         val vaultFile = activeVaultFile(prefs.activeVaultId)
         val pwBytes = passwordChars.toZeroizableUtf8Bytes()
         return try {
-            ensureLocalCiphertextFromSafIfNeeded(prefs.activeVaultId, prefs.boundSafUri, vaultFile)
-            if (vaultFile.exists() && !highMemoryAcknowledged) {
+            val plan = syncCoordinator.prepareUnlockSource(prefs.activeVaultId, prefs.boundSafUri, vaultFile)
+            val sourceFile = plan.fileToOpen
+            if (sourceFile.exists() && !highMemoryAcknowledged) {
                 val header = withContext(Dispatchers.IO) {
-                    vaultEngine.inspectKdbxHeader(vaultFile.absolutePath)
+                    vaultEngine.inspectKdbxHeader(sourceFile.absolutePath)
                 }
                 val preflight = KdfMemoryGuard.evaluateForContext(appContext, header)
                 if (preflight is KdfMemoryPreflightResult.HighMemoryWarning) {
@@ -85,7 +86,7 @@ class VetraVaultController(
             val handle = withContext(writeCoordinator.kdfDispatcher) {
                 writeCoordinator.withKdfLock {
                     vaultEngine.newCancelToken().use { token ->
-                        if (!vaultFile.exists()) {
+                        if (!sourceFile.exists()) {
                             vaultEngine.createEmptyKdbxToPath(
                                 outputCiphertextPath = vaultFile.absolutePath,
                                 vaultName = prefs.boundVaultDisplayName.removeSuffix(".kdbx"),
@@ -96,7 +97,7 @@ class VetraVaultController(
                             )
                         } else {
                             vaultEngine.openKdbxFromPath(
-                                ciphertextKdbxPath = vaultFile.absolutePath,
+                                ciphertextKdbxPath = sourceFile.absolutePath,
                                 passwordUtf8 = pwBytes,
                                 cancelToken = token,
                                 keyfileBytes = keyfileBytes,
@@ -120,15 +121,16 @@ class VetraVaultController(
     suspend fun unlockWithBiometricCipher(cipher: Cipher): Result<Unit> = runCatching {
         val prefs = prefsStore.read()
         val vaultFile = activeVaultFile(prefs.activeVaultId)
-        ensureLocalCiphertextFromSafIfNeeded(prefs.activeVaultId, prefs.boundSafUri, vaultFile)
-        require(vaultFile.isFile) { "Vault file not found on device" }
+        val plan = syncCoordinator.prepareUnlockSource(prefs.activeVaultId, prefs.boundSafUri, vaultFile)
+        val sourceFile = plan.fileToOpen
+        require(sourceFile.isFile) { "Vault file not found on device" }
         val handle = withContext(writeCoordinator.kdfDispatcher) {
             val rawKey = biometricKeyStore.unwrapCompositeKey(prefs.activeVaultId, cipher)
             try {
                 writeCoordinator.withKdfLock {
                     vaultEngine.newCancelToken().use { token ->
                         vaultEngine.openKdbxWithCompositeKeyFromPath(
-                            ciphertextKdbxPath = vaultFile.absolutePath,
+                            ciphertextKdbxPath = sourceFile.absolutePath,
                             rawCompositeKey = rawKey,
                             cancelToken = token,
                         )
@@ -167,6 +169,7 @@ class VetraVaultController(
                 }
             }
             prefsStore.bindVault(vaultId = vaultId, safUri = null, displayName = "$vaultName.kdbx")
+            syncCoordinator.clearConflictBanner()
             diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Created new KDBX 4.1 vault")
             sessionController.attachUnlocked(handle)
             Result.success(Unit)
@@ -180,38 +183,11 @@ class VetraVaultController(
 
     suspend fun bindExternalSafVault(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val prevPrefs = prefsStore.read()
-            if (safStorageEngine.readActiveWal(prevPrefs.activeVaultId) != null) {
-                diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Switching vault while previous vault has pending WAL")
-            }
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            runCatching { appContext.contentResolver.takePersistableUriPermission(uri, flags) }
             val displayName = sanitizeDisplayName(queryDisplayName(uri), fallback = "external.kdbx")
-            val vaultId = "saf_${uri.toString().hashCode().toUInt().toString(16)}"
-            val targetFile = activeVaultFile(vaultId)
-            val tmpFile = File(targetFile.parentFile, "${targetFile.name}.download.tmp")
-            val remoteMeta = try {
-                val meta = safGateway.copyRemoteToLocal(uri.toString(), tmpFile.absolutePath)
-                replaceFileAtomically(tmpFile, targetFile)
-                meta
-            } catch (t: Throwable) {
-                tmpFile.delete()
-                throw t
-            }
-            safStorageEngine.setActiveBaseline(
-                VaultBaseline(
-                    vaultId = vaultId,
-                    targetSafUri = uri.toString(),
-                    baseSha256 = remoteMeta.sha256Hex,
-                    etag = remoteMeta.etag,
-                    lastModifiedEpochMs = remoteMeta.lastModifiedEpochMs,
-                ),
-            )
-            prefsStore.bindVault(vaultId = vaultId, safUri = uri.toString(), displayName = displayName)
+            val bound = syncCoordinator.bindExternalSafVault(uri, ::activeVaultFile, displayName)
             val detached = sessionController.detachUiSessionImmediate()
             sessionController.drainAndLock(detached, closeHandle = true)
-            diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Bound external SAF vault: $displayName")
-            displayName
+            bound
         }
     }
 
@@ -228,8 +204,8 @@ class VetraVaultController(
                         handle.encodeKdbxToPath(tmpFile.absolutePath, token)
                         handle.verifyEncodedKdbxFile(tmpFile.absolutePath, token)
                     }
-                    replaceFileAtomically(tmpFile, localFile)
-                    enqueueSafWalIfBound(prefs, localFile)
+                    syncCoordinator.replaceFileAtomically(tmpFile, localFile)
+                    syncCoordinator.enqueueSafWalIfBound(prefs, localFile)
                 } catch (t: Throwable) {
                     tmpFile.delete()
                     throw t
@@ -239,15 +215,24 @@ class VetraVaultController(
         }
     }
 
-    suspend fun retrySafSync(): SafSyncResult = withContext(Dispatchers.IO) {
-        val vaultId = prefsStore.read().activeVaultId
-        SafSyncRuntime.withSafSyncLock {
-            safUploadCoordinator.uploadPendingWal(vaultId)
-        }
-    }
+    suspend fun retrySafSync(): SafSyncResult = syncCoordinator.retrySafSync()
 
     suspend fun readWalStatus(vaultId: String = prefsStore.read().activeVaultId): WalRecord? =
-        withContext(Dispatchers.IO) { safStorageEngine.readActiveWal(vaultId) }
+        syncCoordinator.readWalStatus(vaultId)
+
+    suspend fun resolveSafConflict(strategy: SafConflictResolution): Result<String> {
+        val handle = sessionController.session.value?.vaultHandle
+        val localFile = activeVaultFile()
+        return syncCoordinator.resolveConflict(
+            strategy = strategy,
+            handle = handle,
+            localFile = localFile,
+            onRequireRelock = {
+                val detached = sessionController.detachUiSessionImmediate()
+                sessionController.drainAndLock(detached, closeHandle = true)
+            },
+        )
+    }
 
     suspend fun upgradeKdbx3ToKdbx4(): Result<Unit> = withContext(Dispatchers.IO) {
         val handle = sessionController.session.value?.vaultHandle
@@ -270,9 +255,9 @@ class VetraVaultController(
                         )
                         handle.verifyEncodedKdbxFile(tmpFile.absolutePath, token)
                     }
-                    replaceFileAtomically(tmpFile, localFile)
+                    syncCoordinator.replaceFileAtomically(tmpFile, localFile)
                     handle.commitKdbx4UpgradeInMemory()
-                    enqueueSafWalIfBound(prefs, localFile)
+                    syncCoordinator.enqueueSafWalIfBound(prefs, localFile)
                 } catch (t: Throwable) {
                     tmpFile.delete()
                     throw t
@@ -297,6 +282,7 @@ class VetraVaultController(
         val localFile = activeVaultFile(prefs.activeVaultId)
         val pwBytes = newPasswordChars.toZeroizableUtf8Bytes()
         try {
+            SafSyncRuntime.withSafSyncLock {
             writeCoordinator.withLocalWriteLock {
                 val tmpFile = File(localFile.parentFile, "${localFile.name}.rekey.tmp")
                 var committed = false
@@ -319,34 +305,24 @@ class VetraVaultController(
                     }
                     val boundSaf = prefs.boundSafUri
                     if (boundSaf != null) {
-                        val expectedSha = sha256FileHex(tmpFile)
-                        val written = safGateway.writeLocalToRemoteAndVerify(tmpFile.absolutePath, boundSaf)
-                        require(written.sha256Hex.equals(expectedSha, ignoreCase = true)) {
-                            "Rekey SAF upload read-back SHA-256 mismatch"
-                        }
-                        safStorageEngine.setActiveBaseline(
-                            VaultBaseline(
-                                vaultId = prefs.activeVaultId,
-                                targetSafUri = boundSaf,
-                                baseSha256 = written.sha256Hex,
-                                etag = written.etag,
-                                lastModifiedEpochMs = written.lastModifiedEpochMs,
-                            ),
+                        syncCoordinator.uploadVerifiedAndCommitBaseline(
+                            vaultId = prefs.activeVaultId,
+                            boundSaf = boundSaf,
+                            candidateFile = tmpFile,
+                            localFile = localFile,
                         )
-                        safStorageEngine.clearWal(prefs.activeVaultId)
-                        safStorageEngine.clearVaultSnapshots(prefs.activeVaultId, keepPaths = emptySet())
+                    } else {
+                        syncCoordinator.replaceFileAtomically(tmpFile, localFile)
                     }
-                    replaceFileAtomically(tmpFile, localFile)
                     handle.commitRekeyInMemory()
                     committed = true
                     biometricKeyStore.clearSlot(prefs.activeVaultId)
                 } catch (t: Throwable) {
-                    if (!committed) {
-                        runCatching { handle.rollbackRekeyInMemory() }
-                    }
+                    if (!committed) runCatching { handle.rollbackRekeyInMemory() }
                     tmpFile.delete()
                     throw t
                 }
+            }
             }
             diagnosticLog.record(DiagnosticCategory.KDF, "Master key rekeyed successfully")
             Result.success(Unit)
@@ -374,67 +350,5 @@ class VetraVaultController(
             ?.trim()
             ?.take(128)
         return if (cleaned.isNullOrBlank()) fallback else cleaned
-    }
-
-    private suspend fun enqueueSafWalIfBound(prefs: VetraSecurityPreferences, localFile: File) {
-        val boundSaf = prefs.boundSafUri ?: return
-        val txId = "tx_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
-        val snapshotPath = safStorageEngine.allocateSnapshotPath(prefs.activeVaultId, txId)
-        localFile.copyTo(File(snapshotPath), overwrite = true)
-        safStorageEngine.recordPendingWalFromCurrentState(
-            txId = txId,
-            vaultId = prefs.activeVaultId,
-            targetSafUri = boundSaf,
-            snapshotPath = snapshotPath,
-        )
-        WorkManagerSafSyncScheduler(appContext).enqueueExpeditedSync(prefs.activeVaultId)
-    }
-
-    private fun replaceFileAtomically(tmpFile: File, targetFile: File) {
-        if (!tmpFile.renameTo(targetFile)) {
-            tmpFile.copyTo(targetFile, overwrite = true)
-            tmpFile.delete()
-        }
-    }
-
-    private fun sha256FileHex(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        FileInputStream(file).use { input ->
-            val buf = ByteArray(64 * 1024)
-            while (true) {
-                val read = input.read(buf)
-                if (read <= 0) break
-                digest.update(buf, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    private suspend fun ensureLocalCiphertextFromSafIfNeeded(
-        vaultId: String,
-        boundSafUri: String?,
-        localFile: File,
-    ) {
-        if (localFile.isFile || boundSafUri.isNullOrBlank()) return
-        withContext(Dispatchers.IO) {
-            val tmpFile = File(localFile.parentFile, "${localFile.name}.download.tmp")
-            val meta = try {
-                val m = safGateway.copyRemoteToLocal(boundSafUri, tmpFile.absolutePath)
-                replaceFileAtomically(tmpFile, localFile)
-                m
-            } catch (t: Throwable) {
-                tmpFile.delete()
-                throw t
-            }
-            safStorageEngine.setActiveBaseline(
-                VaultBaseline(
-                    vaultId = vaultId,
-                    targetSafUri = boundSafUri,
-                    baseSha256 = meta.sha256Hex,
-                    etag = meta.etag,
-                    lastModifiedEpochMs = meta.lastModifiedEpochMs,
-                ),
-            )
-        }
     }
 }

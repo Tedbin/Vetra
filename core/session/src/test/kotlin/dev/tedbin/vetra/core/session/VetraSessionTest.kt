@@ -186,6 +186,7 @@ internal open class StubVaultHandle : VaultHandle {
         groupUuid: String?,
         kindFilter: EntryKind?,
         query: String?,
+        includeRecycleBin: Boolean,
     ): List<EntrySummary> = emptyList()
     override fun matchAutofill(packageName: String?, webDomain: String?): List<EntrySummary> = emptyList()
     override fun getEntryDetail(entryUuid: String): EntryDetail =

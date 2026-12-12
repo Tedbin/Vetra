@@ -36,13 +36,18 @@ sealed interface EntryEditEvent {
         val tags: List<String>,
         val notes: String,
         val isFavorite: Boolean,
+        val iconKey: String? = null,
         val plainCustomFields: Map<String, String> = emptyMap(),
+        val protectedCustomFieldsChars: Map<String, CharArray> = emptyMap(),
+        val preserveUnlistedProtectedFields: Boolean = true,
+        val expires: Boolean = false,
+        val expiryTimeEpochSec: Long? = null,
     ) : EntryEditEvent
 }
 
 /**
  * Molecule presenter for creating or editing a vault entry via foreground write-through.
- * Immediately zeroizes password/TOTP byte buffers in `finally` after passing to Rust.
+ * Immediately zeroizes password/TOTP/protected custom field buffers in `finally` after passing to Rust.
  */
 @Composable
 fun EntryEditPresenter(
@@ -61,16 +66,28 @@ fun EntryEditPresenter(
                 is EntryEditEvent.Save -> {
                     if (handle.isLocked()) {
                         errorMessage = "Vault is locked"
+                        event.passwordChars?.fill('\u0000')
+                        event.totpUriChars?.fill('\u0000')
+                        event.protectedCustomFieldsChars.values.forEach { it.fill('\u0000') }
                         return@collect
                     }
                     if (event.title.isBlank()) {
                         errorMessage = "Title cannot be empty"
+                        event.passwordChars?.fill('\u0000')
+                        event.totpUriChars?.fill('\u0000')
+                        event.protectedCustomFieldsChars.values.forEach { it.fill('\u0000') }
                         return@collect
                     }
                     isSaving = true
-                    val pwBytes = event.passwordChars?.toZeroizableUtf8Bytes()
-                    val totpBytes = event.totpUriChars?.toZeroizableUtf8Bytes()
+                    var pwBytes: ByteArray? = null
+                    var totpBytes: ByteArray? = null
+                    val protectedBytes = LinkedHashMap<String, ByteArray>()
                     try {
+                        pwBytes = event.passwordChars?.toZeroizableUtf8Bytes()
+                        totpBytes = event.totpUriChars?.toZeroizableUtf8Bytes()
+                        event.protectedCustomFieldsChars.forEach { (key, chars) ->
+                            protectedBytes[key] = chars.toZeroizableUtf8Bytes()
+                        }
                         val draft = EntryDraft(
                             groupUuid = event.groupUuid,
                             kind = event.kind,
@@ -82,7 +99,12 @@ fun EntryEditPresenter(
                             tags = event.tags.filter { it.isNotBlank() },
                             notes = event.notes,
                             isFavorite = event.isFavorite,
+                            iconKey = event.iconKey,
                             plainCustomFields = event.plainCustomFields,
+                            protectedCustomFieldsUtf8 = protectedBytes,
+                            preserveUnlistedProtectedFields = event.preserveUnlistedProtectedFields,
+                            expires = event.expires,
+                            expiryTimeEpochSec = event.expiryTimeEpochSec,
                         )
                         val resultUuid = withContext(ioDispatcher) {
                             if (event.existingEntryUuid == null) {
@@ -100,8 +122,10 @@ fun EntryEditPresenter(
                     } finally {
                         pwBytes?.fill(0)
                         totpBytes?.fill(0)
+                        protectedBytes.values.forEach { it.fill(0) }
                         event.passwordChars?.fill('\u0000')
                         event.totpUriChars?.fill('\u0000')
+                        event.protectedCustomFieldsChars.values.forEach { it.fill('\u0000') }
                         isSaving = false
                     }
                 }

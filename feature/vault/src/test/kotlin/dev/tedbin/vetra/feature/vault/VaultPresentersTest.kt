@@ -55,6 +55,53 @@ class VaultPresentersTest {
     }
 
     @Test
+    fun vaultListPresenterExcludesRecycleBinEntriesByDefault() = runTest {
+        val handle = InMemoryFeatureVaultHandle().apply {
+            groups.add(GroupSummary("g-bin", null, "Recycle Bin", null, true, 1))
+            items.add(
+                EntrySummary(
+                    uuid = "e-trashed",
+                    groupUuid = "g-bin",
+                    title = "Old Deleted Account",
+                    subtitle = "old@example.com",
+                    kind = EntryKind.Login,
+                    iconKey = null,
+                    hasTotp = false,
+                    hasPasskey = false,
+                    hasAttachments = false,
+                    isFavorite = false,
+                    tags = emptyList(),
+                    urls = emptyList(),
+                    updatedAtEpochSec = 1_699_000_000L,
+                ),
+            )
+        }
+        val events = MutableSharedFlow<VaultListEvent>(extraBufferCapacity = 8)
+        moleculeFlow(RecompositionMode.Immediate) {
+            VaultListPresenter(
+                handle = handle,
+                events = events,
+                initialNowEpochSec = 1_700_000_000L,
+                ioDispatcher = Dispatchers.Unconfined,
+                enableTicker = false,
+            )
+        }.test {
+            var state = awaitItem()
+            while (state.entries.isEmpty()) {
+                state = awaitItem()
+            }
+            assertTrue(state.entries.none { it.uuid == "e-trashed" })
+
+            events.tryEmit(VaultListEvent.SelectGroup("g-bin"))
+            while (state.entries.none { it.uuid == "e-trashed" }) {
+                state = awaitItem()
+            }
+            assertEquals(listOf("e-trashed"), state.entries.map { it.uuid })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun vaultListPresenterManagesGroupsFavoritesAndRecycleBin() = runTest {
         val handle = InMemoryFeatureVaultHandle()
         val events = MutableSharedFlow<VaultListEvent>(extraBufferCapacity = 16)
@@ -88,6 +135,8 @@ class VaultPresentersTest {
                 state = awaitItem()
             }
             assertEquals(2, persistedCount)
+            assertEquals(1, handle.setFavoriteCalls)
+            assertEquals(0, handle.updateEntryCalls)
 
             events.tryEmit(VaultListEvent.DeleteGroup(financeGroup.uuid))
             while (state.groups.any { it.uuid == financeGroup.uuid }) {
@@ -151,6 +200,8 @@ class VaultPresentersTest {
             }
             assertFalse(state.detail!!.summary.isFavorite)
             assertEquals(2, persistedCount)
+            assertEquals(1, handle.setFavoriteCalls)
+            assertEquals(0, handle.updateEntryCalls)
 
             events.tryEmit(EntryDetailEvent.MoveToGroup("g-work"))
             while (state.detail!!.summary.groupUuid != "g-work") {
@@ -206,18 +257,59 @@ class VaultPresentersTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun entryEditPresenterPreservesUnlistedProtectedFieldsAndZeroizesCustomSecrets() = runTest {
+        val handle = InMemoryFeatureVaultHandle()
+        val events = MutableSharedFlow<EntryEditEvent>(extraBufferCapacity = 8)
+        val secretPin = "987654".toCharArray()
+        moleculeFlow(RecompositionMode.Immediate) {
+            EntryEditPresenter(
+                handle = handle,
+                events = events,
+                ioDispatcher = Dispatchers.Unconfined,
+            )
+        }.test {
+            awaitItem()
+            events.tryEmit(
+                EntryEditEvent.Save(
+                    existingEntryUuid = "e-1",
+                    groupUuid = "g-root",
+                    kind = EntryKind.Login,
+                    title = "招商银行 (Updated)",
+                    username = "alice",
+                    passwordChars = null,
+                    totpUriChars = null,
+                    urls = listOf("https://cmbchina.com"),
+                    tags = emptyList(),
+                    notes = "",
+                    isFavorite = true,
+                    protectedCustomFieldsChars = mapOf("PIN" to secretPin),
+                    preserveUnlistedProtectedFields = true,
+                ),
+            )
+            var state = awaitItem()
+            while (state.savedEntryUuid == null) {
+                state = awaitItem()
+            }
+            assertEquals("e-1", state.savedEntryUuid)
+            assertEquals(true, handle.lastUpdatedDraft?.preserveUnlistedProtectedFields)
+            assertTrue(secretPin.all { it == '\u0000' })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
 
 private class InMemoryFeatureVaultHandle : VaultHandle by FakeVaultHandle("test") {
     var emptiedRecycleBin = false
-    private val groups = mutableListOf(
+    val groups = mutableListOf(
         GroupSummary("g-root", null, "Root", null, false, 2),
         GroupSummary("g-work", null, "Work", null, false, 0),
     )
     private val attachmentsByEntry = mutableMapOf(
         "e-1" to mutableListOf(AttachmentMeta(name = "recovery.txt", sizeBytes = 42, sha256Hex = "0".repeat(64))),
     )
-    private val items = mutableListOf(
+    val items = mutableListOf(
         EntrySummary(
             uuid = "e-1",
             groupUuid = "g-root",
@@ -273,7 +365,21 @@ private class InMemoryFeatureVaultHandle : VaultHandle by FakeVaultHandle("test"
         }
     }
 
+    var setFavoriteCalls = 0
+    var updateEntryCalls = 0
+    var lastUpdatedDraft: EntryDraft? = null
+
+    override fun setEntryFavorite(entryUuid: String, isFavorite: Boolean) {
+        setFavoriteCalls += 1
+        val idx = items.indexOfFirst { it.uuid == entryUuid }
+        if (idx >= 0) {
+            items[idx] = items[idx].copy(isFavorite = isFavorite)
+        }
+    }
+
     override fun updateEntry(entryUuid: String, draft: EntryDraft) {
+        updateEntryCalls += 1
+        lastUpdatedDraft = draft
         val idx = items.indexOfFirst { it.uuid == entryUuid }
         if (idx >= 0) {
             items[idx] = items[idx].copy(
@@ -288,7 +394,13 @@ private class InMemoryFeatureVaultHandle : VaultHandle by FakeVaultHandle("test"
         attachmentsByEntry[entryUuid]?.removeAll { it.name == name }
     }
 
-    override fun listEntries(groupUuid: String?, kindFilter: EntryKind?, query: String?): List<EntrySummary> {
+    override fun listEntries(
+        groupUuid: String?,
+        kindFilter: EntryKind?,
+        query: String?,
+        includeRecycleBin: Boolean,
+    ): List<EntrySummary> {
+        val recycleUuids = groups.filter { it.isRecycleBin }.map { it.uuid }.toSet()
         val base = if (!query.isNullOrBlank()) {
             if (query.equals("zsyh", ignoreCase = true)) listOf(items.first()) else items.filter {
                 it.title.contains(query, ignoreCase = true)
@@ -297,7 +409,8 @@ private class InMemoryFeatureVaultHandle : VaultHandle by FakeVaultHandle("test"
             items
         }
         return base.filter {
-            (groupUuid == null || it.groupUuid == groupUuid) &&
+            (includeRecycleBin || groupUuid != null || it.groupUuid !in recycleUuids) &&
+                (groupUuid == null || it.groupUuid == groupUuid) &&
                 (kindFilter == null || it.kind == kindFilter)
         }
     }

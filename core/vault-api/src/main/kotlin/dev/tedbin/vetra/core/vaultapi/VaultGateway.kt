@@ -1,13 +1,18 @@
 package dev.tedbin.vetra.core.vaultapi
 
+import dev.tedbin.vetra.core.model.CsvImportFormat
+import dev.tedbin.vetra.core.model.CsvImportReport
+import dev.tedbin.vetra.core.model.CustomIconMeta
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.GroupSummary
+import dev.tedbin.vetra.core.model.HistoryEntryDetail
 import dev.tedbin.vetra.core.model.KdbxHeaderInfo
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.model.MergeReport
+import dev.tedbin.vetra.core.model.MigratedOtpAccount
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.model.PasskeyAssertionResult
 import dev.tedbin.vetra.core.model.PasskeyMatch
@@ -16,6 +21,7 @@ import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.model.SteamGuardMetadata
 import dev.tedbin.vetra.core.model.SteamSessionTokens
 import dev.tedbin.vetra.core.model.SteamTokenPatch
+import dev.tedbin.vetra.core.model.VaultHealthReport
 
 interface VaultCancelToken : AutoCloseable {
     fun cancel()
@@ -49,27 +55,79 @@ interface VaultHandle : AutoCloseable {
     // --- Group & Entry CRUD ---
     fun listGroups(): List<GroupSummary>
     fun createGroup(parentUuid: String?, name: String, iconKey: String? = null): String
+    fun updateGroup(groupUuid: String, name: String, iconKey: String? = null) {
+        throw UnsupportedOperationException("updateGroup not implemented")
+    }
+    fun moveGroup(groupUuid: String, newParentUuid: String) {
+        throw UnsupportedOperationException("moveGroup not implemented")
+    }
     fun deleteGroup(groupUuid: String)
 
     fun listEntries(
         groupUuid: String? = null,
         kindFilter: EntryKind? = null,
         query: String? = null,
+        includeRecycleBin: Boolean = false,
     ): List<EntrySummary>
     fun matchAutofill(packageName: String?, webDomain: String?): List<EntrySummary>
     fun getEntryDetail(entryUuid: String): EntryDetail
     fun createEntry(draft: EntryDraft): String
     fun updateEntry(entryUuid: String, draft: EntryDraft)
+    fun setEntryFavorite(entryUuid: String, isFavorite: Boolean) {
+        throw UnsupportedOperationException("setEntryFavorite not implemented")
+    }
     fun moveEntry(entryUuid: String, targetGroupUuid: String)
     fun deleteEntry(entryUuid: String, permanent: Boolean)
     fun restoreEntry(entryUuid: String)
     fun emptyRecycleBin()
+
+    // --- Batch Transactions ---
+    fun batchMoveEntries(entryUuids: List<String>, targetGroupUuid: String): Int = 0
+    fun batchDeleteEntries(entryUuids: List<String>, permanent: Boolean): Int = 0
+    fun batchAddTag(entryUuids: List<String>, tag: String): Int = 0
+
+    // --- Custom Icons ---
+    fun listCustomIcons(): List<CustomIconMeta> = emptyList()
+    fun getCustomIconBytes(iconUuid: String): ByteArray = ByteArray(0)
+    fun putCustomIcon(imageBytes: ByteArray, name: String? = null): String {
+        throw UnsupportedOperationException("putCustomIcon not implemented")
+    }
 
     // --- Lock-Free Streaming Attachments & History ---
     fun readAttachmentToFd(entryUuid: String, name: String, targetRawFd: Int)
     fun putAttachmentFromFd(entryUuid: String, name: String, sourceRawFd: Int)
     fun deleteAttachment(entryUuid: String, name: String)
     fun restoreHistoryVersion(entryUuid: String, timestampEpochSec: Long)
+    fun getHistoryEntryDetail(entryUuid: String, timestampEpochSec: Long): HistoryEntryDetail {
+        throw UnsupportedOperationException("getHistoryEntryDetail not implemented")
+    }
+    fun revealHistoryPasswordUtf8(entryUuid: String, timestampEpochSec: Long): ByteArray = ByteArray(0)
+
+    // --- Health Audit, CSV Import & Lossless Duplicate Merge ---
+    fun auditVaultHealth(
+        nowEpochSec: Long,
+        oldDays: Int = 180,
+        expiringDays: Int = 30,
+    ): VaultHealthReport = VaultHealthReport(
+        score = 100,
+        totalLoginEntries = 0,
+        weakPasswordUuids = emptyList(),
+        reusedPasswordGroups = emptyList(),
+        oldPasswordUuids = emptyList(),
+        expiredUuids = emptyList(),
+        expiringSoonUuids = emptyList(),
+        insecureHttpUuids = emptyList(),
+        missing2faUuids = emptyList(),
+        duplicateCandidateGroups = emptyList(),
+    )
+    fun importCsvEntries(
+        csvUtf8: ByteArray,
+        format: CsvImportFormat,
+        targetGroupUuid: String? = null,
+    ): CsvImportReport = CsvImportReport(0, 0, emptyList())
+    fun mergeDuplicateEntries(primaryUuid: String, secondaryUuids: List<String>) {
+        throw UnsupportedOperationException("mergeDuplicateEntries not implemented")
+    }
 
     // --- On-Demand Secret Reveal & TOTP ---
     fun revealSecretUtf8(
@@ -85,6 +143,7 @@ interface VaultHandle : AutoCloseable {
 
     // --- Passkey ---
     fun findPasskeys(rpId: String, allowCredentialIdsB64Url: List<String>): List<PasskeyMatch>
+    fun listAllPasskeys(): List<PasskeyMatch> = findPasskeys("", emptyList())
     fun createPasskeyEntry(
         rpId: String,
         userName: String,
@@ -140,6 +199,8 @@ interface VaultEngine {
     fun newCancelToken(): VaultCancelToken
 
     fun inspectKdbxHeader(ciphertextKdbxPath: String): KdbxHeaderInfo
+
+    fun parseOtpauthMigrationUri(uriUtf8: ByteArray): List<MigratedOtpAccount> = emptyList()
 
     fun createEmptyKdbxToPath(
         outputCiphertextPath: String,

@@ -1,15 +1,20 @@
 package dev.tedbin.vetra.core.vaultnative
 
 import dev.tedbin.vetra.core.model.AttachmentMeta
+import dev.tedbin.vetra.core.model.CsvImportFormat
+import dev.tedbin.vetra.core.model.CsvImportReport
 import dev.tedbin.vetra.core.model.CustomFieldMeta
+import dev.tedbin.vetra.core.model.CustomIconMeta
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.GroupSummary
+import dev.tedbin.vetra.core.model.HistoryEntryDetail
 import dev.tedbin.vetra.core.model.KdbxHeaderInfo
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.model.MergeReport
+import dev.tedbin.vetra.core.model.MigratedOtpAccount
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.model.PasskeyAssertionResult
 import dev.tedbin.vetra.core.model.PasskeyMatch
@@ -20,15 +25,18 @@ import dev.tedbin.vetra.core.model.SteamSessionTokens
 import dev.tedbin.vetra.core.model.SteamTokenPatch
 import dev.tedbin.vetra.core.model.VaultErrorCode
 import dev.tedbin.vetra.core.model.VaultException
+import dev.tedbin.vetra.core.model.VaultHealthReport
 import dev.tedbin.vetra.core.vaultapi.VaultCancelToken
 import dev.tedbin.vetra.core.vaultapi.VaultEngine
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.zacsweers.metro.Inject
 import uniffi.vetra_core.CancelToken as NativeCancelToken
+import uniffi.vetra_core.CsvImportFormat as NativeCsvImportFormat
 import uniffi.vetra_core.EntryDraft as NativeEntryDraft
 import uniffi.vetra_core.EntryKind as NativeEntryKind
 import uniffi.vetra_core.EntrySummary as NativeEntrySummary
 import uniffi.vetra_core.KdfPreset as NativeKdfPreset
+import uniffi.vetra_core.PasskeyMatch as NativePasskeyMatch
 import uniffi.vetra_core.SecretFieldKey as NativeSecretFieldKey
 import uniffi.vetra_core.VaultHandle as NativeVaultHandle
 import uniffi.vetra_core.VetraException as NativeVetraException
@@ -36,6 +44,7 @@ import uniffi.vetra_core.createEmptyKdbxToPath as nativeCreateEmptyKdbx
 import uniffi.vetra_core.inspectKdbxHeader as nativeInspectHeader
 import uniffi.vetra_core.openKdbxFromPath as nativeOpenKdbx
 import uniffi.vetra_core.openKdbxWithCompositeKeyFromPath as nativeOpenWithCompositeKey
+import uniffi.vetra_core.parseOtpauthMigrationUri as nativeParseOtpauthMigrationUri
 import uniffi.vetra_core.verifyKdbxPasswordFromPath as nativeVerifyPassword
 
 @Inject
@@ -52,6 +61,23 @@ class NativeVaultEngine : VaultEngine {
             kdfIterations = info.kdfIterations.toLong(),
             kdfParallelism = info.kdfParallelism.toInt(),
         )
+    }
+
+    override fun parseOtpauthMigrationUri(uriUtf8: ByteArray): List<MigratedOtpAccount> {
+        val copy = uriUtf8.copyOf()
+        return try {
+            mapErrors {
+                nativeParseOtpauthMigrationUri(copy).map {
+                    MigratedOtpAccount(
+                        issuer = it.issuer,
+                        accountName = it.accountName,
+                        otpauthUriUtf8 = it.otpauthUriUtf8,
+                    )
+                }
+            }
+        } finally {
+            copy.fill(0)
+        }
     }
 
     override fun createEmptyKdbxToPath(
@@ -243,6 +269,14 @@ private class NativeVaultHandleAdapter(
         native.createGroup(parentUuid, name, iconKey)
     }
 
+    override fun updateGroup(groupUuid: String, name: String, iconKey: String?) = mapErrors {
+        native.updateGroup(groupUuid, name, iconKey)
+    }
+
+    override fun moveGroup(groupUuid: String, newParentUuid: String) = mapErrors {
+        native.moveGroup(groupUuid, newParentUuid)
+    }
+
     override fun deleteGroup(groupUuid: String) = mapErrors {
         native.deleteGroup(groupUuid)
     }
@@ -251,11 +285,13 @@ private class NativeVaultHandleAdapter(
         groupUuid: String?,
         kindFilter: EntryKind?,
         query: String?,
+        includeRecycleBin: Boolean,
     ): List<EntrySummary> = mapErrors {
         native.listEntries(
             groupUuid = groupUuid,
             kindFilter = kindFilter?.toNative(),
             query = query,
+            includeRecycleBin = includeRecycleBin,
         ).map(NativeEntrySummary::toDomain)
     }
 
@@ -284,6 +320,10 @@ private class NativeVaultHandleAdapter(
         mapErrors { native.updateEntry(entryUuid, nativeDraft) }
     }
 
+    override fun setEntryFavorite(entryUuid: String, isFavorite: Boolean) = mapErrors {
+        native.setEntryFavorite(entryUuid, isFavorite)
+    }
+
     override fun moveEntry(entryUuid: String, targetGroupUuid: String) = mapErrors {
         native.moveEntry(entryUuid, targetGroupUuid)
     }
@@ -294,6 +334,32 @@ private class NativeVaultHandleAdapter(
 
     override fun restoreEntry(entryUuid: String) = mapErrors { native.restoreEntry(entryUuid) }
     override fun emptyRecycleBin() = mapErrors { native.emptyRecycleBin() }
+
+    override fun batchMoveEntries(entryUuids: List<String>, targetGroupUuid: String): Int = mapErrors {
+        native.batchMoveEntries(entryUuids, targetGroupUuid).toInt()
+    }
+
+    override fun batchDeleteEntries(entryUuids: List<String>, permanent: Boolean): Int = mapErrors {
+        native.batchDeleteEntries(entryUuids, permanent).toInt()
+    }
+
+    override fun batchAddTag(entryUuids: List<String>, tag: String): Int = mapErrors {
+        native.batchAddTag(entryUuids, tag).toInt()
+    }
+
+    override fun listCustomIcons(): List<CustomIconMeta> = mapErrors {
+        native.listCustomIcons().map {
+            CustomIconMeta(uuid = it.uuid, name = it.name, sizeBytes = it.sizeBytes.toLong())
+        }
+    }
+
+    override fun getCustomIconBytes(iconUuid: String): ByteArray = mapErrors {
+        native.getCustomIconBytes(iconUuid)
+    }
+
+    override fun putCustomIcon(imageBytes: ByteArray, name: String?): String = mapErrors {
+        native.putCustomIcon(imageBytes, name)
+    }
 
     override fun readAttachmentToFd(entryUuid: String, name: String, targetRawFd: Int) = mapErrors {
         native.readAttachmentToFd(entryUuid, name, targetRawFd)
@@ -309,6 +375,68 @@ private class NativeVaultHandleAdapter(
 
     override fun restoreHistoryVersion(entryUuid: String, timestampEpochSec: Long) = mapErrors {
         native.restoreHistoryVersion(entryUuid, timestampEpochSec)
+    }
+
+    override fun getHistoryEntryDetail(entryUuid: String, timestampEpochSec: Long): HistoryEntryDetail = mapErrors {
+        val h = native.getHistoryEntryDetail(entryUuid, timestampEpochSec)
+        HistoryEntryDetail(
+            timestampEpochSec = h.timestampEpochSec,
+            title = h.title,
+            username = h.username,
+            notes = h.notes,
+            urls = h.urls,
+            tags = h.tags,
+            customFields = h.customFields.map { CustomFieldMeta(it.key, it.plainValue, it.isProtected) },
+            hasPassword = h.hasPassword,
+        )
+    }
+
+    override fun revealHistoryPasswordUtf8(entryUuid: String, timestampEpochSec: Long): ByteArray = mapErrors {
+        native.revealHistoryPasswordUtf8(entryUuid, timestampEpochSec)
+    }
+
+    override fun auditVaultHealth(
+        nowEpochSec: Long,
+        oldDays: Int,
+        expiringDays: Int,
+    ): VaultHealthReport = mapErrors {
+        val r = native.auditVaultHealth(nowEpochSec, oldDays.toUInt(), expiringDays.toUInt())
+        VaultHealthReport(
+            score = r.score.toInt(),
+            totalLoginEntries = r.totalLoginEntries.toInt(),
+            weakPasswordUuids = r.weakPasswordUuids,
+            reusedPasswordGroups = r.reusedPasswordGroups,
+            oldPasswordUuids = r.oldPasswordUuids,
+            expiredUuids = r.expiredUuids,
+            expiringSoonUuids = r.expiringSoonUuids,
+            insecureHttpUuids = r.insecureHttpUuids,
+            missing2faUuids = r.missing2faUuids,
+            duplicateCandidateGroups = r.duplicateCandidateGroups,
+        )
+    }
+
+    override fun importCsvEntries(
+        csvUtf8: ByteArray,
+        format: CsvImportFormat,
+        targetGroupUuid: String?,
+    ): CsvImportReport {
+        val copy = csvUtf8.copyOf()
+        return try {
+            mapErrors {
+                val r = native.importCsvEntries(copy, format.toNative(), targetGroupUuid)
+                CsvImportReport(
+                    importedCount = r.importedCount.toInt(),
+                    skippedCount = r.skippedCount.toInt(),
+                    createdUuids = r.createdUuids,
+                )
+            }
+        } finally {
+            copy.fill(0)
+        }
+    }
+
+    override fun mergeDuplicateEntries(primaryUuid: String, secondaryUuids: List<String>) = mapErrors {
+        native.mergeDuplicateEntries(primaryUuid, secondaryUuids)
     }
 
     override fun revealSecretUtf8(
@@ -335,16 +463,11 @@ private class NativeVaultHandleAdapter(
     }
 
     override fun findPasskeys(rpId: String, allowCredentialIdsB64Url: List<String>): List<PasskeyMatch> = mapErrors {
-        native.findPasskeys(rpId, allowCredentialIdsB64Url).map {
-            PasskeyMatch(
-                entryUuid = it.entryUuid,
-                rpId = it.rpId,
-                credentialIdB64Url = it.credentialIdB64url,
-                userName = it.userName,
-                userDisplayName = it.userDisplayName,
-                userHandle = it.userHandle,
-            )
-        }
+        native.findPasskeys(rpId, allowCredentialIdsB64Url).map(NativePasskeyMatch::toDomain)
+    }
+
+    override fun listAllPasskeys(): List<PasskeyMatch> = mapErrors {
+        native.listAllPasskeys().map(NativePasskeyMatch::toDomain)
     }
 
     override fun createPasskeyEntry(
@@ -523,6 +646,9 @@ private inline fun <T> withZeroizedDraft(
             iconKey = draft.iconKey,
             plainCustomFields = draft.plainCustomFields,
             protectedCustomFieldsUtf8 = protectedCopies,
+            preserveUnlistedProtectedFields = draft.preserveUnlistedProtectedFields,
+            expires = draft.expires,
+            expiryTimeEpochSec = draft.expiryTimeEpochSec,
         )
         block(nativeDraft)
     } finally {
@@ -568,6 +694,19 @@ private fun NativeEntrySummary.toDomain(): EntrySummary = EntrySummary(
     hasAttachments = hasAttachments,
     iconKey = iconKey,
     updatedAtEpochSec = updatedAtEpochSec,
+    expires = expires,
+    expiryTimeEpochSec = expiryTimeEpochSec,
+)
+
+private fun NativePasskeyMatch.toDomain(): PasskeyMatch = PasskeyMatch(
+    entryUuid = entryUuid,
+    entryTitle = entryTitle,
+    rpId = rpId,
+    credentialIdB64Url = credentialIdB64url,
+    userName = userName,
+    userDisplayName = userDisplayName,
+    userHandle = userHandle,
+    createdAtEpochSec = createdAtEpochSec,
 )
 
 private fun KdfPreset.toNative(): NativeKdfPreset = when (this) {
@@ -602,4 +741,12 @@ private fun SecretFieldKey.toNative(): NativeSecretFieldKey = when (this) {
     SecretFieldKey.CardNumber -> NativeSecretFieldKey.CARD_NUMBER
     SecretFieldKey.CardCvv -> NativeSecretFieldKey.CARD_CVV
     SecretFieldKey.CustomProtected -> NativeSecretFieldKey.CUSTOM_PROTECTED
+}
+
+private fun CsvImportFormat.toNative(): NativeCsvImportFormat = when (this) {
+    CsvImportFormat.Generic -> NativeCsvImportFormat.GENERIC
+    CsvImportFormat.Chrome -> NativeCsvImportFormat.CHROME
+    CsvImportFormat.Bitwarden -> NativeCsvImportFormat.BITWARDEN
+    CsvImportFormat.OnePassword -> NativeCsvImportFormat.ONE_PASSWORD
+    CsvImportFormat.KeePass -> NativeCsvImportFormat.KEE_PASS
 }

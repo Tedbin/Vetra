@@ -24,6 +24,14 @@ enum class SecretFieldKey {
     CustomProtected,
 }
 
+enum class CsvImportFormat {
+    Generic,
+    Chrome,
+    Bitwarden,
+    OnePassword,
+    KeePass,
+}
+
 data class KdbxHeaderInfo(
     val formatMajor: Int,
     val formatMinor: Int,
@@ -41,6 +49,12 @@ data class GroupSummary(
     val entryCount: Int,
 )
 
+data class CustomIconMeta(
+    val uuid: String,
+    val name: String?,
+    val sizeBytes: Long,
+)
+
 data class EntrySummary(
     val uuid: String,
     val groupUuid: String,
@@ -55,6 +69,8 @@ data class EntrySummary(
     val hasAttachments: Boolean,
     val iconKey: String?,
     val updatedAtEpochSec: Long,
+    val expires: Boolean = false,
+    val expiryTimeEpochSec: Long? = null,
 )
 
 data class CustomFieldMeta(
@@ -79,6 +95,17 @@ data class EntryDetail(
     val createdAtEpochSec: Long,
 )
 
+data class HistoryEntryDetail(
+    val timestampEpochSec: Long,
+    val title: String,
+    val username: String,
+    val notes: String,
+    val urls: List<String>,
+    val tags: List<String>,
+    val customFields: List<CustomFieldMeta>,
+    val hasPassword: Boolean,
+)
+
 data class EntryDraft(
     val groupUuid: String,
     val kind: EntryKind,
@@ -93,6 +120,9 @@ data class EntryDraft(
     val iconKey: String? = null,
     val plainCustomFields: Map<String, String> = emptyMap(),
     val protectedCustomFieldsUtf8: Map<String, ByteArray> = emptyMap(),
+    val preserveUnlistedProtectedFields: Boolean = true,
+    val expires: Boolean = false,
+    val expiryTimeEpochSec: Long? = null,
 )
 
 data class OtpCodeSnapshot(
@@ -104,11 +134,13 @@ data class OtpCodeSnapshot(
 
 data class PasskeyMatch(
     val entryUuid: String,
+    val entryTitle: String = "",
     val rpId: String,
     val credentialIdB64Url: String,
     val userName: String,
     val userDisplayName: String,
     val userHandle: ByteArray,
+    val createdAtEpochSec: Long = 0L,
 )
 
 data class PasskeyRegistrationResult(
@@ -155,6 +187,31 @@ data class MergeReport(
     val updatedEntries: Int,
     val deletedEntries: Int,
     val conflictedEntriesPreservedInHistory: Int,
+)
+
+data class VaultHealthReport(
+    val score: Int,
+    val totalLoginEntries: Int,
+    val weakPasswordUuids: List<String>,
+    val reusedPasswordGroups: List<List<String>>,
+    val oldPasswordUuids: List<String>,
+    val expiredUuids: List<String>,
+    val expiringSoonUuids: List<String>,
+    val insecureHttpUuids: List<String>,
+    val missing2faUuids: List<String>,
+    val duplicateCandidateGroups: List<List<String>>,
+)
+
+data class MigratedOtpAccount(
+    val issuer: String,
+    val accountName: String,
+    val otpauthUriUtf8: ByteArray,
+)
+
+data class CsvImportReport(
+    val importedCount: Int,
+    val skippedCount: Int,
+    val createdUuids: List<String>,
 )
 
 enum class VaultErrorCode {

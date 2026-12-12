@@ -76,7 +76,7 @@ fn golden_kdbx31_opens_readonly_and_requires_explicit_commit_upgrade() {
     )
     .unwrap_or_else(|e| panic!("reopen upgraded failed: {e}"));
     assert!(!reopened.is_read_only_legacy_kdbx3());
-    assert!(!reopened.list_entries(None, None, None).unwrap_or_default().is_empty());
+    assert!(!reopened.list_entries(None, None, None, false).unwrap_or_default().is_empty());
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -107,8 +107,8 @@ fn golden_kdbx4_argon2id_keyfile_v2_kdbx41_and_totp_sha512_roundtrip() {
     )
     .unwrap_or_else(|e| panic!("composite reopen: {e}"));
     assert_eq!(
-        h1.list_entries(None, None, None).unwrap_or_default().len(),
-        h1_bio.list_entries(None, None, None).unwrap_or_default().len()
+        h1.list_entries(None, None, None, false).unwrap_or_default().len(),
+        h1_bio.list_entries(None, None, None, false).unwrap_or_default().len()
     );
 
     // 2. KDBX 4.0 with KeyFile v2 XML
@@ -170,7 +170,7 @@ fn golden_kdbx4_argon2id_keyfile_v2_kdbx41_and_totp_sha512_roundtrip() {
     )
     .unwrap_or_else(|e| panic!("totp sha512 open: {e}"));
     let totp_entries: Vec<String> = h_totp
-        .list_entries(None, None, None)
+        .list_entries(None, None, None, false)
         .unwrap_or_default()
         .into_iter()
         .filter(|e| e.has_totp)
@@ -283,6 +283,9 @@ fn passkey_steam_and_bidirectional_conflict_merge_end_to_end() {
             icon_key: None,
             plain_custom_fields: HashMap::new(),
             protected_custom_fields_utf8: HashMap::new(),
+            preserve_unlisted_protected_fields: false,
+            expires: false,
+            expiry_time_epoch_sec: None,
         })
         .unwrap_or_else(|e| panic!("{e}"));
 
@@ -318,6 +321,9 @@ fn passkey_steam_and_bidirectional_conflict_merge_end_to_end() {
                 icon_key: None,
                 plain_custom_fields: HashMap::new(),
                 protected_custom_fields_utf8: HashMap::new(),
+            preserve_unlisted_protected_fields: false,
+            expires: false,
+            expiry_time_epoch_sec: None,
             },
         )
         .unwrap_or_else(|e| panic!("{e}"));
@@ -341,6 +347,9 @@ fn passkey_steam_and_bidirectional_conflict_merge_end_to_end() {
                 icon_key: None,
                 plain_custom_fields: HashMap::new(),
                 protected_custom_fields_utf8: HashMap::new(),
+            preserve_unlisted_protected_fields: false,
+            expires: false,
+            expiry_time_epoch_sec: None,
             },
         )
         .unwrap_or_else(|e| panic!("{e}"));
@@ -359,6 +368,9 @@ fn passkey_steam_and_bidirectional_conflict_merge_end_to_end() {
             icon_key: None,
             plain_custom_fields: HashMap::new(),
             protected_custom_fields_utf8: HashMap::new(),
+            preserve_unlisted_protected_fields: false,
+            expires: false,
+            expiry_time_epoch_sec: None,
         })
         .unwrap_or_else(|e| panic!("{e}"));
     remote
@@ -533,6 +545,9 @@ fn streaming_50mb_attachment_via_raw_fd_preserves_exact_sha256() {
             icon_key: None,
             plain_custom_fields: HashMap::new(),
             protected_custom_fields_utf8: HashMap::new(),
+            preserve_unlisted_protected_fields: false,
+            expires: false,
+            expiry_time_epoch_sec: None,
         })
         .unwrap_or_else(|e| panic!("{e}"));
 
@@ -612,6 +627,9 @@ fn golden_permanent_delete_records_tombstone_preventing_merge_resurrection() {
             icon_key: None,
             plain_custom_fields: std::collections::HashMap::new(),
             protected_custom_fields_utf8: std::collections::HashMap::new(),
+            preserve_unlisted_protected_fields: false,
+            expires: false,
+            expiry_time_epoch_sec: None,
         })
         .expect("create entry");
 
@@ -620,13 +638,13 @@ fn golden_permanent_delete_records_tombstone_preventing_merge_resurrection() {
         .expect("save b");
 
     handle_a.delete_entry(entry_id, true).expect("perm delete");
-    assert!(handle_a.list_entries(None, None, None).expect("list").is_empty());
+    assert!(handle_a.list_entries(None, None, None, false).expect("list").is_empty());
 
     let _report = handle_a
         .merge_kdbx_from_path(path_b.to_str().expect("p"), &token)
         .expect("merge");
     assert!(
-        handle_a.list_entries(None, None, None).expect("list").is_empty(),
+        handle_a.list_entries(None, None, None, false).expect("list").is_empty(),
         "Permanently deleted entry must not resurrect on bidirectional merge"
     );
     let _ = std::fs::remove_file(&path_a);

@@ -394,6 +394,23 @@ impl Database {
             .then(move || CustomIconMut::new(self, id))
     }
 
+    /// Add a new custom icon to the database metadata and return its generated ID.
+    pub fn add_custom_icon(&mut self, data: Vec<u8>, name: Option<String>) -> CustomIconId {
+        let id = CustomIconId::new();
+        self.custom_icons.insert(
+            id,
+            CustomIcon {
+                id,
+                entries: HashSet::new(),
+                groups: HashSet::new(),
+                name,
+                last_modification_time: Some(Times::now()),
+                data,
+            },
+        );
+        id
+    }
+
     /// Get an immutable reference to the entry with the given ID, if it exists
     pub fn entry(&self, id: EntryId) -> Option<EntryRef<'_>> {
         self.entries

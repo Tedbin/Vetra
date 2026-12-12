@@ -111,6 +111,15 @@ pub enum SecretFieldKey {
     CustomProtected,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CsvImportFormat {
+    Generic,
+    Chrome,
+    Bitwarden,
+    OnePassword,
+    KeePass,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupSummary {
     pub uuid: String,
@@ -119,6 +128,13 @@ pub struct GroupSummary {
     pub icon_key: Option<String>,
     pub is_recycle_bin: bool,
     pub entry_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomIconMeta {
+    pub uuid: String,
+    pub name: Option<String>,
+    pub size_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,6 +152,8 @@ pub struct EntrySummary {
     pub has_attachments: bool,
     pub icon_key: Option<String>,
     pub updated_at_epoch_sec: i64,
+    pub expires: bool,
+    pub expiry_time_epoch_sec: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +181,18 @@ pub struct EntryDetail {
     pub created_at_epoch_sec: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryEntryDetail {
+    pub timestamp_epoch_sec: i64,
+    pub title: String,
+    pub username: String,
+    pub notes: String,
+    pub urls: Vec<String>,
+    pub tags: Vec<String>,
+    pub custom_fields: Vec<CustomFieldMeta>,
+    pub has_password: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct EntryDraft {
     pub group_uuid: String,
@@ -178,6 +208,9 @@ pub struct EntryDraft {
     pub icon_key: Option<String>,
     pub plain_custom_fields: HashMap<String, String>,
     pub protected_custom_fields_utf8: HashMap<String, Zeroizing<Vec<u8>>>,
+    pub preserve_unlisted_protected_fields: bool,
+    pub expires: bool,
+    pub expiry_time_epoch_sec: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,11 +224,13 @@ pub struct OtpCodeSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PasskeyMatch {
     pub entry_uuid: String,
+    pub entry_title: String,
     pub rp_id: String,
     pub credential_id_b64url: String,
     pub user_name: String,
     pub user_display_name: String,
     pub user_handle: Vec<u8>,
+    pub created_at_epoch_sec: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,4 +270,32 @@ pub enum SteamTokenPatch {
     Keep,
     Set(Zeroizing<Vec<u8>>),
     Clear,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultHealthReport {
+    pub score: u32,
+    pub total_login_entries: u32,
+    pub weak_password_uuids: Vec<String>,
+    pub reused_password_groups: Vec<Vec<String>>,
+    pub old_password_uuids: Vec<String>,
+    pub expired_uuids: Vec<String>,
+    pub expiring_soon_uuids: Vec<String>,
+    pub insecure_http_uuids: Vec<String>,
+    pub missing_2fa_uuids: Vec<String>,
+    pub duplicate_candidate_groups: Vec<Vec<String>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MigratedOtpAccount {
+    pub issuer: String,
+    pub account_name: String,
+    pub otpauth_uri_utf8: Zeroizing<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CsvImportReport {
+    pub imported_count: u32,
+    pub skipped_count: u32,
+    pub created_uuids: Vec<String>,
 }
