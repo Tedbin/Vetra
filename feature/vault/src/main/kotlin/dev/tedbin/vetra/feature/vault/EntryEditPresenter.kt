@@ -1,0 +1,110 @@
+package dev.tedbin.vetra.feature.vault
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import dev.tedbin.vetra.core.model.EntryDraft
+import dev.tedbin.vetra.core.model.EntryKind
+import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import kotlinx.coroutines.flow.Flow
+
+@Immutable
+data class EntryEditUiState(
+    val isSaving: Boolean = false,
+    val savedEntryUuid: String? = null,
+    val errorMessage: String? = null,
+)
+
+sealed interface EntryEditEvent {
+    data class Save(
+        val existingEntryUuid: String?,
+        val groupUuid: String,
+        val kind: EntryKind,
+        val title: String,
+        val username: String,
+        val passwordChars: CharArray?,
+        val totpUriChars: CharArray?,
+        val urls: List<String>,
+        val tags: List<String>,
+        val notes: String,
+        val isFavorite: Boolean,
+        val plainCustomFields: Map<String, String> = emptyMap(),
+    ) : EntryEditEvent
+}
+
+/**
+ * Molecule presenter for creating or editing a vault entry via foreground write-through.
+ * Immediately zeroizes password/TOTP byte buffers in `finally` after passing to Rust.
+ */
+@Composable
+fun EntryEditPresenter(
+    handle: VaultHandle,
+    events: Flow<EntryEditEvent>,
+    onPersistMutation: suspend () -> Unit = {},
+): EntryEditUiState {
+    var isSaving by remember(handle) { mutableStateOf(false) }
+    var savedEntryUuid by remember(handle) { mutableStateOf<String?>(null) }
+    var errorMessage by remember(handle) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(handle, events) {
+        events.collect { event ->
+            when (event) {
+                is EntryEditEvent.Save -> {
+                    if (handle.isLocked()) {
+                        errorMessage = "Vault is locked"
+                        return@collect
+                    }
+                    if (event.title.isBlank()) {
+                        errorMessage = "Title cannot be empty"
+                        return@collect
+                    }
+                    isSaving = true
+                    val pwBytes = event.passwordChars?.concatToString()?.encodeToByteArray()
+                    val totpBytes = event.totpUriChars?.concatToString()?.encodeToByteArray()
+                    try {
+                        val draft = EntryDraft(
+                            groupUuid = event.groupUuid,
+                            kind = event.kind,
+                            title = event.title.trim(),
+                            username = event.username,
+                            passwordUtf8 = pwBytes,
+                            totpUriUtf8 = totpBytes,
+                            urls = event.urls.filter { it.isNotBlank() },
+                            tags = event.tags.filter { it.isNotBlank() },
+                            notes = event.notes,
+                            isFavorite = event.isFavorite,
+                            plainCustomFields = event.plainCustomFields,
+                        )
+                        val resultUuid = if (event.existingEntryUuid == null) {
+                            handle.createEntry(draft)
+                        } else {
+                            handle.updateEntry(event.existingEntryUuid, draft)
+                            event.existingEntryUuid
+                        }
+                        onPersistMutation()
+                        savedEntryUuid = resultUuid
+                        errorMessage = null
+                    } catch (t: Throwable) {
+                        errorMessage = t.message ?: "Failed to save entry"
+                    } finally {
+                        pwBytes?.fill(0)
+                        totpBytes?.fill(0)
+                        event.passwordChars?.fill('\u0000')
+                        event.totpUriChars?.fill('\u0000')
+                        isSaving = false
+                    }
+                }
+            }
+        }
+    }
+
+    return EntryEditUiState(
+        isSaving = isSaving,
+        savedEntryUuid = savedEntryUuid,
+        errorMessage = errorMessage,
+    )
+}

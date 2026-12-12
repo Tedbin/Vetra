@@ -189,7 +189,7 @@ private class FakeJvmVaultEngine(
     ): Boolean = !passwordUtf8.decodeToString().startsWith("wrong")
 }
 
-private class FakeVaultHandle(private val name: String) : VaultHandle {
+internal open class FakeVaultHandle(private val name: String) : VaultHandle {
     private var locked = false
     var closed = false
 

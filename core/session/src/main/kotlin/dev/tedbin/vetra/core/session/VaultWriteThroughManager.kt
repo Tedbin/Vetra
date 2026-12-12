@@ -366,4 +366,24 @@ class VaultWriteThroughManager(
         onClearOldBiometricSlot()
         SwitchVaultDecision.ReadyToSwitch
     }
+
+    /**
+     * Standard KDBX export to an arbitrary SAF destination URI (e.g. from `ACTION_CREATE_DOCUMENT`).
+     * Uses an isolated `kdbx_staging/` ciphertext file and releases it in `finally`, never
+     * touching or polluting the active vault's WAL or baseline hash.
+     */
+    suspend fun exportStandardKdbx(
+        handle: VaultHandle,
+        destinationSafUri: String,
+        cancelToken: VaultCancelToken,
+    ): SafRemoteMetadata = writeCoordinator.withLocalWriteLock {
+        val exportStaging = storageEngine.allocateStagingPath("export_kdbx")
+        try {
+            handle.encodeKdbxToPath(exportStaging, cancelToken)
+            handle.verifyEncodedKdbxFile(exportStaging, cancelToken)
+            gateway.writeLocalToRemoteAndVerify(exportStaging, destinationSafUri)
+        } finally {
+            storageEngine.releaseStagingPath(exportStaging)
+        }
+    }
 }
