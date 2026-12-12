@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import dev.tedbin.vetra.core.session.DiagnosticCategory
+import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -46,7 +47,10 @@ suspend fun VetraVaultController.addAttachmentFromUri(entryUuid: String, sourceU
         val handle = sessionController.session.value?.vaultHandle
             ?: return@withContext Result.failure(IllegalStateException("Vault is locked"))
         runCatching {
-            val name = queryDisplayName(sourceUri) ?: "attachment_${System.currentTimeMillis()}"
+            val name = sanitizeDisplayName(
+                rawName = queryDisplayName(sourceUri),
+                fallback = "attachment_${System.currentTimeMillis()}.bin",
+            )
             val pfd = appContext.contentResolver.openFileDescriptor(sourceUri, "r")
                 ?: error("Unable to open selected file")
             pfd.use { fd ->
@@ -58,16 +62,25 @@ suspend fun VetraVaultController.addAttachmentFromUri(entryUuid: String, sourceU
         }
     }
 
-fun VetraVaultController.issueAttachmentPreviewIntent(entryUuid: String, attachmentName: String): Result<Intent> =
+suspend fun VetraVaultController.issueAttachmentPreviewIntent(
+    entryUuid: String,
+    attachmentName: String,
+): Result<Intent> = withContext(Dispatchers.IO) {
     runCatching {
         val handle = sessionController.session.value?.vaultHandle
             ?: error("Vault is locked")
-        val ext = attachmentName.substringAfterLast('.', "").lowercase()
+        check(!handle.isLocked()) { "Vault is locked" }
+        val safeName = sanitizeDisplayName(attachmentName, fallback = "attachment.bin")
+        val sizeBytes = runCatching {
+            handle.getEntryDetail(entryUuid).attachments.firstOrNull { it.name == attachmentName }?.sizeBytes
+        }.getOrNull()
+        val ext = safeName.substringAfterLast('.', "").lowercase()
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
         val grant = VetraAttachmentProvider.tokenRegistry.issueGrant(
             entryUuid = entryUuid,
             attachmentName = attachmentName,
             mimeType = mime,
+            sizeBytes = sizeBytes,
             handle = handle,
         )
         val contentUri = VetraAttachmentProvider.buildAttachmentUri(appContext, grant.token)
@@ -76,15 +89,18 @@ fun VetraVaultController.issueAttachmentPreviewIntent(entryUuid: String, attachm
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
+}
 
 suspend fun VetraVaultController.importSteamMaFile(
     payloadBytes: ByteArray,
     passphraseChars: CharArray?,
+    zeroizePayloadOnReturn: Boolean = true,
 ): Result<String> = withContext(Dispatchers.IO) {
-    val handle = sessionController.session.value?.vaultHandle
-        ?: return@withContext Result.failure(IllegalStateException("Vault is locked"))
-    val passBytes = passphraseChars?.concatToString()?.encodeToByteArray()
+    var passBytes: ByteArray? = null
     try {
+        val handle = sessionController.session.value?.vaultHandle
+            ?: return@withContext Result.failure(IllegalStateException("Vault is locked"))
+        passBytes = passphraseChars?.toZeroizableUtf8Bytes()
         val entryUuid = handle.importSteamMafile(
             payloadUtf8 = payloadBytes,
             passphraseUtf8 = passBytes,
@@ -97,6 +113,7 @@ suspend fun VetraVaultController.importSteamMaFile(
     } finally {
         if (passphraseChars != null) Arrays.fill(passphraseChars, '\u0000')
         if (passBytes != null) Arrays.fill(passBytes, 0.toByte())
+        if (zeroizePayloadOnReturn) Arrays.fill(payloadBytes, 0.toByte())
     }
 }
 

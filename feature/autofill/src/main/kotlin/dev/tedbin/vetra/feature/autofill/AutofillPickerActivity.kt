@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.VetraTheme
 import dev.tedbin.vetra.core.model.EntrySummary
+import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,6 +70,8 @@ class AutofillPickerActivity : ComponentActivity() {
         otpIds = intent.getParcelableArrayListExtra(EXTRA_OTP_IDS, AutofillId::class.java).orEmpty()
 
         val targetDomain = targetWebDomain ?: targetPackage ?: "Requested App"
+        observeSessionLockState()
+
         val currentHandle = VetraAutofillService.sessionProvider?.invoke()?.session?.value?.vaultHandle
         if (currentHandle != null && !currentHandle.isLocked()) {
             isUnlocked.value = true
@@ -107,7 +110,7 @@ class AutofillPickerActivity : ComponentActivity() {
                             Button(
                                 enabled = !isBusy.value,
                                 onClick = {
-                                    val chars = passwordState.text.toString().toCharArray()
+                                    val chars = passwordState.text.toZeroizableCharArray()
                                     passwordState.clearText()
                                     unlockAndFill(chars)
                                 },
@@ -149,6 +152,7 @@ class AutofillPickerActivity : ComponentActivity() {
                         OutlinedButton(
                             enabled = !isBusy.value,
                             onClick = {
+                                clearLoadedSensitiveUiState()
                                 setResult(RESULT_CANCELED)
                                 finish()
                             },
@@ -161,9 +165,33 @@ class AutofillPickerActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        clearLoadedSensitiveUiState()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        clearLoadedSensitiveUiState()
         activityScope.cancel()
         super.onDestroy()
+    }
+
+    private fun observeSessionLockState() {
+        val controller = VetraAutofillService.sessionProvider?.invoke() ?: return
+        activityScope.launch {
+            controller.session.collect { active ->
+                val unlocked = active?.vaultHandle?.let { !it.isLocked() } == true
+                if (!unlocked) {
+                    isUnlocked.value = false
+                    clearLoadedSensitiveUiState()
+                }
+            }
+        }
+    }
+
+    private fun clearLoadedSensitiveUiState() {
+        manualEntries.value = emptyList()
+        searchQuery.value = ""
     }
 
     private fun unlockAndFill(passwordChars: CharArray) {
@@ -176,8 +204,11 @@ class AutofillPickerActivity : ComponentActivity() {
         isBusy.value = true
         errorMessage.value = null
         activityScope.launch {
-            val result = withContext(Dispatchers.IO) { unlocker(passwordChars) }
-            passwordChars.fill('\u0000')
+            val result = try {
+                withContext(Dispatchers.IO) { unlocker(passwordChars) }
+            } finally {
+                passwordChars.fill('\u0000')
+            }
             isBusy.value = false
             result.onSuccess {
                 isUnlocked.value = true
@@ -210,6 +241,7 @@ class AutofillPickerActivity : ComponentActivity() {
                 )
             }
             if (fillResponse != null) {
+                clearLoadedSensitiveUiState()
                 val resultIntent = Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, fillResponse)
                 setResult(RESULT_OK, resultIntent)
                 finish()
@@ -249,6 +281,7 @@ class AutofillPickerActivity : ComponentActivity() {
             }
             isBusy.value = false
             if (dataset != null) {
+                clearLoadedSensitiveUiState()
                 val resultIntent = Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset)
                 setResult(RESULT_OK, resultIntent)
                 finish()

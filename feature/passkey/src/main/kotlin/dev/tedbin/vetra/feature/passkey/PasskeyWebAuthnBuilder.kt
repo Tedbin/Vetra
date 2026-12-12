@@ -24,7 +24,8 @@ internal data class ParsedWebAuthnCreateRequest(
  * Pure-JVM W3C WebAuthn Level 2 JSON parser & PublicKeyCredential response builder.
  *
  * Security invariants:
- * - Strict depth-bounded JSON parsing (never regex).
+ * - Strict depth-bounded JSON parsing (never regex), rejecting trailing garbage.
+ * - Non-blank `challenge` required for both assertion and registration requests.
  * - Proper RFC 8259 string escaping when serializing `clientDataJSON` and response JSON.
  * - Base64URL without padding for all binary fields per WebAuthn specification.
  */
@@ -35,8 +36,8 @@ object PasskeyWebAuthnBuilder {
 
     internal fun parseGetRequest(requestJson: String): ParsedWebAuthnGetRequest? {
         val root = StrictWebAuthnJsonParser.parseObject(requestJson) ?: return null
-        val rpId = root["rpId"] as? String ?: return null
-        val challenge = root["challenge"] as? String ?: ""
+        val rpId = (root["rpId"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+        val challenge = (root["challenge"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val allowCreds = (root["allowCredentials"] as? List<*>)
             ?.mapNotNull { item -> (item as? Map<*, *>)?.get("id") as? String }
             ?.filter { it.isNotBlank() }
@@ -51,11 +52,11 @@ object PasskeyWebAuthnBuilder {
     internal fun parseCreateRequest(requestJson: String): ParsedWebAuthnCreateRequest? {
         val root = StrictWebAuthnJsonParser.parseObject(requestJson) ?: return null
         val rp = root["rp"] as? Map<*, *> ?: return null
-        val rpId = rp["id"] as? String ?: return null
+        val rpId = (rp["id"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val rpName = (rp["name"] as? String).orEmpty().ifBlank { rpId }
-        val challenge = root["challenge"] as? String ?: return null
+        val challenge = (root["challenge"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val user = root["user"] as? Map<*, *> ?: return null
-        val userIdStr = user["id"] as? String ?: return null
+        val userIdStr = (user["id"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val userHandle = decodeBase64UrlFlexible(userIdStr) ?: return null
         val userName = (user["name"] as? String).orEmpty().ifBlank { rpId }
         val userDisplayName = (user["displayName"] as? String).orEmpty().ifBlank { userName }
@@ -289,6 +290,8 @@ internal class StrictWebAuthnJsonParser(
         fun parseObject(json: String): Map<String, Any?>? = runCatching {
             val parser = StrictWebAuthnJsonParser(json)
             val result = parser.parseValue() as? Map<*, *> ?: return null
+            parser.skipWs()
+            if (parser.pos != json.length) return null
             @Suppress("UNCHECKED_CAST")
             result as Map<String, Any?>
         }.getOrNull()

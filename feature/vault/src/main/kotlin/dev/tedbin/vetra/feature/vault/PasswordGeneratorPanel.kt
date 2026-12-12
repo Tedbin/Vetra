@@ -24,8 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.session.PasswordGeneratorConfig
 import dev.tedbin.vetra.core.session.PasswordGenerator
+import dev.tedbin.vetra.core.session.PasswordGeneratorConfig
 import kotlin.math.roundToInt
 
 /**
@@ -49,18 +49,27 @@ fun PasswordGeneratorPanel(
     var excludeAmbiguous by remember { mutableStateOf(true) }
     var preview by remember { mutableStateOf<String?>(null) }
 
-    val options = PasswordGeneratorConfig(
-        length = length,
-        includeUppercase = includeUpper,
-        includeLowercase = includeLower,
-        includeDigits = includeDigits,
-        includeSymbols = includeSymbols,
-        excludeAmbiguous = excludeAmbiguous,
+    fun currentConfig(
+        nextLength: Int = length,
+        nextUpper: Boolean = includeUpper,
+        nextLower: Boolean = includeLower,
+        nextDigits: Boolean = includeDigits,
+        nextSymbols: Boolean = includeSymbols,
+        nextExcludeAmbiguous: Boolean = excludeAmbiguous,
+    ) = PasswordGeneratorConfig(
+        length = nextLength,
+        includeUppercase = nextUpper,
+        includeLowercase = nextLower,
+        includeDigits = nextDigits,
+        includeSymbols = nextSymbols,
+        excludeAmbiguous = nextExcludeAmbiguous,
     )
+
+    val options = currentConfig()
     val entropyBits = remember(options) { PasswordGenerator.estimateEntropyBits(options) }
 
-    fun regenerate(): String {
-        val chars = PasswordGenerator.generate(options)
+    fun regenerate(config: PasswordGeneratorConfig): String {
+        val chars = PasswordGenerator.generate(config)
         return try {
             String(chars)
         } finally {
@@ -86,7 +95,7 @@ fun PasswordGeneratorPanel(
                     onClick = {
                         expanded = !expanded
                         if (expanded && preview == null) {
-                            preview = regenerate()
+                            preview = regenerate(currentConfig())
                         }
                     },
                 ) {
@@ -110,7 +119,7 @@ fun PasswordGeneratorPanel(
                         length = next.roundToInt().coerceIn(8, 64)
                     },
                     onValueChangeFinished = {
-                        preview = regenerate()
+                        preview = regenerate(currentConfig())
                     },
                     valueRange = 8f..64f,
                     enabled = enabled,
@@ -123,8 +132,9 @@ fun PasswordGeneratorPanel(
                         selected = includeUpper,
                         onClick = {
                             if (includeUpper && !includeLower && !includeDigits && !includeSymbols) return@FilterChip
-                            includeUpper = !includeUpper
-                            preview = regenerate()
+                            val next = !includeUpper
+                            includeUpper = next
+                            preview = regenerate(currentConfig(nextUpper = next))
                         },
                         label = { Text("A-Z") },
                     )
@@ -132,8 +142,9 @@ fun PasswordGeneratorPanel(
                         selected = includeLower,
                         onClick = {
                             if (includeLower && !includeUpper && !includeDigits && !includeSymbols) return@FilterChip
-                            includeLower = !includeLower
-                            preview = regenerate()
+                            val next = !includeLower
+                            includeLower = next
+                            preview = regenerate(currentConfig(nextLower = next))
                         },
                         label = { Text("a-z") },
                     )
@@ -141,8 +152,9 @@ fun PasswordGeneratorPanel(
                         selected = includeDigits,
                         onClick = {
                             if (includeDigits && !includeUpper && !includeLower && !includeSymbols) return@FilterChip
-                            includeDigits = !includeDigits
-                            preview = regenerate()
+                            val next = !includeDigits
+                            includeDigits = next
+                            preview = regenerate(currentConfig(nextDigits = next))
                         },
                         label = { Text("0-9") },
                     )
@@ -150,16 +162,18 @@ fun PasswordGeneratorPanel(
                         selected = includeSymbols,
                         onClick = {
                             if (includeSymbols && !includeUpper && !includeLower && !includeDigits) return@FilterChip
-                            includeSymbols = !includeSymbols
-                            preview = regenerate()
+                            val next = !includeSymbols
+                            includeSymbols = next
+                            preview = regenerate(currentConfig(nextSymbols = next))
                         },
                         label = { Text("!@#") },
                     )
                     FilterChip(
                         selected = excludeAmbiguous,
                         onClick = {
-                            excludeAmbiguous = !excludeAmbiguous
-                            preview = regenerate()
+                            val next = !excludeAmbiguous
+                            excludeAmbiguous = next
+                            preview = regenerate(currentConfig(nextExcludeAmbiguous = next))
                         },
                         label = { Text("No ambiguous") },
                     )
@@ -167,7 +181,7 @@ fun PasswordGeneratorPanel(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         enabled = enabled,
-                        onClick = { preview = regenerate() },
+                        onClick = { preview = regenerate(currentConfig()) },
                     ) {
                         Text("Regenerate")
                     }

@@ -24,8 +24,6 @@ import dev.tedbin.vetra.core.session.VaultSessionController
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Arrays
@@ -36,6 +34,7 @@ class MainActivity(
     private val diagnosticLog: SanitizedDiagnosticLog,
 ) : FragmentActivity() {
 
+    private lateinit var vetraApp: VetraApplication
     private lateinit var controller: VetraVaultController
     private lateinit var clipboardManager: SensitiveClipboardManager
     private lateinit var screenRecordingGuard: ScreenRecordingGuard
@@ -56,7 +55,6 @@ class MainActivity(
     private var pendingAttachmentEntryUuid: String? = null
     private var pendingExportMaFileEntryUuid: String? = null
     private var highMemoryAcknowledged: Boolean = false
-    private var backgroundAutoLockJob: Job? = null
 
     private val pickExternalKdbxLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -84,11 +82,16 @@ class MainActivity(
     ) { uri ->
         if (uri == null) return@registerForActivityResult
         lifecycleScope.launch {
-            val loaded = withContext(Dispatchers.IO) { readUriBytesCapped(uri, 1024 * 1024) }
-            if (loaded != null) {
+            val loaded = withContext(Dispatchers.IO) {
+                val bytes = readUriBytesCapped(uri, 1024 * 1024)
+                val name = if (bytes != null) controller.queryDisplayName(uri) else null
+                bytes to name
+            }
+            val (bytes, name) = loaded
+            if (bytes != null) {
                 clearSelectedKeyfile()
-                selectedKeyfileBytes = loaded
-                selectedKeyfileNameState.value = controller.queryDisplayName(uri) ?: "keyfile"
+                selectedKeyfileBytes = bytes
+                selectedKeyfileNameState.value = controller.sanitizeDisplayName(name, fallback = "keyfile")
             } else {
                 unlockErrorState.value = "Unable to read keyfile (max 1 MiB)"
             }
@@ -113,15 +116,19 @@ class MainActivity(
     ) { uri ->
         if (uri == null) return@registerForActivityResult
         lifecycleScope.launch {
-            val bytes = withContext(Dispatchers.IO) { readUriBytesCapped(uri, 512 * 1024) } ?: return@launch
-            val displayName = controller.queryDisplayName(uri) ?: "account.maFile"
-            controller.importSteamMaFile(bytes, passphraseChars = null)
+            val loaded = withContext(Dispatchers.IO) {
+                val bytes = readUriBytesCapped(uri, 512 * 1024)
+                val name = if (bytes != null) controller.queryDisplayName(uri) else null
+                bytes to name
+            }
+            val bytes = loaded.first ?: return@launch
+            val displayName = controller.sanitizeDisplayName(loaded.second, fallback = "account.maFile")
+            controller.importSteamMaFile(bytes, passphraseChars = null, zeroizePayloadOnReturn = false)
                 .onSuccess {
                     Arrays.fill(bytes, 0.toByte())
                     steamReloadNonce.intValue += 1
                 }
                 .onFailure {
-                    // May be an encrypted SDA .maFile; prompt for passphrase in non-saveable dialog.
                     pendingEncryptedMaFileBytes?.fill(0)
                     pendingEncryptedMaFileBytes = bytes
                     pendingEncryptedMaFileNameState.value = displayName
@@ -170,7 +177,8 @@ class MainActivity(
         super.onCreate(savedInstanceState)
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
 
-        controller = (application as VetraApplication).vaultController
+        vetraApp = application as VetraApplication
+        controller = vetraApp.vaultController
         prefsState.value = controller.prefsStore.read()
         clipboardManager = SensitiveClipboardManager(applicationContext)
         screenRecordingGuard = ScreenRecordingGuard(windowManager, mainExecutor)
@@ -209,10 +217,16 @@ class MainActivity(
                             isUnlockingState.value = false
                         }
                     },
-                    onPickKeyfile = { pickKeyfileLauncher.launch(arrayOf("*/*")) },
+                    onPickKeyfile = {
+                        vetraApp.suppressNextBackgroundLockOnce()
+                        pickKeyfileLauncher.launch(arrayOf("*/*"))
+                    },
                     onClearKeyfile = { clearSelectedKeyfile() },
-                    onPickExternalKdbx = { pickExternalKdbxLauncher.launch(arrayOf("*/*")) },
-                    onLockVault = { lockVaultNow("User locked vault") },
+                    onPickExternalKdbx = {
+                        vetraApp.suppressNextBackgroundLockOnce()
+                        pickExternalKdbxLauncher.launch(arrayOf("*/*"))
+                    },
+                    onLockVault = { vetraApp.lockVaultProcessWide("User locked vault") },
                     onCopySensitive = { label, secret ->
                         clipboardManager.copySensitive(
                             label = label,
@@ -222,19 +236,25 @@ class MainActivity(
                     },
                     onEnrollBiometric = { handleEnrollBiometric() },
                     onDisableBiometric = {
-                        controller.biometricKeyStore.clearSlot(prefsState.value.activeVaultId)
-                        biometricRefreshNonce.intValue += 1
-                        settingsStatusState.value = "Biometric unlock disabled"
-                        settingsErrorState.value = null
+                        lifecycleScope.launch {
+                            withContext(Dispatchers.IO) {
+                                controller.biometricKeyStore.clearSlot(prefsState.value.activeVaultId)
+                            }
+                            biometricRefreshNonce.intValue += 1
+                            settingsStatusState.value = "Biometric unlock disabled"
+                            settingsErrorState.value = null
+                        }
                     },
                     onRekeyMasterPassword = { newChars, preset ->
                         lifecycleScope.launch {
                             settingsStatusState.value = null
                             settingsErrorState.value = null
-                            controller.rekeyMasterPassword(newChars, preset)
+                            val keyfileCopy = selectedKeyfileBytes?.copyOf()
+                            controller.rekeyMasterPassword(newChars, keyfileCopy, preset)
                                 .onSuccess {
+                                    clearSelectedKeyfile()
                                     biometricRefreshNonce.intValue += 1
-                                    settingsStatusState.value = "Master password updated (re-enroll biometric if needed)"
+                                    settingsStatusState.value = "Master key updated (re-enroll biometric if needed)"
                                 }
                                 .onFailure { err -> settingsErrorState.value = err.message ?: "Rekey failed" }
                         }
@@ -249,19 +269,35 @@ class MainActivity(
                     },
                     onOpenAutofillSettings = { openSystemAutofillSettings() },
                     onOpenCredentialProviderSettings = { openSystemCredentialProviderSettings() },
-                    onExportStandardKdbx = { exportStandardKdbxLauncher.launch("vetra-export.kdbx") },
-                    onExportLocalSnapshot = { exportLocalSnapshotLauncher.launch("vetra-snapshot.kdbx") },
+                    onExportStandardKdbx = {
+                        vetraApp.suppressNextBackgroundLockOnce()
+                        exportStandardKdbxLauncher.launch("vetra-export.kdbx")
+                    },
+                    onExportLocalSnapshot = {
+                        vetraApp.suppressNextBackgroundLockOnce()
+                        exportLocalSnapshotLauncher.launch("vetra-snapshot.kdbx")
+                    },
                     onAddAttachment = { uuid ->
                         pendingAttachmentEntryUuid = uuid
+                        vetraApp.suppressNextBackgroundLockOnce()
                         pickAttachmentLauncher.launch(arrayOf("*/*"))
                     },
                     onPreviewAttachment = { uuid, name ->
-                        controller.issueAttachmentPreviewIntent(uuid, name)
-                            .onSuccess { viewIntent -> runCatching { startActivity(viewIntent) } }
+                        lifecycleScope.launch {
+                            controller.issueAttachmentPreviewIntent(uuid, name)
+                                .onSuccess { viewIntent ->
+                                    vetraApp.suppressNextBackgroundLockOnce()
+                                    runCatching { startActivity(viewIntent) }
+                                }
+                        }
                     },
-                    onImportSteamMaFile = { pickMaFileLauncher.launch(arrayOf("*/*")) },
+                    onImportSteamMaFile = {
+                        vetraApp.suppressNextBackgroundLockOnce()
+                        pickMaFileLauncher.launch(arrayOf("*/*"))
+                    },
                     onExportSteamMaFile = { uuid ->
                         pendingExportMaFileEntryUuid = uuid
+                        vetraApp.suppressNextBackgroundLockOnce()
                         exportMaFileLauncher.launch("steam-guard.maFile")
                     },
                     onSubmitMaFilePassphrase = { passChars ->
@@ -272,10 +308,13 @@ class MainActivity(
                             Arrays.fill(passChars, '\u0000')
                         } else {
                             lifecycleScope.launch {
-                                controller.importSteamMaFile(payload, passChars)
-                                    .onSuccess { steamReloadNonce.intValue += 1 }
-                                    .onFailure { err -> settingsErrorState.value = err.message }
-                                Arrays.fill(payload, 0.toByte())
+                                try {
+                                    controller.importSteamMaFile(payload, passChars, zeroizePayloadOnReturn = true)
+                                        .onSuccess { steamReloadNonce.intValue += 1 }
+                                        .onFailure { err -> settingsErrorState.value = err.message }
+                                } finally {
+                                    Arrays.fill(payload, 0.toByte())
+                                }
                             }
                         }
                     },
@@ -291,30 +330,19 @@ class MainActivity(
 
     override fun onStart() {
         super.onStart()
-        backgroundAutoLockJob?.cancel()
-        backgroundAutoLockJob = null
+        vetraApp.cancelBackgroundAutoLock()
         screenRecordingGuard.start()
     }
 
     override fun onStop() {
         screenRecordingGuard.stop()
-        val timeoutSec = prefsState.value.autoLockBackgroundTimeoutSec
         if (!isChangingConfigurations) {
-            if (timeoutSec == 0) {
-                lockVaultNow("Background immediate auto-lock")
-            } else {
-                backgroundAutoLockJob?.cancel()
-                backgroundAutoLockJob = lifecycleScope.launch {
-                    delay(timeoutSec * 1000L)
-                    lockVaultNow("Background timeout auto-lock (${timeoutSec}s)")
-                }
-            }
+            vetraApp.scheduleBackgroundAutoLock(prefsState.value.autoLockBackgroundTimeoutSec)
         }
         super.onStop()
     }
 
     override fun onDestroy() {
-        backgroundAutoLockJob?.cancel()
         clearSelectedKeyfile()
         pendingEncryptedMaFileBytes?.fill(0)
         pendingEncryptedMaFileBytes = null
@@ -376,16 +404,6 @@ class MainActivity(
                 settingsStatusState.value = null
             },
         )
-    }
-
-    private fun lockVaultNow(reason: String) {
-        diagnosticLog.record(DiagnosticCategory.SECURITY, reason)
-        clipboardManager.clearNow()
-        VetraAttachmentProvider.revokeAllGrants(applicationContext)
-        val detached = sessionController.detachUiSessionImmediate()
-        lifecycleScope.launch(Dispatchers.Default) {
-            sessionController.drainAndLock(detached, closeHandle = true)
-        }
     }
 
     private fun clearSelectedKeyfile() {

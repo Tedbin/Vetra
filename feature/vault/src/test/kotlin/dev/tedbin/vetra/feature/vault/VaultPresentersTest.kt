@@ -3,6 +3,7 @@ package dev.tedbin.vetra.feature.vault
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import app.cash.turbine.test
+import dev.tedbin.vetra.core.model.AttachmentMeta
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
@@ -15,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -28,7 +30,13 @@ class VaultPresentersTest {
         val events = MutableSharedFlow<VaultListEvent>(extraBufferCapacity = 8)
 
         moleculeFlow(RecompositionMode.Immediate) {
-            VaultListPresenter(handle = handle, events = events, initialNowEpochSec = 1_700_000_000L, ioDispatcher = Dispatchers.Unconfined)
+            VaultListPresenter(
+                handle = handle,
+                events = events,
+                initialNowEpochSec = 1_700_000_000L,
+                ioDispatcher = Dispatchers.Unconfined,
+                enableTicker = false,
+            )
         }.test {
             var state = awaitItem()
             while (state.entries.isEmpty() || state.otpByEntryUuid.isEmpty()) {
@@ -47,9 +55,59 @@ class VaultPresentersTest {
     }
 
     @Test
-    fun entryDetailPresenterRevealsHidesAndDeletes() = runTest {
+    fun vaultListPresenterManagesGroupsFavoritesAndRecycleBin() = runTest {
         val handle = InMemoryFeatureVaultHandle()
-        val events = MutableSharedFlow<EntryDetailEvent>(extraBufferCapacity = 8)
+        val events = MutableSharedFlow<VaultListEvent>(extraBufferCapacity = 16)
+        var persistedCount = 0
+
+        moleculeFlow(RecompositionMode.Immediate) {
+            VaultListPresenter(
+                handle = handle,
+                events = events,
+                onPersistMutation = { persistedCount += 1 },
+                initialNowEpochSec = 1_700_000_000L,
+                ioDispatcher = Dispatchers.Unconfined,
+                enableTicker = false,
+            )
+        }.test {
+            var state = awaitItem()
+            while (state.groups.isEmpty()) {
+                state = awaitItem()
+            }
+            assertEquals(2, state.groups.size)
+
+            events.tryEmit(VaultListEvent.CreateGroup(parentUuid = null, name = "Finance"))
+            while (state.groups.none { it.name == "Finance" }) {
+                state = awaitItem()
+            }
+            val financeGroup = state.groups.first { it.name == "Finance" }
+            assertEquals(1, persistedCount)
+
+            events.tryEmit(VaultListEvent.ToggleFavorite("e-2"))
+            while (state.entries.first { it.uuid == "e-2" }.isFavorite.not()) {
+                state = awaitItem()
+            }
+            assertEquals(2, persistedCount)
+
+            events.tryEmit(VaultListEvent.DeleteGroup(financeGroup.uuid))
+            while (state.groups.any { it.uuid == financeGroup.uuid }) {
+                state = awaitItem()
+            }
+            assertEquals(3, persistedCount)
+
+            events.tryEmit(VaultListEvent.EmptyRecycleBin)
+            while (persistedCount < 4) {
+                state = awaitItem()
+            }
+            assertTrue(handle.emptiedRecycleBin)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun entryDetailPresenterRevealsHidesMovesDeletesAttachmentAndDeletesEntry() = runTest {
+        val handle = InMemoryFeatureVaultHandle()
+        val events = MutableSharedFlow<EntryDetailEvent>(extraBufferCapacity = 16)
         var persistedCount = 0
 
         moleculeFlow(RecompositionMode.Immediate) {
@@ -60,6 +118,7 @@ class VaultPresentersTest {
                 onPersistMutation = { persistedCount += 1 },
                 initialNowEpochSec = 1_700_000_000L,
                 ioDispatcher = Dispatchers.Unconfined,
+                enableTicker = false,
             )
         }.test {
             var state = awaitItem()
@@ -67,6 +126,7 @@ class VaultPresentersTest {
                 state = awaitItem()
             }
             assertNull(state.revealedPassword)
+            assertEquals(1, state.detail!!.attachments.size)
 
             events.tryEmit(EntryDetailEvent.ToggleRevealPassword)
             while (state.revealedPassword == null) {
@@ -79,11 +139,30 @@ class VaultPresentersTest {
                 state = awaitItem()
             }
 
+            events.tryEmit(EntryDetailEvent.DeleteAttachment("recovery.txt"))
+            while (state.detail!!.attachments.isNotEmpty()) {
+                state = awaitItem()
+            }
+            assertEquals(1, persistedCount)
+
+            events.tryEmit(EntryDetailEvent.ToggleFavorite)
+            while (state.detail!!.summary.isFavorite) {
+                state = awaitItem()
+            }
+            assertFalse(state.detail!!.summary.isFavorite)
+            assertEquals(2, persistedCount)
+
+            events.tryEmit(EntryDetailEvent.MoveToGroup("g-work"))
+            while (state.detail!!.summary.groupUuid != "g-work") {
+                state = awaitItem()
+            }
+            assertEquals(3, persistedCount)
+
             events.tryEmit(EntryDetailEvent.DeleteEntry(permanent = false))
             while (!state.isDeleted) {
                 state = awaitItem()
             }
-            assertEquals(1, persistedCount)
+            assertEquals(4, persistedCount)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -130,6 +209,14 @@ class VaultPresentersTest {
 }
 
 private class InMemoryFeatureVaultHandle : VaultHandle by FakeVaultHandle("test") {
+    var emptiedRecycleBin = false
+    private val groups = mutableListOf(
+        GroupSummary("g-root", null, "Root", null, false, 2),
+        GroupSummary("g-work", null, "Work", null, false, 0),
+    )
+    private val attachmentsByEntry = mutableMapOf(
+        "e-1" to mutableListOf(AttachmentMeta(name = "recovery.txt", sizeBytes = 42, sha256Hex = "0".repeat(64))),
+    )
     private val items = mutableListOf(
         EntrySummary(
             uuid = "e-1",
@@ -142,7 +229,7 @@ private class InMemoryFeatureVaultHandle : VaultHandle by FakeVaultHandle("test"
             isFavorite = true,
             hasTotp = true,
             hasPasskey = false,
-            hasAttachments = false,
+            hasAttachments = true,
             iconKey = null,
             updatedAtEpochSec = 1_700_000_000L,
         ),
@@ -163,8 +250,43 @@ private class InMemoryFeatureVaultHandle : VaultHandle by FakeVaultHandle("test"
         ),
     )
 
-    override fun listGroups(): List<GroupSummary> =
-        listOf(GroupSummary("g-root", null, "Root", null, false, items.size))
+    override fun listGroups(): List<GroupSummary> = groups.toList()
+
+    override fun createGroup(parentUuid: String?, name: String, iconKey: String?): String {
+        val uuid = "g-${groups.size + 1}"
+        groups.add(GroupSummary(uuid, parentUuid, name, null, false, 0))
+        return uuid
+    }
+
+    override fun deleteGroup(groupUuid: String) {
+        groups.removeAll { it.uuid == groupUuid }
+    }
+
+    override fun emptyRecycleBin() {
+        emptiedRecycleBin = true
+    }
+
+    override fun moveEntry(entryUuid: String, targetGroupUuid: String) {
+        val idx = items.indexOfFirst { it.uuid == entryUuid }
+        if (idx >= 0) {
+            items[idx] = items[idx].copy(groupUuid = targetGroupUuid)
+        }
+    }
+
+    override fun updateEntry(entryUuid: String, draft: EntryDraft) {
+        val idx = items.indexOfFirst { it.uuid == entryUuid }
+        if (idx >= 0) {
+            items[idx] = items[idx].copy(
+                groupUuid = draft.groupUuid,
+                title = draft.title,
+                isFavorite = draft.isFavorite,
+            )
+        }
+    }
+
+    override fun deleteAttachment(entryUuid: String, name: String) {
+        attachmentsByEntry[entryUuid]?.removeAll { it.name == name }
+    }
 
     override fun listEntries(groupUuid: String?, kindFilter: EntryKind?, query: String?): List<EntrySummary> {
         val base = if (!query.isNullOrBlank()) {
@@ -187,7 +309,7 @@ private class InMemoryFeatureVaultHandle : VaultHandle by FakeVaultHandle("test"
             username = summary.subtitle,
             notes = "",
             customFields = emptyList(),
-            attachments = emptyList(),
+            attachments = attachmentsByEntry[entryUuid].orEmpty().toList(),
             historyTimestampsEpochSec = listOf(1_699_999_000L),
             createdAtEpochSec = 1_699_000_000L,
         )

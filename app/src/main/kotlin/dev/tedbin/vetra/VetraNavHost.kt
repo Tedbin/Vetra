@@ -184,13 +184,15 @@ fun VetraNavHost(
                             )
                             VaultAdaptivePaneLayout(
                                 hasDetail = false,
-                                listPane = {
+                                listPane = { isTwoPane ->
                                     VaultListScreen(
                                         state = listState,
                                         onEvent = { listEvents.tryEmit(it) },
                                         onEntryClick = { uuid ->
                                             twoPaneSelectedEntryUuid = uuid
-                                            backStack.add(EntryDetailKey(uuid))
+                                            if (!isTwoPane) {
+                                                backStack.add(EntryDetailKey(uuid))
+                                            }
                                         },
                                         onCreateEntryClick = {
                                             val grp = listState.selectedGroupUuid
@@ -223,6 +225,20 @@ fun VetraNavHost(
                                             events = detailEvents,
                                             onPersistMutation = persistMutation,
                                         )
+                                        LaunchedEffect(detailState.isDeleted) {
+                                            if (detailState.isDeleted) {
+                                                twoPaneSelectedEntryUuid = null
+                                                listEvents.tryEmit(VaultListEvent.Refresh)
+                                            }
+                                        }
+                                        LaunchedEffect(
+                                            detailState.detail?.summary?.isFavorite,
+                                            detailState.detail?.summary?.groupUuid,
+                                        ) {
+                                            if (detailState.detail != null) {
+                                                listEvents.tryEmit(VaultListEvent.Refresh)
+                                            }
+                                        }
                                         EntryDetailScreen(
                                             state = detailState,
                                             isScreenRecordingActive = isScreenRecordingActive,
@@ -354,6 +370,7 @@ fun VetraNavHost(
                                     autoLockBackgroundTimeoutSec = prefs.autoLockBackgroundTimeoutSec,
                                     activeVaultName = prefs.boundVaultDisplayName,
                                     boundSafUriDisplay = prefs.boundSafUri,
+                                    selectedRekeyKeyfileName = selectedKeyfileName,
                                     statusMessage = settingsStatusMessage,
                                     errorMessage = settingsErrorMessage,
                                     diagnosticSizeBytes = diagnosticLog.currentSizeBytes(),
@@ -362,6 +379,8 @@ fun VetraNavHost(
                                 onEnrollBiometric = onEnrollBiometric,
                                 onDisableBiometric = onDisableBiometric,
                                 onRekeyMasterPassword = onRekeyMasterPassword,
+                                onPickRekeyKeyfile = onPickKeyfile,
+                                onClearRekeyKeyfile = onClearKeyfile,
                                 onClipboardDelayChanged = onClipboardDelayChanged,
                                 onAutoLockTimeoutChanged = onAutoLockTimeoutChanged,
                                 onOpenAutofillSettings = onOpenAutofillSettings,

@@ -5,6 +5,7 @@ import dev.tedbin.vetra.core.model.PasskeyRegistrationResult
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -92,5 +93,17 @@ class PasskeyWebAuthnBuilderTest {
         val resp = obj["response"] as Map<*, *>
         assertNotNull(resp["signature"])
         assertNotNull(resp["userHandle"])
+    }
+
+    @Test
+    fun rejectsMissingOrBlankChallengeAndTrailingGarbage() {
+        assertNull(PasskeyWebAuthnBuilder.parseGetRequest("""{"rpId":"example.com"}"""))
+        assertNull(PasskeyWebAuthnBuilder.parseGetRequest("""{"rpId":"example.com","challenge":"   "}"""))
+        assertNull(PasskeyWebAuthnBuilder.parseGetRequest("""{"rpId":"example.com","challenge":"abc"} trailing"""))
+        assertNull(
+            PasskeyWebAuthnBuilder.parseCreateRequest(
+                """{"rp":{"id":"example.com"},"challenge":"","user":{"id":"AQID","name":"a"}}"""
+            )
+        )
     }
 }

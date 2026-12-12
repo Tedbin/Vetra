@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
 @Composable
 fun SteamGuardScreen(
@@ -184,7 +185,7 @@ fun SteamGuardScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val chars = passphraseState.text.toString().toCharArray()
+                        val chars = passphraseState.text.toZeroizableCharArray()
                         passphraseState.clearText()
                         onSubmitMaFilePassphrase(chars)
                     },

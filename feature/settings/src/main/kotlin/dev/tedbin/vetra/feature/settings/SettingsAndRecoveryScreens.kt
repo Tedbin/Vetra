@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.HardwareKeystoreTier
+import dev.tedbin.vetra.core.session.contentEqualsConstantTime
+import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
 @Immutable
 data class SettingsUiState(
@@ -41,6 +43,7 @@ data class SettingsUiState(
     val autoLockBackgroundTimeoutSec: Int = 0,
     val activeVaultName: String = "Default Vault",
     val boundSafUriDisplay: String? = null,
+    val selectedRekeyKeyfileName: String? = null,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
@@ -54,6 +57,8 @@ fun SettingsScreen(
     onEnrollBiometric: () -> Unit,
     onDisableBiometric: () -> Unit,
     onRekeyMasterPassword: (newPasswordChars: CharArray, kdfPreset: KdfPreset) -> Unit,
+    onPickRekeyKeyfile: () -> Unit = {},
+    onClearRekeyKeyfile: () -> Unit = {},
     onClipboardDelayChanged: (Int) -> Unit,
     onAutoLockTimeoutChanged: (Int) -> Unit,
     onOpenAutofillSettings: () -> Unit,
@@ -188,19 +193,38 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = !state.isBusy, onClick = onPickRekeyKeyfile) {
+                            Text(state.selectedRekeyKeyfileName?.let { "Keyfile: $it" } ?: "Attach Keyfile (Optional)")
+                        }
+                        if (state.selectedRekeyKeyfileName != null) {
+                            OutlinedButton(enabled = !state.isBusy, onClick = onClearRekeyKeyfile) {
+                                Text("Clear")
+                            }
+                        }
+                    }
+                    Text(
+                        text = if (state.selectedRekeyKeyfileName == null) {
+                            "No keyfile attached: new composite key will use Master Password only."
+                        } else {
+                            "New composite key will require both Master Password and ${state.selectedRekeyKeyfileName}."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     rekeyValidationError?.let { err ->
                         Text(text = err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                     Button(
                         enabled = !state.isBusy,
                         onClick = {
-                            val pw = newPasswordState.text.toString()
-                            val confirm = confirmPasswordState.text.toString()
+                            val pwSeq = newPasswordState.text
+                            val confirmSeq = confirmPasswordState.text
                             when {
-                                pw.isEmpty() -> rekeyValidationError = "New password cannot be empty"
-                                pw != confirm -> rekeyValidationError = "Passwords do not match"
+                                pwSeq.isEmpty() -> rekeyValidationError = "New password cannot be empty"
+                                !pwSeq.contentEqualsConstantTime(confirmSeq) -> rekeyValidationError = "Passwords do not match"
                                 else -> {
-                                    val chars = pw.toCharArray()
+                                    val chars = pwSeq.toZeroizableCharArray()
                                     newPasswordState.clearText()
                                     confirmPasswordState.clearText()
                                     rekeyValidationError = null

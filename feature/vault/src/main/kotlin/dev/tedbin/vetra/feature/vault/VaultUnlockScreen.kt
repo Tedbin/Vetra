@@ -32,6 +32,8 @@ import dev.tedbin.vetra.core.designsystem.VetraGlassCard
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.model.KdfPreset
+import dev.tedbin.vetra.core.session.contentEqualsConstantTime
+import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
 @Composable
 fun VaultUnlockScreen(
@@ -107,7 +109,7 @@ fun VaultUnlockScreen(
                     Button(
                         enabled = !isUnlocking,
                         onClick = {
-                            val chars = passwordState.text.toString().toCharArray()
+                            val chars = passwordState.text.toZeroizableCharArray()
                             passwordState.clearText()
                             onUnlockWithPassword(chars)
                         },
@@ -199,14 +201,14 @@ private fun CreateVaultDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val pw = pwState.text.toString()
-                    val confirm = confirmState.text.toString()
+                    val pwSeq = pwState.text
+                    val confirmSeq = confirmState.text
                     when {
                         vaultName.isBlank() -> localError = "Vault name is required"
-                        pw.isEmpty() -> localError = "Master password is required"
-                        pw != confirm -> localError = "Passwords do not match"
+                        pwSeq.isEmpty() -> localError = "Master password is required"
+                        !pwSeq.contentEqualsConstantTime(confirmSeq) -> localError = "Passwords do not match"
                         else -> {
-                            val chars = pw.toCharArray()
+                            val chars = pwSeq.toZeroizableCharArray()
                             pwState.clearText()
                             confirmState.clearText()
                             onConfirm(vaultName.trim(), chars, selectedPreset)

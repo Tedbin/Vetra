@@ -1,6 +1,7 @@
 package dev.tedbin.vetra.feature.passkey
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.CancellationSignal
 import android.os.OutcomeReceiver
@@ -25,6 +26,7 @@ import androidx.credentials.provider.ProviderClearCredentialStateRequest
 import androidx.credentials.provider.PublicKeyCredentialEntry
 import dev.tedbin.vetra.core.dalverifier.DalVerifier
 import dev.tedbin.vetra.core.session.VaultSessionController
+import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -72,78 +74,25 @@ class VetraCredentialProviderService : CredentialProviderService() {
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val response = BeginGetCredentialResponse.Builder()
-                .setAuthenticationActions(
-                    listOf(AuthenticationAction("Unlock Vetra Vault", pi)),
-                )
+                .setAuthenticationActions(listOf(AuthenticationAction("Unlock Vetra Vault", pi)))
                 .build()
             callback.onResult(response)
             return
         }
 
         val job = serviceScope.launch {
-            val certSha256 = extractPrimaryCertSha256(callingAppInfo)
-            if (certSha256 == null) {
-                callback.onError(GetCredentialUnknownException("Unable to verify caller certificate"))
-                return@launch
+            val response = buildUnlockedBeginGetResponse(
+                context = this@VetraCredentialProviderService,
+                request = request,
+                handle = handle,
+                originResolver = originResolver,
+                isCancelled = { cancellationSignal.isCanceled },
+            )
+            if (response == null) {
+                callback.onError(GetCredentialUnknownException("Unable to verify caller certificate or cancelled"))
+            } else {
+                callback.onResult(response)
             }
-            val privilegedOrigin = resolvePrivilegedOrigin(callingAppInfo)
-            val entries = mutableListOf<PublicKeyCredentialEntry>()
-
-            for (option in request.beginGetCredentialOptions) {
-                if (cancellationSignal.isCanceled) {
-                    callback.onError(GetCredentialUnknownException("Cancelled"))
-                    return@launch
-                }
-                if (option !is BeginGetPublicKeyCredentialOption) continue
-                val parsedReq = parseGetRequestJson(option.requestJson) ?: continue
-                val resolvedOrigin = originResolver.resolve(
-                    rpId = parsedReq.rpId,
-                    callingPackageName = callingAppInfo.packageName,
-                    signingCertSha256Bytes = certSha256,
-                    privilegedOrigin = privilegedOrigin,
-                )
-                if (resolvedOrigin !is ResolvedPasskeyOrigin.Valid) continue
-
-                val matches = runCatching {
-                    handle.findPasskeys(resolvedOrigin.normalizedRpId, parsedReq.allowCredentialIds)
-                }.getOrDefault(emptyList())
-
-                for (match in matches.take(MAX_PASSKEY_ENTRIES - entries.size)) {
-                    val requestCode = 2100 + entries.size
-                    val intent = Intent(this@VetraCredentialProviderService, CredentialHardwareHostActivity::class.java).apply {
-                        putExtra(CredentialHardwareHostActivity.EXTRA_MODE, CredentialHardwareHostActivity.MODE_ASSERT)
-                        putExtra(CredentialHardwareHostActivity.EXTRA_ENTRY_UUID, match.entryUuid)
-                        putExtra(CredentialHardwareHostActivity.EXTRA_CREDENTIAL_ID, match.credentialIdB64Url)
-                        putExtra(CredentialHardwareHostActivity.EXTRA_VERIFIED_ORIGIN, resolvedOrigin.origin)
-                        putExtra(CredentialHardwareHostActivity.EXTRA_RP_ID, resolvedOrigin.normalizedRpId)
-                    }
-                    val pi = PendingIntent.getActivity(
-                        this@VetraCredentialProviderService,
-                        requestCode,
-                        intent,
-                        PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                    )
-                    val biometricData = BiometricPromptData.Builder()
-                        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                        .build()
-                    val entry = PublicKeyCredentialEntry.Builder(
-                        context = this@VetraCredentialProviderService,
-                        username = match.userName.ifBlank { match.rpId },
-                        pendingIntent = pi,
-                        beginGetPublicKeyCredentialOption = option,
-                    )
-                        .setDisplayName(match.userDisplayName.ifBlank { match.userName })
-                        .setBiometricPromptData(biometricData)
-                        .build()
-                    entries.add(entry)
-                }
-                if (entries.size >= MAX_PASSKEY_ENTRIES) break
-            }
-
-            val response = BeginGetCredentialResponse.Builder()
-                .setCredentialEntries(entries)
-                .build()
-            callback.onResult(response)
         }
         cancellationSignal.setOnCancelListener { job.cancel() }
     }
@@ -198,11 +147,15 @@ class VetraCredentialProviderService : CredentialProviderService() {
                 intent,
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
+            val biometricData = BiometricPromptData.Builder()
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .build()
             val createEntry = CreateEntry.Builder(
                 accountName = "Vetra Single-KDBX Vault",
                 pendingIntent = pi,
             )
                 .setDescription("Save passkey for ${resolved.normalizedRpId}")
+                .setBiometricPromptData(biometricData)
                 .build()
             callback.onResult(
                 BeginCreateCredentialResponse.Builder()
@@ -221,15 +174,6 @@ class VetraCredentialProviderService : CredentialProviderService() {
         callback.onResult(null)
     }
 
-    private fun extractPrimaryCertSha256(info: CallingAppInfo): ByteArray? = runCatching {
-        val signer = info.signingInfo.apkContentsSigners?.firstOrNull() ?: return null
-        MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())
-    }.getOrNull()
-
-    private fun resolvePrivilegedOrigin(info: CallingAppInfo): String? = runCatching {
-        info.getOrigin(TrustedBrowserRegistry.buildPrivilegedBrowserAllowlistJson())
-    }.getOrNull()
-
     internal data class ParsedGetRequest(
         val rpId: String,
         val allowCredentialIds: List<String>,
@@ -247,11 +191,90 @@ class VetraCredentialProviderService : CredentialProviderService() {
         @Volatile
         var unlockWithPasswordProvider: (suspend (CharArray) -> Result<Unit>)? = null
 
+        internal fun extractPrimaryCertSha256(info: CallingAppInfo): ByteArray? = runCatching {
+            val signer = info.signingInfo.apkContentsSigners?.firstOrNull() ?: return null
+            MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())
+        }.getOrNull()
+
+        internal fun resolvePrivilegedOrigin(info: CallingAppInfo): String? = runCatching {
+            info.getOrigin(TrustedBrowserRegistry.buildPrivilegedBrowserAllowlistJson())
+        }.getOrNull()
+
+        internal suspend fun buildUnlockedBeginGetResponse(
+            context: Context,
+            request: BeginGetCredentialRequest,
+            handle: VaultHandle,
+            originResolver: PasskeyOriginResolver,
+            isCancelled: () -> Boolean = { false },
+        ): BeginGetCredentialResponse? {
+            val callingAppInfo = request.callingAppInfo ?: return null
+            val certSha256 = extractPrimaryCertSha256(callingAppInfo) ?: return null
+            val privilegedOrigin = resolvePrivilegedOrigin(callingAppInfo)
+            val entries = mutableListOf<PublicKeyCredentialEntry>()
+
+            for (option in request.beginGetCredentialOptions) {
+                if (isCancelled()) return null
+                if (option !is BeginGetPublicKeyCredentialOption) continue
+                val parsedReq = parseGetRequestJson(option.requestJson) ?: continue
+                val resolvedOrigin = originResolver.resolve(
+                    rpId = parsedReq.rpId,
+                    callingPackageName = callingAppInfo.packageName,
+                    signingCertSha256Bytes = certSha256,
+                    privilegedOrigin = privilegedOrigin,
+                )
+                if (resolvedOrigin !is ResolvedPasskeyOrigin.Valid) continue
+
+                val matches = runCatching {
+                    handle.findPasskeys(resolvedOrigin.normalizedRpId, parsedReq.allowCredentialIds)
+                }.getOrDefault(emptyList())
+
+                for (match in matches.take(MAX_PASSKEY_ENTRIES - entries.size)) {
+                    val requestCode = 2100 + entries.size
+                    val intent = Intent(context, CredentialHardwareHostActivity::class.java).apply {
+                        putExtra(CredentialHardwareHostActivity.EXTRA_MODE, CredentialHardwareHostActivity.MODE_ASSERT)
+                        putExtra(CredentialHardwareHostActivity.EXTRA_ENTRY_UUID, match.entryUuid)
+                        putExtra(CredentialHardwareHostActivity.EXTRA_CREDENTIAL_ID, match.credentialIdB64Url)
+                        putExtra(CredentialHardwareHostActivity.EXTRA_VERIFIED_ORIGIN, resolvedOrigin.origin)
+                        putExtra(CredentialHardwareHostActivity.EXTRA_RP_ID, resolvedOrigin.normalizedRpId)
+                    }
+                    val pi = PendingIntent.getActivity(
+                        context,
+                        requestCode,
+                        intent,
+                        PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    )
+                    val biometricData = BiometricPromptData.Builder()
+                        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                        .build()
+                    val entry = PublicKeyCredentialEntry.Builder(
+                        context = context,
+                        username = match.userName.ifBlank { match.rpId },
+                        pendingIntent = pi,
+                        beginGetPublicKeyCredentialOption = option,
+                    )
+                        .setDisplayName(match.userDisplayName.ifBlank { match.userName })
+                        .setBiometricPromptData(biometricData)
+                        .build()
+                    entries.add(entry)
+                }
+                if (entries.size >= MAX_PASSKEY_ENTRIES) break
+            }
+
+            return BeginGetCredentialResponse.Builder()
+                .setCredentialEntries(entries)
+                .build()
+        }
+
         internal fun parseGetRequestJson(requestJson: String): ParsedGetRequest? {
-            val parsed = PasskeyWebAuthnBuilder.parseGetRequest(requestJson) ?: return null
+            val root = StrictWebAuthnJsonParser.parseObject(requestJson) ?: return null
+            val rpId = (root["rpId"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+            val allowCreds = (root["allowCredentials"] as? List<*>)
+                ?.mapNotNull { item -> (item as? Map<*, *>)?.get("id") as? String }
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
             return ParsedGetRequest(
-                rpId = parsed.rpId,
-                allowCredentialIds = parsed.allowCredentialIds,
+                rpId = rpId,
+                allowCredentialIds = allowCreds,
             )
         }
 

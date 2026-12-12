@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
+import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -67,8 +68,8 @@ fun EntryEditPresenter(
                         return@collect
                     }
                     isSaving = true
-                    val pwBytes = event.passwordChars?.concatToString()?.encodeToByteArray()
-                    val totpBytes = event.totpUriChars?.concatToString()?.encodeToByteArray()
+                    val pwBytes = event.passwordChars?.toZeroizableUtf8Bytes()
+                    val totpBytes = event.totpUriChars?.toZeroizableUtf8Bytes()
                     try {
                         val draft = EntryDraft(
                             groupUuid = event.groupUuid,

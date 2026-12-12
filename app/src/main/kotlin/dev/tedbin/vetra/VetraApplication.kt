@@ -10,6 +10,14 @@ import dev.tedbin.vetra.core.session.ScreenOffLockReceiver
 import dev.tedbin.vetra.feature.autofill.VetraAutofillService
 import dev.tedbin.vetra.feature.passkey.VetraCredentialProviderService
 import dev.zacsweers.metro.createGraph
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 class VetraApplication : Application() {
     val appGraph: VetraAppGraph by lazy { createGraph<VetraAppGraph>() }
@@ -22,6 +30,10 @@ class VetraApplication : Application() {
             diagnosticLog = appGraph.diagnosticLog,
         )
     }
+
+    private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var backgroundAutoLockJob: Job? = null
+    private val suppressNextBackgroundLock = AtomicBoolean(false)
     private var processScreenOffReceiver: ScreenOffLockReceiver? = null
 
     override fun onCreate() {
@@ -46,17 +58,51 @@ class VetraApplication : Application() {
 
         val receiver = ScreenOffLockReceiver(
             onScreenOffDrainAndLock = {
-                appGraph.diagnosticLog.record(DiagnosticCategory.SECURITY, "Process screen-off drain-and-lock")
-                runCatching {
-                    applicationContext.getSystemService(ClipboardManager::class.java)?.clearPrimaryClip()
-                }
-                VetraAttachmentProvider.revokeAllGrants(applicationContext)
-                val detached = appGraph.sessionController.detachUiSessionImmediate()
-                appGraph.sessionController.drainAndLock(detached, closeHandle = true)
+                lockVaultProcessWide("Process screen-off drain-and-lock")
             },
         )
         ScreenOffLockReceiver.register(this, receiver)
         processScreenOffReceiver = receiver
+    }
+
+    fun suppressNextBackgroundLockOnce() {
+        suppressNextBackgroundLock.set(true)
+    }
+
+    fun cancelBackgroundAutoLock() {
+        suppressNextBackgroundLock.set(false)
+        backgroundAutoLockJob?.cancel()
+        backgroundAutoLockJob = null
+    }
+
+    fun scheduleBackgroundAutoLock(timeoutSec: Int) {
+        if (suppressNextBackgroundLock.getAndSet(false)) {
+            return
+        }
+        backgroundAutoLockJob?.cancel()
+        if (timeoutSec <= 0) {
+            backgroundAutoLockJob = null
+            lockVaultProcessWide("Background immediate auto-lock")
+        } else {
+            backgroundAutoLockJob = processScope.launch {
+                delay(timeoutSec * 1000L)
+                lockVaultProcessWide("Background timeout auto-lock (${timeoutSec}s)")
+            }
+        }
+    }
+
+    fun lockVaultProcessWide(reason: String) {
+        backgroundAutoLockJob?.cancel()
+        backgroundAutoLockJob = null
+        appGraph.diagnosticLog.record(DiagnosticCategory.SECURITY, reason)
+        runCatching {
+            applicationContext.getSystemService(ClipboardManager::class.java)?.clearPrimaryClip()
+        }
+        VetraAttachmentProvider.revokeAllGrants(applicationContext)
+        val detached = appGraph.sessionController.detachUiSessionImmediate()
+        processScope.launch(Dispatchers.Default) {
+            appGraph.sessionController.drainAndLock(detached, closeHandle = true)
+        }
     }
 
     override fun onTerminate() {
@@ -65,6 +111,7 @@ class VetraApplication : Application() {
             receiver.close()
         }
         processScreenOffReceiver = null
+        processScope.cancel()
         super.onTerminate()
     }
 }

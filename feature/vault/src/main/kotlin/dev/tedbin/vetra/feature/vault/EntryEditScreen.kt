@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryKind
+import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import dev.tedbin.vetra.core.model.GroupSummary
 
 @Composable
@@ -225,8 +226,8 @@ fun EntryEditScreen(
             Button(
                 enabled = !state.isSaving && !isLoadingExisting,
                 onClick = {
-                    val pwChars = passwordState.text.toString().takeIf { it.isNotEmpty() }?.toCharArray()
-                    val totpChars = totpState.text.toString().takeIf { it.isNotEmpty() }?.toCharArray()
+                    val pwChars = if (passwordState.text.isNotEmpty()) passwordState.text.toZeroizableCharArray() else null
+                    val totpChars = if (totpState.text.isNotEmpty()) totpState.text.toZeroizableCharArray() else null
                     passwordState.clearText()
                     totpState.clearText()
                     val parsedUrls = urlsMultiline.lineSequence()

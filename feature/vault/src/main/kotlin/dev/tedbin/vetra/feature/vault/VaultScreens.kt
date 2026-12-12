@@ -314,7 +314,7 @@ private fun VaultEntryRow(
 @Composable
 fun VaultAdaptivePaneLayout(
     hasDetail: Boolean,
-    listPane: @Composable () -> Unit,
+    listPane: @Composable (isTwoPane: Boolean) -> Unit,
     detailPane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -322,14 +322,14 @@ fun VaultAdaptivePaneLayout(
         val isTwoPane = maxWidth >= 840.dp
         if (isTwoPane) {
             Row(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.weight(0.42f).fillMaxHeight()) { listPane() }
+                Box(modifier = Modifier.weight(0.42f).fillMaxHeight()) { listPane(true) }
                 VerticalDivider(modifier = Modifier.fillMaxHeight().padding(vertical = 8.dp))
                 Box(modifier = Modifier.weight(0.58f).fillMaxHeight()) { detailPane() }
             }
         } else if (hasDetail) {
             detailPane()
         } else {
-            listPane()
+            listPane(false)
         }
     }
 }
