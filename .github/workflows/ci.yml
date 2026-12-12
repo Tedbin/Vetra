@@ -1,0 +1,154 @@
+name: Vetra CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ANDROID_NDK_VERSION: "27.3.13750724"
+  ANDROID_COMPILE_SDK: "37"
+  ANDROID_BUILD_TOOLS: "37.0.0"
+
+jobs:
+  rust-core-and-native:
+    name: Rust Core Tests, Audit & 16KB Android NDK Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK ${{ env.ANDROID_NDK_VERSION }}
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "ndk;${ANDROID_NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: Install cargo-ndk, cargo-deny, and cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk,cargo-deny,cargo-audit
+
+      - name: Run Rust test/clippy/deny/audit, NDK cross-compile & UniFFI bindgen
+        run: ./scripts/build_rust_android.sh
+
+      - name: Upload native JNI libs and generated UniFFI bindings
+        uses: actions/upload-artifact@v4
+        with:
+          name: vetra-native-artifacts
+          path: |
+            core/vault-native/src/main/jniLibs/
+            core/vault-native/src/main/kotlin/
+          retention-days: 1
+
+  android-gates-and-apk:
+    name: Android Architecture Gates, Unit Tests & Release APK Verification
+    needs: rust-core-and-native
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download native JNI libs and UniFFI bindings
+        uses: actions/download-artifact@v4
+        with:
+          name: vetra-native-artifacts
+          path: core/vault-native/src/main
+
+      - name: Setup JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK platform, build-tools, and NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK_VERSION}"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Enforce single UI Kotlin file <= 450 lines
+        run: |
+          python3 - << 'EOF'
+          from pathlib import Path
+          root = Path(".")
+          max_lines, max_file = 0, ""
+          for base in ["app", "feature", "core/designsystem", "core/navigation"]:
+              for p in (root / base).rglob("*.kt"):
+                  if "/test/" in str(p) or "/androidTest/" in str(p):
+                      continue
+                  n = len(p.read_text().splitlines())
+                  if n > max_lines:
+                      max_lines, max_file = n, str(p)
+                  assert n <= 450, f"Exceeded 450-line ceiling: {p} ({n} lines)"
+          print(f"UI LOC gate passed: max={max_lines} ({max_file})")
+          EOF
+
+      - name: Verify module dependency boundaries & Configuration Cache reuse (x2)
+        run: |
+          ./gradlew verifyModuleDependencies --configuration-cache
+          ./gradlew verifyModuleDependencies --configuration-cache
+
+      - name: Run all 12 Android/JVM module unit test suites
+        run: |
+          ./gradlew \
+            :core:storage-saf:testDebugUnitTest \
+            :core:session:testDebugUnitTest \
+            :core:dal-verifier:testDebugUnitTest \
+            :core:navigation:testDebugUnitTest \
+            :core:designsystem:testDebugUnitTest \
+            :feature:vault:testDebugUnitTest \
+            :feature:autofill:testDebugUnitTest \
+            :feature:passkey-hardware:testDebugUnitTest \
+            :feature:passkey:testDebugUnitTest \
+            :feature:steam:testDebugUnitTest \
+            :feature:dedup:testDebugUnitTest \
+            :feature:settings:testDebugUnitTest \
+            --configuration-cache
+
+      - name: Build Debug & Release APKs (R8 Full Mode + Lint Vital + Baseline Profile)
+        run: ./gradlew :app:assembleDebug :app:assembleRelease --configuration-cache
+
+      - name: Verify Release APK (16KB ELF/ZIP, 0 debug sections, DWARF archive, zero path leaks)
+        run: python3 scripts/verify_release_apk.py
+
+      - name: Upload CI APK and native debug symbol artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vetra-ci-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release-unsigned.apk
+            app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          retention-days: 14

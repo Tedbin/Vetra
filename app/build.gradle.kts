@@ -4,6 +4,25 @@ plugins {
     alias(libs.plugins.metro)
 }
 
+val releaseKeystorePath = providers.environmentVariable("VETRA_KEYSTORE_PATH").orNull?.trim().orEmpty()
+val releaseKeystorePassword = providers.environmentVariable("VETRA_KEYSTORE_PASSWORD").orNull.orEmpty()
+val releaseKeyAlias = providers.environmentVariable("VETRA_KEY_ALIAS").orNull?.trim().orEmpty()
+val releaseKeyPassword = providers.environmentVariable("VETRA_KEY_PASSWORD").orNull.orEmpty()
+
+val hasReleaseSigningConfig = releaseKeystorePath.isNotEmpty()
+if (hasReleaseSigningConfig) {
+    val keystoreFile = file(releaseKeystorePath)
+    if (!keystoreFile.isFile) {
+        throw GradleException("VETRA_KEYSTORE_PATH does not point to an existing file: $releaseKeystorePath")
+    }
+    if (releaseKeystorePassword.isEmpty() || releaseKeyAlias.isEmpty() || releaseKeyPassword.isEmpty()) {
+        throw GradleException(
+            "Incomplete Release signing environment variables: VETRA_KEYSTORE_PATH is set, " +
+                "so VETRA_KEYSTORE_PASSWORD, VETRA_KEY_ALIAS, and VETRA_KEY_PASSWORD must all be non-empty.",
+        )
+    }
+}
+
 android {
     namespace = "dev.tedbin.vetra"
     compileSdk = 37
@@ -27,6 +46,20 @@ android {
         }
     }
 
+    if (hasReleaseSigningConfig) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -35,6 +68,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigningConfig) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

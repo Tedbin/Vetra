@@ -38,9 +38,23 @@ def zip_entry_data_offset(apk_path: Path, info: zipfile.ZipInfo) -> int:
         return info.header_offset + 30 + name_len + extra_len
 
 
+def resolve_apk_path(repo_root: Path) -> Path:
+    if len(sys.argv) > 1 and sys.argv[1].strip():
+        return Path(sys.argv[1]).resolve()
+    release_dir = repo_root / "app/build/outputs/apk/release"
+    candidates = [
+        release_dir / "app-release.apk",
+        release_dir / "app-release-unsigned.apk",
+    ]
+    existing = [c for c in candidates if c.is_file()]
+    if existing:
+        return max(existing, key=lambda c: c.stat().st_mtime)
+    return candidates[1]
+
+
 def main() -> int:
     repo_root = Path(__file__).resolve().parent.parent
-    apk_path = repo_root / "app/build/outputs/apk/release/app-release-unsigned.apk"
+    apk_path = resolve_apk_path(repo_root)
     symbols_zip = repo_root / "app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip"
 
     if not apk_path.is_file():
