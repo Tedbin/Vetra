@@ -229,3 +229,10 @@ pub struct SteamSessionTokens {
     pub access_token_utf8: Option<Vec<u8>>,
     pub refresh_token_utf8: Option<Vec<u8>>,
 }
+
+#[derive(Debug, Clone)]
+pub enum SteamTokenPatch {
+    Keep,
+    Set(Zeroizing<Vec<u8>>),
+    Clear,
+}

@@ -139,6 +139,17 @@ data class SteamSessionTokens(
     val refreshTokenUtf8: ByteArray?,
 )
 
+sealed interface SteamTokenPatch {
+    data object Keep : SteamTokenPatch
+    data class Set(val valueUtf8: ByteArray) : SteamTokenPatch {
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is Set && valueUtf8.contentEquals(other.valueUtf8))
+
+        override fun hashCode(): Int = valueUtf8.contentHashCode()
+    }
+    data object Clear : SteamTokenPatch
+}
+
 data class MergeReport(
     val addedEntries: Int,
     val updatedEntries: Int,

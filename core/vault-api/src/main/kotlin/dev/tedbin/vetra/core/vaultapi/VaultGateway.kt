@@ -15,6 +15,7 @@ import dev.tedbin.vetra.core.model.PasskeyRegistrationResult
 import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.model.SteamGuardMetadata
 import dev.tedbin.vetra.core.model.SteamSessionTokens
+import dev.tedbin.vetra.core.model.SteamTokenPatch
 
 interface VaultCancelToken : AutoCloseable {
     fun cancel()
@@ -123,8 +124,8 @@ interface VaultHandle : AutoCloseable {
     fun readSteamSessionTokens(entryUuid: String): SteamSessionTokens
     fun updateSteamSessionTokens(
         entryUuid: String,
-        accessTokenUtf8: ByteArray?,
-        refreshTokenUtf8: ByteArray?,
+        accessToken: SteamTokenPatch = SteamTokenPatch.Keep,
+        refreshToken: SteamTokenPatch = SteamTokenPatch.Keep,
     )
 
     // --- Persistence & Bidirectional Merge ---

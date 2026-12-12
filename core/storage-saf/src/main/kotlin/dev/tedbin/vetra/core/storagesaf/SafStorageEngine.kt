@@ -105,7 +105,8 @@ interface SafStorageEngine {
 
     fun allocateSnapshotPath(vaultId: String, txId: String): String
     fun allocateStagingPath(namePrefix: String): String
+    fun releaseStagingPath(path: String) = Unit
     suspend fun pruneSnapshots(vaultId: String, keepRecentCount: Int = 2)
     suspend fun clearVaultSnapshots(vaultId: String, keepPaths: Set<String> = emptySet())
-    suspend fun sweepStagingDirectory()
+    suspend fun sweepStagingDirectory(exemptPaths: Set<String> = emptySet())
 }

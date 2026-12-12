@@ -427,6 +427,23 @@ pub struct SteamSessionTokens {
     pub refresh_token_utf8: Option<Vec<u8>>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum SteamTokenPatch {
+    Keep,
+    Set { value_utf8: Vec<u8> },
+    Clear,
+}
+
+impl From<SteamTokenPatch> for vetra_core::SteamTokenPatch {
+    fn from(value: SteamTokenPatch) -> Self {
+        match value {
+            SteamTokenPatch::Keep => Self::Keep,
+            SteamTokenPatch::Set { value_utf8 } => Self::Set(Zeroizing::new(value_utf8)),
+            SteamTokenPatch::Clear => Self::Clear,
+        }
+    }
+}
+
 impl From<vetra_core::SteamSessionTokens> for SteamSessionTokens {
     fn from(v: vetra_core::SteamSessionTokens) -> Self {
         Self {
@@ -831,13 +848,11 @@ impl VaultHandle {
     pub fn update_steam_session_tokens(
         &self,
         entry_uuid: String,
-        access_token_utf8: Option<Vec<u8>>,
-        refresh_token_utf8: Option<Vec<u8>>,
+        access_token: SteamTokenPatch,
+        refresh_token: SteamTokenPatch,
     ) -> Result<(), VetraError> {
-        let access_token_utf8 = access_token_utf8.map(Zeroizing::new);
-        let refresh_token_utf8 = refresh_token_utf8.map(Zeroizing::new);
         self.inner
-            .update_steam_session_tokens(entry_uuid, access_token_utf8, refresh_token_utf8)
+            .update_steam_session_tokens(entry_uuid, access_token.into(), refresh_token.into())
             .map_err(Into::into)
     }
 

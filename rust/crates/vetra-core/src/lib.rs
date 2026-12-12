@@ -1444,8 +1444,8 @@ impl VaultHandle {
     pub fn update_steam_session_tokens(
         &self,
         entry_uuid: String,
-        access_token_utf8: Option<Zeroizing<Vec<u8>>>,
-        refresh_token_utf8: Option<Zeroizing<Vec<u8>>>,
+        access_token: SteamTokenPatch,
+        refresh_token: SteamTokenPatch,
     ) -> Result<(), VetraError> {
         let mut guard = self.write_guard()?;
         let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
@@ -1456,28 +1456,47 @@ impl VaultHandle {
             .entry_mut(entry_id)
             .ok_or(VetraError::EntryNotFound)?;
 
-        match access_token_utf8 {
-            Some(bytes) if !bytes.is_empty() => {
+        let mut modified = false;
+        match access_token {
+            SteamTokenPatch::Keep => {}
+            SteamTokenPatch::Set(bytes) => {
+                if bytes.is_empty() {
+                    return Err(VetraError::InvalidMaFile(
+                        "access_token cannot be empty; use Clear to remove".to_owned(),
+                    ));
+                }
                 let s = std::str::from_utf8(&bytes)
                     .map_err(|_| VetraError::InvalidMaFile("access_token not UTF-8".to_owned()))?;
                 entry.set_protected(FIELD_STEAM_ACCESS_TOKEN, s);
+                modified = true;
             }
-            _ => {
+            SteamTokenPatch::Clear => {
                 entry.fields.remove(FIELD_STEAM_ACCESS_TOKEN);
+                modified = true;
             }
         }
-        match refresh_token_utf8 {
-            Some(bytes) if !bytes.is_empty() => {
+        match refresh_token {
+            SteamTokenPatch::Keep => {}
+            SteamTokenPatch::Set(bytes) => {
+                if bytes.is_empty() {
+                    return Err(VetraError::InvalidMaFile(
+                        "refresh_token cannot be empty; use Clear to remove".to_owned(),
+                    ));
+                }
                 let s = std::str::from_utf8(&bytes)
                     .map_err(|_| VetraError::InvalidMaFile("refresh_token not UTF-8".to_owned()))?;
                 entry.set_protected(FIELD_STEAM_REFRESH_TOKEN, s);
+                modified = true;
             }
-            _ => {
+            SteamTokenPatch::Clear => {
                 entry.fields.remove(FIELD_STEAM_REFRESH_TOKEN);
+                modified = true;
             }
         }
-        entry.times.last_modification = Some(Times::now());
-        self.bump_dirty();
+        if modified {
+            entry.times.last_modification = Some(Times::now());
+            self.bump_dirty();
+        }
         Ok(())
     }
 
@@ -1770,6 +1789,20 @@ fn apply_draft_to_entry(
     entry.tags = draft.tags.clone();
     apply_entry_icon(entry, draft.icon_key.as_deref());
 
+    let removed_custom_keys: Vec<String> = entry
+        .fields
+        .keys()
+        .filter(|k| {
+            !is_managed_system_field(k)
+                && !draft.plain_custom_fields.contains_key(k.as_str())
+                && !draft.protected_custom_fields_utf8.contains_key(k.as_str())
+        })
+        .cloned()
+        .collect();
+    for k in removed_custom_keys {
+        entry.fields.remove(&k);
+    }
+
     for (k, v) in &draft.plain_custom_fields {
         entry.set_unprotected(k, v);
     }
@@ -1780,6 +1813,22 @@ fn apply_draft_to_entry(
         entry.set_protected(k, v_str);
     }
     Ok(())
+}
+
+fn is_managed_system_field(key: &str) -> bool {
+    matches!(
+        key,
+        "Title"
+            | "UserName"
+            | "Password"
+            | "URL"
+            | "Notes"
+            | "otp"
+            | "TOTP Seed"
+            | "TOTP Settings"
+    ) || key.starts_with("KP2A_URL_")
+        || key.starts_with("KPEX_PASSKEY_")
+        || key.starts_with("VETRA_")
 }
 
 fn entry_to_summary(entry: &EntryRef<'_>) -> EntrySummary {
@@ -2175,6 +2224,89 @@ mod tests {
         let read_back = std::fs::read(&dst_path).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(read_back.len(), payload.len());
         assert_eq!(read_back, payload);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_entry_deletes_removed_custom_fields_while_preserving_system_fields() {
+        let dir = std::env::temp_dir().join(format!("vetra_custom_del_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+        let path = dir.join("vault.kdbx");
+        let token = CancelToken::new();
+        let handle = create_empty_kdbx_to_path(
+            &path.to_string_lossy(),
+            "CustomDel",
+            Zeroizing::new(b"pw".to_vec()),
+            None,
+            KdfPreset::Argon2idBalanced,
+            &token,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let root_uuid = handle.list_groups().unwrap_or_default()[0].uuid.clone();
+
+        let mut plain = std::collections::HashMap::new();
+        plain.insert("Env".to_owned(), "prod".to_owned());
+        plain.insert("KeepMe".to_owned(), "yes".to_owned());
+        let mut prot = std::collections::HashMap::new();
+        prot.insert("ApiKey".to_owned(), Zeroizing::new(b"secret-1".to_vec()));
+
+        let entry_uuid = handle
+            .create_entry(EntryDraft {
+                group_uuid: root_uuid.clone(),
+                kind: EntryKind::Login,
+                title: "Service".to_owned(),
+                username: "ops".to_owned(),
+                password_utf8: Some(Zeroizing::new(b"pw1".to_vec())),
+                totp_uri_utf8: Some(Zeroizing::new(
+                    b"otpauth://totp/Service:ops?secret=JBSWY3DPEHPK3PXP".to_vec(),
+                )),
+                urls: vec!["https://service.example".to_owned()],
+                tags: vec![],
+                notes: String::new(),
+                is_favorite: true,
+                icon_key: None,
+                plain_custom_fields: plain,
+                protected_custom_fields_utf8: prot,
+            })
+            .unwrap_or_else(|e| panic!("{e}"));
+
+        let mut updated_plain = std::collections::HashMap::new();
+        updated_plain.insert("KeepMe".to_owned(), "still-yes".to_owned());
+        handle
+            .update_entry(
+                entry_uuid.clone(),
+                EntryDraft {
+                    group_uuid: root_uuid,
+                    kind: EntryKind::Login,
+                    title: "Service".to_owned(),
+                    username: "ops".to_owned(),
+                    password_utf8: None,
+                    totp_uri_utf8: None,
+                    urls: vec!["https://service.example".to_owned()],
+                    tags: vec![],
+                    notes: String::new(),
+                    is_favorite: true,
+                    icon_key: None,
+                    plain_custom_fields: updated_plain,
+                    protected_custom_fields_utf8: std::collections::HashMap::new(),
+                },
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+
+        let detail = handle
+            .get_entry_detail(entry_uuid)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let keys: std::collections::HashSet<&str> = detail
+            .custom_fields
+            .iter()
+            .map(|f| f.key.as_str())
+            .collect();
+        assert!(keys.contains("KeepMe"));
+        assert!(!keys.contains("Env"), "removed plain custom field should be deleted");
+        assert!(!keys.contains("ApiKey"), "removed protected custom field should be deleted");
+        assert!(detail.summary.has_totp, "managed TOTP fields must be preserved");
+        assert!(detail.summary.is_favorite, "managed VETRA_FAVORITE field must be preserved");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

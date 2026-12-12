@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vetra_core::{
+    SteamTokenPatch,
     CancelToken, EntryDraft, EntryKind, SecretFieldKey, VetraError, create_empty_kdbx_to_path,
     inspect_kdbx_header, open_kdbx_from_path, open_kdbx_with_composite_key_from_path,
 };
@@ -432,8 +433,8 @@ fn passkey_steam_and_bidirectional_conflict_merge_end_to_end() {
     local
         .update_steam_session_tokens(
             steam_uuid.clone(),
-            Some(Zeroizing::new(b"access-tok".to_vec())),
-            Some(Zeroizing::new(b"refresh-tok".to_vec())),
+            SteamTokenPatch::Set(Zeroizing::new(b"access-tok".to_vec())),
+            SteamTokenPatch::Set(Zeroizing::new(b"refresh-tok".to_vec())),
         )
         .unwrap_or_else(|e| panic!("{e}"));
     let tokens = local
@@ -441,6 +442,34 @@ fn passkey_steam_and_bidirectional_conflict_merge_end_to_end() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(tokens.access_token_utf8, Some(b"access-tok".to_vec()));
     assert_eq!(tokens.refresh_token_utf8, Some(b"refresh-tok".to_vec()));
+
+    // Rotate access_token only while keeping refresh_token intact
+    local
+        .update_steam_session_tokens(
+            steam_uuid.clone(),
+            SteamTokenPatch::Set(Zeroizing::new(b"access-tok-v2".to_vec())),
+            SteamTokenPatch::Keep,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+    let tokens_kept = local
+        .read_steam_session_tokens(steam_uuid.clone())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(tokens_kept.access_token_utf8, Some(b"access-tok-v2".to_vec()));
+    assert_eq!(tokens_kept.refresh_token_utf8, Some(b"refresh-tok".to_vec()));
+
+    // Explicitly clear access_token while keeping refresh_token intact
+    local
+        .update_steam_session_tokens(
+            steam_uuid.clone(),
+            SteamTokenPatch::Clear,
+            SteamTokenPatch::Keep,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+    let tokens_cleared = local
+        .read_steam_session_tokens(steam_uuid.clone())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(tokens_cleared.access_token_utf8, None);
+    assert_eq!(tokens_cleared.refresh_token_utf8, Some(b"refresh-tok".to_vec()));
 
     let exported = local
         .export_steam_mafile(steam_uuid.clone())

@@ -170,7 +170,7 @@ class VaultWriteThroughManager(
                                 newPendingWal = newWal,
                             )
                         } finally {
-                            File(remoteStaging).delete()
+                            storageEngine.releaseStagingPath(remoteStaging)
                         }
                     } else {
                         syncScheduler.enqueueExpeditedSync(vaultId)
@@ -210,7 +210,7 @@ class VaultWriteThroughManager(
                 }
                 UnlockOutcome.UnlockedClean(handle, remoteMeta)
             } finally {
-                File(stagingPath).delete()
+                storageEngine.releaseStagingPath(stagingPath)
             }
         }
     }
@@ -283,7 +283,7 @@ class VaultWriteThroughManager(
                             gateway.copyRemoteToLocal(targetSafUri, mergeStaging)
                             handle.mergeKdbxFromPath(mergeStaging, cancelToken)
                         } finally {
-                            File(mergeStaging).delete()
+                            storageEngine.releaseStagingPath(mergeStaging)
                         }
                     }
 

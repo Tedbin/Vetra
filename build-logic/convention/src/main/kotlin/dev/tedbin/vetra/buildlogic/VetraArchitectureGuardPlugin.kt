@@ -346,8 +346,19 @@ internal object ArchitectureGuardRules {
         resolved.forEach { comp ->
             when (val id = comp.id) {
                 is ProjectComponentIdentifier -> {
-                    if (id.projectPath != modulePath && id.projectPath == ":core:vault-native" && modulePath != ":app") {
-                        violations += "Runtime-classpath violation ($configName): $modulePath must not resolve :core:vault-native"
+                    val targetPath = id.projectPath
+                    if (targetPath != modulePath) {
+                        if (targetPath == ":core:vault-native" && modulePath != ":app") {
+                            violations += "Runtime-classpath violation ($configName): $modulePath must not resolve :core:vault-native"
+                        }
+                        if (modulePath in domainModules &&
+                            (targetPath == ":core:designsystem" ||
+                                targetPath == ":core:navigation" ||
+                                targetPath == ":core:icon-loader" ||
+                                targetPath.startsWith(":feature:"))
+                        ) {
+                            violations += "Domain runtime-classpath violation ($configName): $modulePath resolves $targetPath"
+                        }
                     }
                 }
                 is ModuleComponentIdentifier -> {

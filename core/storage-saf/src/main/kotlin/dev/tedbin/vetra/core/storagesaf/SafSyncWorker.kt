@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.annotation.VisibleForTesting
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -20,6 +21,7 @@ import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Process-wide synchronization runtime shared between [SafSyncWorker] and foreground
@@ -30,18 +32,52 @@ import java.security.MessageDigest
  */
 object SafSyncRuntime {
     private val sharedSafSyncMutex = Mutex()
+    private val runningVaults = ConcurrentHashMap.newKeySet<String>()
+    private val followUpQueued = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
     var eventListener: SafSyncEventListener? = null
 
+    @VisibleForTesting
     @Volatile
     var storageEngineOverride: SafStorageEngine? = null
 
+    @VisibleForTesting
     @Volatile
     var gatewayOverride: SafDocumentGateway? = null
 
     suspend fun <T> withSafSyncLock(block: suspend () -> T): T =
         sharedSafSyncMutex.withLock { block() }
+
+    /**
+     * Computes deduplicated [ExistingWorkPolicy] for [vaultId]:
+     * - When no worker is actively running for [vaultId], uses [ExistingWorkPolicy.REPLACE]
+     *   so rapid bursts replace any queued work without piling up chains.
+     * - When a worker IS actively running, queues at most one [ExistingWorkPolicy.APPEND_OR_REPLACE]
+     *   follow-up (returning `null` if one is already queued) so in-flight uploads are never
+     *   cancelled and trailing writes are never dropped.
+     */
+    internal fun nextEnqueuePolicy(vaultId: String): ExistingWorkPolicy? {
+        return if (vaultId in runningVaults) {
+            if (followUpQueued.add(vaultId)) ExistingWorkPolicy.APPEND_OR_REPLACE else null
+        } else {
+            followUpQueued.remove(vaultId)
+            ExistingWorkPolicy.REPLACE
+        }
+    }
+
+    internal fun onWorkerStarted(vaultId: String) {
+        runningVaults.add(vaultId)
+        followUpQueued.remove(vaultId)
+    }
+
+    internal fun onWorkerFinished(vaultId: String) {
+        runningVaults.remove(vaultId)
+    }
+
+    internal fun onSyncCancelled(vaultId: String) {
+        followUpQueued.remove(vaultId)
+    }
 }
 
 /**
@@ -144,18 +180,20 @@ class WorkManagerSafSyncScheduler(
     private val context: Context,
 ) : SafSyncScheduler {
     override fun enqueueExpeditedSync(vaultId: String) {
+        val policy = SafSyncRuntime.nextEnqueuePolicy(vaultId) ?: return
         val request = OneTimeWorkRequestBuilder<SafSyncWorker>()
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setInputData(Data.Builder().putString(SafSyncWorker.KEY_VAULT_ID, vaultId).build())
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             uniqueWorkName(vaultId),
-            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            policy,
             request,
         )
     }
 
     override fun cancelSync(vaultId: String) {
+        SafSyncRuntime.onSyncCancelled(vaultId)
         WorkManager.getInstance(context).cancelUniqueWork(uniqueWorkName(vaultId))
     }
 
@@ -177,6 +215,8 @@ class SafSyncWorker(
     override suspend fun doWork(): Result {
         val vaultId = inputData.getString(KEY_VAULT_ID) ?: return Result.failure()
         return SafSyncRuntime.withSafSyncLock {
+            SafSyncRuntime.onWorkerStarted(vaultId)
+            try {
             val storage = SafSyncRuntime.storageEngineOverride
                 ?: FileBackedSafStorageEngine(applicationContext.filesDir)
             val gateway = SafSyncRuntime.gatewayOverride
@@ -192,6 +232,9 @@ class SafSyncWorker(
                 is SafSyncResult.PermissionLost,
                 -> Result.success()
                 is SafSyncResult.RetryableFailure -> Result.retry()
+            }
+            } finally {
+                SafSyncRuntime.onWorkerFinished(vaultId)
             }
         }
     }

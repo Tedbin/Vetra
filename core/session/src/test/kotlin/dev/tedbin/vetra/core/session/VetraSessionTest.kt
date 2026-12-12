@@ -14,6 +14,7 @@ import dev.tedbin.vetra.core.model.PasskeyRegistrationResult
 import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.model.SteamGuardMetadata
 import dev.tedbin.vetra.core.model.SteamSessionTokens
+import dev.tedbin.vetra.core.model.SteamTokenPatch
 import dev.tedbin.vetra.core.vaultapi.VaultCancelToken
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.CompletableDeferred
@@ -248,8 +249,8 @@ internal open class StubVaultHandle : VaultHandle {
         SteamSessionTokens(null, null)
     override fun updateSteamSessionTokens(
         entryUuid: String,
-        accessTokenUtf8: ByteArray?,
-        refreshTokenUtf8: ByteArray?,
+        accessToken: SteamTokenPatch,
+        refreshToken: SteamTokenPatch,
     ) = Unit
     override fun encodeKdbxToPath(outputCiphertextPath: String, cancelToken: VaultCancelToken) = Unit
     override fun verifyEncodedKdbxFile(candidateCiphertextPath: String, cancelToken: VaultCancelToken) = Unit

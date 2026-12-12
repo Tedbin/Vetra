@@ -17,6 +17,7 @@ import dev.tedbin.vetra.core.model.PasskeyRegistrationResult
 import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.model.SteamGuardMetadata
 import dev.tedbin.vetra.core.model.SteamSessionTokens
+import dev.tedbin.vetra.core.model.SteamTokenPatch
 import dev.tedbin.vetra.core.model.VaultErrorCode
 import dev.tedbin.vetra.core.model.VaultException
 import dev.tedbin.vetra.core.vaultapi.VaultCancelToken
@@ -455,13 +456,23 @@ private class NativeVaultHandleAdapter(
 
     override fun updateSteamSessionTokens(
         entryUuid: String,
-        accessTokenUtf8: ByteArray?,
-        refreshTokenUtf8: ByteArray?,
+        accessToken: SteamTokenPatch,
+        refreshToken: SteamTokenPatch,
     ) {
-        val atCopy = accessTokenUtf8?.copyOf()
-        val rtCopy = refreshTokenUtf8?.copyOf()
+        val atCopy = (accessToken as? SteamTokenPatch.Set)?.valueUtf8?.copyOf()
+        val rtCopy = (refreshToken as? SteamTokenPatch.Set)?.valueUtf8?.copyOf()
+        val nativeAt = when (accessToken) {
+            SteamTokenPatch.Keep -> uniffi.vetra_core.SteamTokenPatch.Keep
+            is SteamTokenPatch.Set -> uniffi.vetra_core.SteamTokenPatch.Set(atCopy!!)
+            SteamTokenPatch.Clear -> uniffi.vetra_core.SteamTokenPatch.Clear
+        }
+        val nativeRt = when (refreshToken) {
+            SteamTokenPatch.Keep -> uniffi.vetra_core.SteamTokenPatch.Keep
+            is SteamTokenPatch.Set -> uniffi.vetra_core.SteamTokenPatch.Set(rtCopy!!)
+            SteamTokenPatch.Clear -> uniffi.vetra_core.SteamTokenPatch.Clear
+        }
         try {
-            mapErrors { native.updateSteamSessionTokens(entryUuid, atCopy, rtCopy) }
+            mapErrors { native.updateSteamSessionTokens(entryUuid, nativeAt, nativeRt) }
         } finally {
             atCopy?.fill(0)
             rtCopy?.fill(0)

@@ -7,7 +7,9 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.channels.FileChannel
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.util.Properties
 import java.util.UUID
@@ -167,7 +169,17 @@ class FileBackedSafStorageEngine(
 
     override fun allocateStagingPath(namePrefix: String): String {
         val file = File(stagingDir, "${sanitizeId(namePrefix)}_${UUID.randomUUID()}.kdbx")
+        activeStagingPaths.add(normalizePath(file))
         return file.absolutePath
+    }
+
+    override fun releaseStagingPath(path: String) {
+        val file = File(path)
+        try {
+            file.delete()
+        } finally {
+            activeStagingPaths.remove(normalizePath(file))
+        }
     }
 
     override suspend fun pruneSnapshots(vaultId: String, keepRecentCount: Int) = metadataMutex.withLock {
@@ -201,8 +213,14 @@ class FileBackedSafStorageEngine(
         }
     }
 
-    override suspend fun sweepStagingDirectory() {
-        stagingDir.listFiles()?.forEach { it.delete() }
+    override suspend fun sweepStagingDirectory(exemptPaths: Set<String>) {
+        val normalizedExempt = exemptPaths.mapTo(HashSet()) { normalizePath(File(it)) }
+        stagingDir.listFiles()?.forEach { file ->
+            val key = normalizePath(file)
+            if (key !in activeStagingPaths && key !in normalizedExempt) {
+                file.delete()
+            }
+        }
     }
 
     private fun readBaselineUnlocked(): VaultBaseline? {
@@ -290,6 +308,7 @@ class FileBackedSafStorageEngine(
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+            fsyncParentDirectory(target.parentFile)
         } catch (t: Throwable) {
             tmp.delete()
             throw t
@@ -299,11 +318,28 @@ class FileBackedSafStorageEngine(
     private fun sanitizeId(raw: String): String =
         raw.replace(Regex("[^A-Za-z0-9._-]"), "_").take(96)
 
+    private fun fsyncParentDirectory(dir: File?) {
+        if (dir == null || !dir.isDirectory) return
+        try {
+            FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { channel ->
+                channel.force(true)
+            }
+        } catch (_: UnsupportedOperationException) {
+            // Filesystem does not support directory channel fsync.
+        } catch (_: java.nio.file.AccessDeniedException) {
+            // Non-POSIX filesystem (e.g. Windows) disallows opening directory channels.
+        }
+    }
+
     private companion object {
         private val dirMutexes = ConcurrentHashMap<String, Mutex>()
+        private val activeStagingPaths = ConcurrentHashMap.newKeySet<String>()
+
+        private fun normalizePath(file: File): String =
+            runCatching { file.canonicalFile.absolutePath }.getOrElse { file.absolutePath }
 
         private fun mutexForDir(dir: File): Mutex {
-            val key = runCatching { dir.canonicalFile.absolutePath }.getOrElse { dir.absolutePath }
+            val key = normalizePath(dir)
             return dirMutexes.computeIfAbsent(key) { Mutex() }
         }
     }

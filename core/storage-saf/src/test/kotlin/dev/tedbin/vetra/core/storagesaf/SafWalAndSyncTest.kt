@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.core.storagesaf
 
+import androidx.work.ExistingWorkPolicy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -276,6 +277,38 @@ class SafWalAndSyncTest {
         val result = SafUploadCoordinator(storage, gateway).uploadPendingWal(vaultId)
         assertTrue("Expected PermissionLost, got $result", result is SafSyncResult.PermissionLost)
         assertFalse((result as SafSyncResult.PermissionLost).isCrossProfileOrPrivateSpace)
+    }
+
+    @Test
+    fun sweepStagingDirectoryExemptsActiveAndExplicitStagingPaths() = runTest {
+        val storage = FileBackedSafStorageEngine(tempFolder.newFolder())
+        val activePath = storage.allocateStagingPath("unlock_active")
+        File(activePath).writeBytes("active-staging".toByteArray())
+        val orphanFile = File(File(activePath).parentFile, "stale_orphan.kdbx")
+        orphanFile.writeBytes("stale".toByteArray())
+
+        storage.sweepStagingDirectory()
+        assertTrue("Active staging path must survive sweep", File(activePath).isFile)
+        assertFalse("Orphan staging file must be deleted by sweep", orphanFile.exists())
+
+        storage.releaseStagingPath(activePath)
+        assertFalse("Released staging path should be deleted", File(activePath).exists())
+    }
+
+    @Test
+    fun safSyncRuntimeDeduplicatesEnqueuePolicyWhileWorkerRunning() {
+        val v = "vault_dedup_test"
+        try {
+            assertEquals(ExistingWorkPolicy.REPLACE, SafSyncRuntime.nextEnqueuePolicy(v))
+            SafSyncRuntime.onWorkerStarted(v)
+            assertEquals(ExistingWorkPolicy.APPEND_OR_REPLACE, SafSyncRuntime.nextEnqueuePolicy(v))
+            assertEquals(null, SafSyncRuntime.nextEnqueuePolicy(v))
+            SafSyncRuntime.onWorkerFinished(v)
+            assertEquals(ExistingWorkPolicy.REPLACE, SafSyncRuntime.nextEnqueuePolicy(v))
+        } finally {
+            SafSyncRuntime.onWorkerFinished(v)
+            SafSyncRuntime.onSyncCancelled(v)
+        }
     }
 }
 
