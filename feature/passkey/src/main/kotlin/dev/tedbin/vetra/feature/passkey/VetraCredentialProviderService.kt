@@ -34,14 +34,6 @@ import java.security.MessageDigest
 
 /**
  * Android 15–17 CredentialProviderService for Passkeys (Single-KDBX `KPEX_PASSKEY_*`).
- *
- * Security & performance invariants:
- * - Strictly parses WebAuthn `requestJson` using a depth-bounded JSON parser (never regex).
- * - Verifies `callingAppInfo` (package, SHA-256 signing cert, privileged browser origin or DAL)
- *   via [PasskeyOriginResolver] before disclosing any passkeys or allowing passkey creation.
- * - Hot state (vault unlocked): returns up to [MAX_PASSKEY_ENTRIES] (12) `PublicKeyCredentialEntry`
- *   items with `BiometricPromptData` (BIOMETRIC_STRONG) and unique `PendingIntent` request codes.
- * - Cold state (vault locked): returns a single `AuthenticationAction` to unlock the vault.
  */
 class VetraCredentialProviderService : CredentialProviderService() {
 
@@ -121,6 +113,7 @@ class VetraCredentialProviderService : CredentialProviderService() {
                     val intent = Intent(this@VetraCredentialProviderService, CredentialHardwareHostActivity::class.java).apply {
                         putExtra(CredentialHardwareHostActivity.EXTRA_MODE, CredentialHardwareHostActivity.MODE_ASSERT)
                         putExtra(CredentialHardwareHostActivity.EXTRA_ENTRY_UUID, match.entryUuid)
+                        putExtra(CredentialHardwareHostActivity.EXTRA_CREDENTIAL_ID, match.credentialIdB64Url)
                         putExtra(CredentialHardwareHostActivity.EXTRA_VERIFIED_ORIGIN, resolvedOrigin.origin)
                         putExtra(CredentialHardwareHostActivity.EXTRA_RP_ID, resolvedOrigin.normalizedRpId)
                     }
@@ -248,14 +241,18 @@ class VetraCredentialProviderService : CredentialProviderService() {
         @Volatile
         var sessionProvider: (() -> VaultSessionController?)? = null
 
+        @Volatile
+        var persistMutationProvider: (suspend () -> Unit)? = null
+
+        @Volatile
+        var unlockWithPasswordProvider: (suspend (CharArray) -> Result<Unit>)? = null
+
         internal fun parseGetRequestJson(requestJson: String): ParsedGetRequest? {
-            val root = StrictWebAuthnJsonParser.parseObject(requestJson) ?: return null
-            val rpId = root["rpId"] as? String ?: return null
-            val allowCreds = (root["allowCredentials"] as? List<*>)
-                ?.mapNotNull { item -> (item as? Map<*, *>)?.get("id") as? String }
-                ?.filter { it.isNotBlank() }
-                .orEmpty()
-            return ParsedGetRequest(rpId = rpId, allowCredentialIds = allowCreds)
+            val parsed = PasskeyWebAuthnBuilder.parseGetRequest(requestJson) ?: return null
+            return ParsedGetRequest(
+                rpId = parsed.rpId,
+                allowCredentialIds = parsed.allowCredentialIds,
+            )
         }
 
         internal fun parseCreateRpIdFromRequestJson(requestJson: String): String? {
@@ -266,136 +263,5 @@ class VetraCredentialProviderService : CredentialProviderService() {
 
         internal fun extractRpIdFromRequestJson(requestJson: String): String? =
             parseGetRequestJson(requestJson)?.rpId ?: parseCreateRpIdFromRequestJson(requestJson)
-    }
-}
-
-private class StrictWebAuthnJsonParser(
-    private val src: String,
-    private val maxDepth: Int = 16,
-) {
-    private var pos = 0
-
-    fun parseValue(depth: Int = 0): Any? {
-        if (depth > maxDepth) error("JSON depth exceeded")
-        skipWs()
-        if (pos >= src.length) error("EOF")
-        return when (src[pos]) {
-            '{' -> parseObj(depth + 1)
-            '[' -> parseArr(depth + 1)
-            '"' -> parseStr()
-            't' -> parseLit("true", true)
-            'f' -> parseLit("false", false)
-            'n' -> parseLit("null", null)
-            else -> parseNum()
-        }
-    }
-
-    private fun parseObj(depth: Int): Map<String, Any?> {
-        expect('{')
-        val map = LinkedHashMap<String, Any?>()
-        skipWs()
-        if (peek() == '}') {
-            pos++
-            return map
-        }
-        while (true) {
-            skipWs()
-            val k = parseStr()
-            skipWs()
-            expect(':')
-            map[k] = parseValue(depth)
-            skipWs()
-            when (peek()) {
-                ',' -> pos++
-                '}' -> {
-                    pos++
-                    return map
-                }
-                else -> error("Expected ',' or '}'")
-            }
-        }
-    }
-
-    private fun parseArr(depth: Int): List<Any?> {
-        expect('[')
-        val list = mutableListOf<Any?>()
-        skipWs()
-        if (peek() == ']') {
-            pos++
-            return list
-        }
-        while (true) {
-            list.add(parseValue(depth))
-            skipWs()
-            when (peek()) {
-                ',' -> pos++
-                ']' -> {
-                    pos++
-                    return list
-                }
-                else -> error("Expected ',' or ']'")
-            }
-        }
-    }
-
-    private fun parseStr(): String {
-        expect('"')
-        val sb = StringBuilder()
-        while (pos < src.length) {
-            when (val ch = src[pos++]) {
-                '"' -> return sb.toString()
-                '\\' -> {
-                    if (pos >= src.length) error("Unterminated escape")
-                    when (val esc = src[pos++]) {
-                        '"', '\\', '/' -> sb.append(esc)
-                        'b' -> sb.append('\b')
-                        'f' -> sb.append('\u000C')
-                        'n' -> sb.append('\n')
-                        'r' -> sb.append('\r')
-                        't' -> sb.append('\t')
-                        'u' -> {
-                            if (pos + 4 > src.length) error("Truncated unicode")
-                            sb.append(src.substring(pos, pos + 4).toInt(16).toChar())
-                            pos += 4
-                        }
-                        else -> error("Invalid escape")
-                    }
-                }
-                else -> sb.append(ch)
-            }
-        }
-        error("Unterminated string")
-    }
-
-    private fun parseLit(lit: String, v: Any?): Any? {
-        if (!src.startsWith(lit, pos)) error("Expected $lit")
-        pos += lit.length
-        return v
-    }
-
-    private fun parseNum(): Number {
-        val start = pos
-        while (pos < src.length && src[pos] in "-0123456789.eE+") pos++
-        val tok = src.substring(start, pos)
-        return tok.toLongOrNull() ?: tok.toDouble()
-    }
-
-    private fun skipWs() {
-        while (pos < src.length && src[pos].isWhitespace()) pos++
-    }
-
-    private fun peek(): Char = if (pos < src.length) src[pos] else '\u0000'
-    private fun expect(c: Char) {
-        if (pos >= src.length || src[pos] != c) error("Expected $c")
-        pos++
-    }
-
-    companion object {
-        fun parseObject(json: String): Map<String, Any?>? = runCatching {
-            val parser = StrictWebAuthnJsonParser(json)
-            val result = parser.parseValue() as? Map<*, *> ?: return null
-            @Suppress("UNCHECKED_CAST")
-            result as Map<String, Any?>
-        }.getOrNull()
     }
 }

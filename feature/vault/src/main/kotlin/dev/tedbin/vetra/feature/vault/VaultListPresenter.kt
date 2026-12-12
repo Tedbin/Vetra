@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.GroupSummary
@@ -14,6 +15,7 @@ import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
@@ -28,8 +30,14 @@ data class VaultListUiState(
     val otpByEntryUuid: Map<String, OtpCodeSnapshot> = emptyMap(),
     val isReadOnlyLegacyKdbx3: Boolean = false,
     val isLoading: Boolean = false,
+    val isBusy: Boolean = false,
+    val statusMessage: String? = null,
     val errorMessage: String? = null,
-)
+) {
+    val isRecycleBinSelected: Boolean
+        get() = selectedGroupUuid != null &&
+            groups.any { it.uuid == selectedGroupUuid && it.isRecycleBin }
+}
 
 sealed interface VaultListEvent {
     data object Refresh : VaultListEvent
@@ -38,13 +46,20 @@ sealed interface VaultListEvent {
     data class SelectKind(val kind: EntryKind?) : VaultListEvent
     data class ToggleFavoritesOnly(val enabled: Boolean) : VaultListEvent
     data class RefreshOtps(val nowEpochSec: Long, val steamOffsetSec: Long = 0L) : VaultListEvent
+    data class CreateGroup(val name: String, val parentUuid: String? = null) : VaultListEvent
+    data class DeleteGroup(val groupUuid: String) : VaultListEvent
+    data object EmptyRecycleBin : VaultListEvent
+    data class RestoreEntry(val entryUuid: String) : VaultListEvent
+    data class ToggleFavorite(val entryUuid: String) : VaultListEvent
 }
 
 @Composable
 fun VaultListPresenter(
     handle: VaultHandle,
     events: Flow<VaultListEvent>,
+    onPersistMutation: suspend () -> Unit = {},
     initialNowEpochSec: Long = System.currentTimeMillis() / 1000L,
+    enableTicker: Boolean = true,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): VaultListUiState {
     var groups by remember(handle) { mutableStateOf<List<GroupSummary>>(emptyList()) }
@@ -54,10 +69,20 @@ fun VaultListPresenter(
     var favoritesOnly by remember(handle) { mutableStateOf(false) }
     var searchQuery by remember(handle) { mutableStateOf("") }
     var otpByEntryUuid by remember(handle) { mutableStateOf<Map<String, OtpCodeSnapshot>>(emptyMap()) }
+    var isBusy by remember(handle) { mutableStateOf(false) }
+    var statusMessage by remember(handle) { mutableStateOf<String?>(null) }
     var errorMessage by remember(handle) { mutableStateOf<String?>(null) }
     var refreshTick by remember(handle) { mutableStateOf(0) }
     var otpNowSec by remember(handle) { mutableStateOf(initialNowEpochSec) }
     var otpSteamOffset by remember(handle) { mutableStateOf(0L) }
+
+    LaunchedEffect(handle, enableTicker) {
+        if (!enableTicker) return@LaunchedEffect
+        while (!handle.isLocked()) {
+            delay(1_000L)
+            otpNowSec = System.currentTimeMillis() / 1000L
+        }
+    }
 
     LaunchedEffect(handle, events) {
         events.collect { event ->
@@ -70,6 +95,107 @@ fun VaultListPresenter(
                 is VaultListEvent.RefreshOtps -> {
                     otpNowSec = event.nowEpochSec
                     otpSteamOffset = event.steamOffsetSec
+                }
+                is VaultListEvent.CreateGroup -> {
+                    val trimmed = event.name.trim()
+                    if (handle.isLocked() || trimmed.isEmpty()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) {
+                            handle.createGroup(event.parentUuid, trimmed)
+                        }
+                        onPersistMutation()
+                        statusMessage = "Group \"$trimmed\" created"
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err ->
+                        errorMessage = err.message ?: "Failed to create group"
+                    }
+                    isBusy = false
+                }
+                is VaultListEvent.DeleteGroup -> {
+                    if (handle.isLocked()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) {
+                            handle.deleteGroup(event.groupUuid)
+                        }
+                        onPersistMutation()
+                        if (selectedGroupUuid == event.groupUuid) {
+                            selectedGroupUuid = null
+                        }
+                        statusMessage = "Group deleted"
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err ->
+                        errorMessage = err.message ?: "Failed to delete group"
+                    }
+                    isBusy = false
+                }
+                VaultListEvent.EmptyRecycleBin -> {
+                    if (handle.isLocked()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) {
+                            handle.emptyRecycleBin()
+                        }
+                        onPersistMutation()
+                        statusMessage = "Recycle bin emptied"
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err ->
+                        errorMessage = err.message ?: "Failed to empty recycle bin"
+                    }
+                    isBusy = false
+                }
+                is VaultListEvent.RestoreEntry -> {
+                    if (handle.isLocked()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) {
+                            handle.restoreEntry(event.entryUuid)
+                        }
+                        onPersistMutation()
+                        statusMessage = "Entry restored"
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err ->
+                        errorMessage = err.message ?: "Failed to restore entry"
+                    }
+                    isBusy = false
+                }
+                is VaultListEvent.ToggleFavorite -> {
+                    if (handle.isLocked()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) {
+                            val detail = handle.getEntryDetail(event.entryUuid)
+                            val plainFields = detail.customFields
+                                .filter { !it.isProtected && it.plainValue != null }
+                                .associate { it.key to it.plainValue!! }
+                            handle.updateEntry(
+                                event.entryUuid,
+                                EntryDraft(
+                                    groupUuid = detail.summary.groupUuid,
+                                    kind = detail.summary.kind,
+                                    title = detail.summary.title,
+                                    username = detail.username,
+                                    urls = detail.summary.urls,
+                                    tags = detail.summary.tags,
+                                    notes = detail.notes,
+                                    isFavorite = !detail.summary.isFavorite,
+                                    iconKey = detail.summary.iconKey,
+                                    plainCustomFields = plainFields,
+                                ),
+                            )
+                        }
+                        onPersistMutation()
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err ->
+                        errorMessage = err.message ?: "Failed to update favorite"
+                    }
+                    isBusy = false
                 }
             }
         }
@@ -132,6 +258,8 @@ fun VaultListPresenter(
         otpByEntryUuid = otpByEntryUuid,
         isReadOnlyLegacyKdbx3 = handle.isReadOnlyLegacyKdbx3(),
         isLoading = false,
+        isBusy = isBusy,
+        statusMessage = statusMessage,
         errorMessage = errorMessage,
     )
 }

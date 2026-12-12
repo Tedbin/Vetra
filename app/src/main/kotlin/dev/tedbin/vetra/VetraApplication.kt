@@ -13,12 +13,36 @@ import dev.zacsweers.metro.createGraph
 
 class VetraApplication : Application() {
     val appGraph: VetraAppGraph by lazy { createGraph<VetraAppGraph>() }
+    val vaultController: VetraVaultController by lazy {
+        VetraVaultController(
+            appContext = applicationContext,
+            vaultEngine = appGraph.vaultEngine,
+            writeCoordinator = appGraph.writeCoordinator,
+            sessionController = appGraph.sessionController,
+            diagnosticLog = appGraph.diagnosticLog,
+        )
+    }
     private var processScreenOffReceiver: ScreenOffLockReceiver? = null
 
     override fun onCreate() {
         super.onCreate()
+
+        val unlockHandler: suspend (CharArray) -> Result<Unit> = { chars ->
+            when (val outcome = vaultController.unlockWithPassword(chars, highMemoryAcknowledged = true)) {
+                UnlockOutcome.Success -> Result.success(Unit)
+                is UnlockOutcome.HighMemoryWarning -> Result.failure(IllegalStateException(outcome.reason))
+                is UnlockOutcome.Failure -> Result.failure(IllegalStateException(outcome.message))
+            }
+        }
+
         VetraAutofillService.sessionProvider = { appGraph.sessionController }
+        VetraAutofillService.unlockWithPasswordProvider = unlockHandler
+
         VetraCredentialProviderService.sessionProvider = { appGraph.sessionController }
+        VetraCredentialProviderService.unlockWithPasswordProvider = unlockHandler
+        VetraCredentialProviderService.persistMutationProvider = {
+            vaultController.persistActiveVault().getOrThrow()
+        }
 
         val receiver = ScreenOffLockReceiver(
             onScreenOffDrainAndLock = {
@@ -52,7 +76,6 @@ class VetraAppComponentFactory : AppComponentFactory() {
     override fun instantiateApplicationCompat(cl: ClassLoader, className: String): Application {
         val app = super.instantiateApplicationCompat(cl, className)
         if (app is VetraApplication) {
-            // Defer appGraph initialization until after Application.attachBaseContext() / onCreate().
             vetraApp = app
         }
         return app

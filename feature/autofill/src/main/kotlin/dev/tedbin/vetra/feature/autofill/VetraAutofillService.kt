@@ -14,6 +14,7 @@ import android.service.autofill.FillResponse
 import android.service.autofill.Presentations
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
+import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
 import dev.tedbin.vetra.core.dalverifier.TrustedBrowserRegistry
@@ -35,7 +36,6 @@ import java.security.MessageDigest
  * - Self-package ignore: immediately returns `null` when filling Vetra's own package.
  * - Origin trust boundary: `webDomain` is only honored when `webScheme == "https"` AND
  *   the calling package's signing certificate SHA-256 matches [TrustedBrowserRegistry].
- *   Untrusted apps are restricted to exact `androidapp://<packageName>` matches.
  * - Binder 1MB cap: strictly bounds datasets to [AutofillUrlMatcher.MAX_AUTOFILL_DATASETS] (12).
  * - Offloads Rust FFI calls off the Binder thread onto `Dispatchers.IO` with cancellation support.
  * - Uses non-deprecated `Dataset.Builder.setField(...)` and guards against empty `FillResponse`.
@@ -84,40 +84,14 @@ class VetraAutofillService : AutofillService() {
                 return@launch
             }
 
-            val matches = runCatching {
-                val candidates = handle.matchAutofill(parsed.packageName, trustedWebDomain)
-                AutofillUrlMatcher.filterAndCapMatches(
-                    entries = candidates,
-                    packageName = parsed.packageName,
-                    webDomain = trustedWebDomain,
-                    maxResults = AutofillUrlMatcher.MAX_AUTOFILL_DATASETS,
-                )
-            }.getOrElse {
-                callback.onSuccess(null)
-                return@launch
-            }
-
-            if (matches.isEmpty()) {
-                callback.onSuccess(null)
-                return@launch
-            }
-
-            val responseBuilder = FillResponse.Builder()
-            var addedDatasets = 0
-            for (entry in matches) {
-                if (cancellationSignal.isCanceled) {
-                    callback.onSuccess(null)
-                    return@launch
-                }
-                val dataset = buildEntryDataset(this@VetraAutofillService, parsed, handle, entry) ?: continue
-                responseBuilder.addDataset(dataset)
-                addedDatasets += 1
-            }
-            if (addedDatasets == 0) {
-                callback.onSuccess(null)
-            } else {
-                callback.onSuccess(responseBuilder.build())
-            }
+            val response = buildFillResponseForUnlockedVault(
+                context = this@VetraAutofillService,
+                form = parsed,
+                handle = handle,
+                trustedWebDomain = trustedWebDomain,
+                isCancelled = { cancellationSignal.isCanceled },
+            )
+            callback.onSuccess(response)
         }
         cancellationSignal.setOnCancelListener { job.cancel() }
     }
@@ -155,6 +129,9 @@ class VetraAutofillService : AutofillService() {
         val authIntent = Intent(context, AutofillPickerActivity::class.java).apply {
             putExtra(AutofillPickerActivity.EXTRA_PACKAGE_NAME, form.packageName)
             putExtra(AutofillPickerActivity.EXTRA_WEB_DOMAIN, trustedWebDomain)
+            putParcelableArrayListExtra(AutofillPickerActivity.EXTRA_USERNAME_IDS, ArrayList(form.usernameIds))
+            putParcelableArrayListExtra(AutofillPickerActivity.EXTRA_PASSWORD_IDS, ArrayList(form.passwordIds))
+            putParcelableArrayListExtra(AutofillPickerActivity.EXTRA_OTP_IDS, ArrayList(form.otpIds))
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
@@ -178,74 +155,116 @@ class VetraAutofillService : AutofillService() {
             .build()
     }
 
-    private fun buildEntryDataset(
-        context: Context,
-        form: ParsedAutofillForm,
-        handle: VaultHandle,
-        entry: EntrySummary,
-    ): Dataset? {
-        val username = runCatching { handle.getEntryDetail(entry.uuid).username }
-            .getOrNull()
-            ?.takeIf { it.isNotEmpty() }
-            ?: ""
-        val displaySubtitle = username.ifBlank { entry.subtitle }
-        val presentation = buildFallbackRemoteView(context, entry.title, displaySubtitle)
-        val presentations = Presentations.Builder()
-            .setMenuPresentation(presentation)
-            .build()
-        val builder = Dataset.Builder(presentations)
-        var filledAny = false
-
-        if (form.usernameIds.isNotEmpty() && username.isNotEmpty()) {
-            val field = Field.Builder()
-                .setValue(AutofillValue.forText(username))
-                .build()
-            form.usernameIds.forEach { builder.setField(it, field) }
-            filledAny = true
-        }
-        if (form.passwordIds.isNotEmpty()) {
-            val pwBytes = runCatching {
-                handle.revealSecretUtf8(entry.uuid, SecretFieldKey.Password)
-            }.getOrNull()
-            if (pwBytes != null) {
-                try {
-                    val field = Field.Builder()
-                        .setValue(AutofillValue.forText(pwBytes.decodeToString()))
-                        .build()
-                    form.passwordIds.forEach { builder.setField(it, field) }
-                    filledAny = true
-                } finally {
-                    pwBytes.fill(0)
-                }
-            }
-        }
-        if (form.otpIds.isNotEmpty() && entry.hasTotp) {
-            val otp = runCatching {
-                handle.computeOtpBatch(listOf(entry.uuid), System.currentTimeMillis() / 1000L, 0L)
-                    .firstOrNull()?.code
-            }.getOrNull()
-            if (!otp.isNullOrEmpty()) {
-                val field = Field.Builder()
-                    .setValue(AutofillValue.forText(otp))
-                    .build()
-                form.otpIds.forEach { builder.setField(it, field) }
-                filledAny = true
-            }
-        }
-        return if (filledAny) builder.build() else null
-    }
-
-    private fun buildFallbackRemoteView(
-        context: Context,
-        title: String,
-        subtitle: String,
-    ): RemoteViews = RemoteViews(context.packageName, android.R.layout.simple_list_item_2).apply {
-        setTextViewText(android.R.id.text1, title)
-        setTextViewText(android.R.id.text2, subtitle)
-    }
-
     companion object {
         @Volatile
         var sessionProvider: (() -> VaultSessionController?)? = null
+
+        @Volatile
+        var unlockWithPasswordProvider: (suspend (CharArray) -> Result<Unit>)? = null
+
+        internal fun buildFillResponseForUnlockedVault(
+            context: Context,
+            form: ParsedAutofillForm,
+            handle: VaultHandle,
+            trustedWebDomain: String?,
+            isCancelled: () -> Boolean = { false },
+        ): FillResponse? {
+            val matches = runCatching {
+                val candidates = handle.matchAutofill(form.packageName, trustedWebDomain)
+                AutofillUrlMatcher.filterAndCapMatches(
+                    entries = candidates,
+                    packageName = form.packageName,
+                    webDomain = trustedWebDomain,
+                    maxResults = AutofillUrlMatcher.MAX_AUTOFILL_DATASETS,
+                )
+            }.getOrDefault(emptyList())
+
+            if (matches.isEmpty()) return null
+
+            val responseBuilder = FillResponse.Builder()
+            var addedDatasets = 0
+            for (entry in matches) {
+                if (isCancelled()) return null
+                val dataset = buildEntryDataset(
+                    context = context,
+                    usernameIds = form.usernameIds,
+                    passwordIds = form.passwordIds,
+                    otpIds = form.otpIds,
+                    handle = handle,
+                    entry = entry,
+                ) ?: continue
+                responseBuilder.addDataset(dataset)
+                addedDatasets += 1
+            }
+            return if (addedDatasets == 0) null else responseBuilder.build()
+        }
+
+        internal fun buildEntryDataset(
+            context: Context,
+            usernameIds: List<AutofillId>,
+            passwordIds: List<AutofillId>,
+            otpIds: List<AutofillId>,
+            handle: VaultHandle,
+            entry: EntrySummary,
+        ): Dataset? {
+            val username = runCatching { handle.getEntryDetail(entry.uuid).username }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?: ""
+            val displaySubtitle = username.ifBlank { entry.subtitle }
+            val presentation = buildFallbackRemoteView(context, entry.title, displaySubtitle)
+            val presentations = Presentations.Builder()
+                .setMenuPresentation(presentation)
+                .build()
+            val builder = Dataset.Builder(presentations)
+            var filledAny = false
+
+            if (usernameIds.isNotEmpty() && username.isNotEmpty()) {
+                val field = Field.Builder()
+                    .setValue(AutofillValue.forText(username))
+                    .build()
+                usernameIds.forEach { builder.setField(it, field) }
+                filledAny = true
+            }
+            if (passwordIds.isNotEmpty()) {
+                val pwBytes = runCatching {
+                    handle.revealSecretUtf8(entry.uuid, SecretFieldKey.Password)
+                }.getOrNull()
+                if (pwBytes != null) {
+                    try {
+                        val field = Field.Builder()
+                            .setValue(AutofillValue.forText(pwBytes.decodeToString()))
+                            .build()
+                        passwordIds.forEach { builder.setField(it, field) }
+                        filledAny = true
+                    } finally {
+                        pwBytes.fill(0)
+                    }
+                }
+            }
+            if (otpIds.isNotEmpty() && entry.hasTotp) {
+                val otp = runCatching {
+                    handle.computeOtpBatch(listOf(entry.uuid), System.currentTimeMillis() / 1000L, 0L)
+                        .firstOrNull()?.code
+                }.getOrNull()
+                if (!otp.isNullOrEmpty()) {
+                    val field = Field.Builder()
+                        .setValue(AutofillValue.forText(otp))
+                        .build()
+                    otpIds.forEach { builder.setField(it, field) }
+                    filledAny = true
+                }
+            }
+            return if (filledAny) builder.build() else null
+        }
+
+        private fun buildFallbackRemoteView(
+            context: Context,
+            title: String,
+            subtitle: String,
+        ): RemoteViews = RemoteViews(context.packageName, android.R.layout.simple_list_item_2).apply {
+            setTextViewText(android.R.id.text1, title)
+            setTextViewText(android.R.id.text2, subtitle)
+        }
     }
 }

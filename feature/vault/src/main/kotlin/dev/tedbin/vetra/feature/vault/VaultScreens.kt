@@ -1,6 +1,7 @@
 package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,9 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
@@ -23,95 +22,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraGlassCard
-import dev.tedbin.vetra.core.designsystem.VetraGlassState
-import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
-
-@Composable
-fun VaultUnlockScreen(
-    glassState: VetraGlassState,
-    isUnlocking: Boolean,
-    errorMessage: String?,
-    hasBiometricSlot: Boolean,
-    onUnlockWithPassword: (CharArray) -> Unit,
-    onUnlockWithBiometric: () -> Unit,
-    onPickVaultFile: () -> Unit,
-    onCreateNewVault: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Use plain remember (never rememberTextFieldState / rememberSaveable) so master password
-    // is NEVER serialized into Android SavedState Bundles across process death.
-    val passwordState = remember { TextFieldState() }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text(
-            text = "Vetra",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        VetraGlassCard(glassState = glassState, modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Unlock Single-KDBX Vault",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                VetraSecurePasswordField(
-                    state = passwordState,
-                    label = "Master Password",
-                    enabled = !isUnlocking,
-                )
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(
-                        enabled = !isUnlocking,
-                        onClick = {
-                            val chars = passwordState.text.toString().toCharArray()
-                            passwordState.clearText()
-                            onUnlockWithPassword(chars)
-                        },
-                    ) {
-                        Text(if (isUnlocking) "Unlocking..." else "Unlock")
-                    }
-                    if (hasBiometricSlot) {
-                        OutlinedButton(
-                            enabled = !isUnlocking,
-                            onClick = onUnlockWithBiometric,
-                        ) {
-                            Text("Biometric")
-                        }
-                    }
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(enabled = !isUnlocking, onClick = onPickVaultFile) {
-                Text("Switch .kdbx")
-            }
-            OutlinedButton(enabled = !isUnlocking, onClick = onCreateNewVault) {
-                Text("New Vault")
-            }
-        }
-    }
-}
 
 @Composable
 fun VaultListScreen(
@@ -119,15 +42,18 @@ fun VaultListScreen(
     onEvent: (VaultListEvent) -> Unit,
     onEntryClick: (String) -> Unit,
     onCreateEntryClick: () -> Unit,
+    onUpgradeKdbx3Click: () -> Unit,
     onLockClick: () -> Unit,
     onOpenSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showCreateGroupDialog by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -144,6 +70,24 @@ fun VaultListScreen(
             }
         }
 
+        if (state.isReadOnlyLegacyKdbx3) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Legacy KDBX 3.1 is read-only.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(onClick = onUpgradeKdbx3Click) {
+                        Text("Upgrade to KDBX 4.1")
+                    }
+                }
+            }
+        }
+
         OutlinedTextField(
             value = state.searchQuery,
             onValueChange = { onEvent(VaultListEvent.SearchQueryChanged(it)) },
@@ -152,39 +96,154 @@ fun VaultListScreen(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = state.selectedGroupUuid == null,
+                onClick = { onEvent(VaultListEvent.SelectGroup(null)) },
+                label = { Text("All Groups") },
+            )
+            state.groups.forEach { group ->
+                FilterChip(
+                    selected = state.selectedGroupUuid == group.uuid,
+                    onClick = { onEvent(VaultListEvent.SelectGroup(group.uuid)) },
+                    label = { Text("${group.name} (${group.entryCount})") },
+                )
+            }
+            if (!state.isReadOnlyLegacyKdbx3) {
+                OutlinedButton(
+                    enabled = !state.isBusy,
+                    onClick = { showCreateGroupDialog = true },
+                ) {
+                    Text("+ Group")
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             FilterChip(
                 selected = state.favoritesOnly,
                 onClick = { onEvent(VaultListEvent.ToggleFavoritesOnly(!state.favoritesOnly)) },
                 label = { Text("Favorites") },
             )
-            if (!state.isReadOnlyLegacyKdbx3) {
-                Button(onClick = onCreateEntryClick) {
+            listOf(
+                null to "All Types",
+                EntryKind.Login to "Login",
+                EntryKind.Passkey to "Passkey",
+                EntryKind.TotpOnly to "TOTP",
+                EntryKind.BankCard to "Card",
+                EntryKind.IdentityDoc to "Identity",
+                EntryKind.SecureNote to "Note",
+                EntryKind.SteamGuard to "Steam",
+            ).forEach { (kind, label) ->
+                FilterChip(
+                    selected = state.selectedKind == kind,
+                    onClick = { onEvent(VaultListEvent.SelectKind(kind)) },
+                    label = { Text(label) },
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!state.isReadOnlyLegacyKdbx3 && !state.isRecycleBinSelected) {
+                Button(enabled = !state.isBusy, onClick = onCreateEntryClick) {
                     Text("Add Entry")
+                }
+            }
+            if (!state.isReadOnlyLegacyKdbx3 && state.isRecycleBinSelected && state.entries.isNotEmpty()) {
+                OutlinedButton(
+                    enabled = !state.isBusy,
+                    onClick = { onEvent(VaultListEvent.EmptyRecycleBin) },
+                ) {
+                    Text("Empty Recycle Bin")
+                }
+            }
+            val selectedGroup = state.groups.firstOrNull { it.uuid == state.selectedGroupUuid }
+            if (!state.isReadOnlyLegacyKdbx3 &&
+                selectedGroup != null &&
+                !selectedGroup.isRecycleBin &&
+                selectedGroup.parentUuid != null &&
+                selectedGroup.entryCount == 0
+            ) {
+                OutlinedButton(
+                    enabled = !state.isBusy,
+                    onClick = { onEvent(VaultListEvent.DeleteGroup(selectedGroup.uuid)) },
+                ) {
+                    Text("Delete Group")
                 }
             }
         }
 
-        if (state.errorMessage != null) {
-            Text(
-                text = state.errorMessage,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
+        state.statusMessage?.let { msg ->
+            Text(text = msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+        state.errorMessage?.let { err ->
+            Text(text = err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(state.entries, key = { it.uuid }) { entry ->
-                VaultEntryRow(
-                    entry = entry,
-                    otpCode = state.otpByEntryUuid[entry.uuid]?.code,
-                    onClick = { onEntryClick(entry.uuid) },
-                )
+        if (state.entries.isEmpty()) {
+            Text(
+                text = if (state.searchQuery.isNotBlank()) {
+                    "No matching entries found."
+                } else if (state.isRecycleBinSelected) {
+                    "Recycle bin is empty."
+                } else {
+                    "No entries yet. Tap Add Entry to create your first credential."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.entries, key = { it.uuid }) { entry ->
+                    VaultEntryRow(
+                        entry = entry,
+                        otpCode = state.otpByEntryUuid[entry.uuid]?.code,
+                        isRecycleBin = state.isRecycleBinSelected,
+                        isReadOnly = state.isReadOnlyLegacyKdbx3,
+                        onClick = { onEntryClick(entry.uuid) },
+                        onRestoreClick = { onEvent(VaultListEvent.RestoreEntry(entry.uuid)) },
+                    )
+                }
             }
         }
+    }
+
+    if (showCreateGroupDialog) {
+        var newGroupName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCreateGroupDialog = false },
+            title = { Text("New Group") },
+            text = {
+                OutlinedTextField(
+                    value = newGroupName,
+                    onValueChange = { newGroupName = it },
+                    label = { Text("Group Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = newGroupName.isNotBlank(),
+                    onClick = {
+                        onEvent(VaultListEvent.CreateGroup(newGroupName.trim()))
+                        showCreateGroupDialog = false
+                    },
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateGroupDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 
@@ -192,7 +251,10 @@ fun VaultListScreen(
 private fun VaultEntryRow(
     entry: EntrySummary,
     otpCode: String?,
+    isRecycleBin: Boolean,
+    isReadOnly: Boolean,
     onClick: () -> Unit,
+    onRestoreClick: () -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -203,7 +265,20 @@ private fun VaultEntryRow(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(text = entry.title, style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = if (entry.isFavorite) "★ ${entry.title}" else entry.title,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = entry.kind.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (entry.subtitle.isNotBlank()) {
                 Text(
                     text = entry.subtitle,
@@ -211,12 +286,23 @@ private fun VaultEntryRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (otpCode != null) {
-                Text(
-                    text = "OTP: $otpCode",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (otpCode != null) {
+                    Text(
+                        text = "OTP: $otpCode",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (entry.hasPasskey) {
+                    Text("Passkey", style = MaterialTheme.typography.labelSmall)
+                }
+                if (entry.hasAttachments) {
+                    Text("Attachment", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (isRecycleBin && !isReadOnly) {
+                OutlinedButton(onClick = onRestoreClick) { Text("Restore") }
             }
         }
     }

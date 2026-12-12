@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vetra 密码库</string>
+    <string name="autofill_service_label">Vetra 自动填充</string>
+    <string name="passkey_service_label">Vetra 通行密钥</string>
+</resources>

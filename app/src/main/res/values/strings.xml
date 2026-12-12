@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vetra</string>
+    <string name="autofill_service_label">Vetra Autofill</string>
+    <string name="passkey_service_label">Vetra Passkeys</string>
+</resources>

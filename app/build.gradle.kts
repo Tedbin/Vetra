@@ -32,8 +32,8 @@ android {
         applicationId = "dev.tedbin.vetra"
         minSdk = 35
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0-rc1"
+        versionCode = 5
+        versionName = "0.4.5"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -111,6 +111,7 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.biometric)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

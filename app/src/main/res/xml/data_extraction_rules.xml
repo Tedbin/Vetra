@@ -6,6 +6,7 @@
         <exclude domain="file" path="kdbx_staging/" />
         <exclude domain="file" path="biometric_slots/" />
         <exclude domain="file" path="vaults/" />
+        <exclude domain="sharedpref" path="vetra_prefs.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="kdbx_wal/" />
@@ -13,5 +14,6 @@
         <exclude domain="file" path="kdbx_staging/" />
         <exclude domain="file" path="biometric_slots/" />
         <exclude domain="file" path="vaults/" />
+        <exclude domain="sharedpref" path="vetra_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

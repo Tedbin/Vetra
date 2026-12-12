@@ -36,7 +36,7 @@ class SensitiveClipboardManager(
     private var clearJob: Job? = null
 
     @Synchronized
-    fun copySensitive(label: String, secret: String) {
+    fun copySensitive(label: String, secret: String, overrideDelayMs: Long = clearDelayMs) {
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return
         val clip = ClipData.newPlainText(label, secret).apply {
             description.extras = PersistableBundle().apply {
@@ -46,7 +46,7 @@ class SensitiveClipboardManager(
         cm.setPrimaryClip(clip)
         clearJob?.cancel()
         clearJob = activeScope.launch {
-            delay(clearDelayMs)
+            delay(overrideDelayMs)
             clearNow()
         }
     }
