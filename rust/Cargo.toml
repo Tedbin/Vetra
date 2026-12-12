@@ -1,0 +1,41 @@
+[workspace]
+resolver = "2"
+members = [
+    "vendor/keepass-rs",
+    "crates/vetra-crypto",
+    "crates/vetra-kdbx",
+    "crates/vetra-core",
+    "crates/vetra-ffi",
+]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-or-later" # vendor/keepass-rs retains its own MIT license
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[workspace.dependencies]
+keepass = { path = "vendor/keepass-rs", features = ["save_kdbx4"] }
+zeroize = { version = "1.8", features = ["derive", "zeroize_derive"] }
+rust-argon2 = "3.0"
+sha2 = "0.11"
+uuid = { version = "1.11", features = ["v4"] }
+thiserror = "2.0"
+uniffi = "0.29"
+
+[profile.dev]
+opt-level = 1
+lto = false
+debug = true
+
+# Release keeps unwind + line tables so AGP debugSymbolLevel="FULL" strips final APK .so
+# while preserving full line-level symbolication inside native-debug-symbols.zip
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = "none"
+debug = "line-tables-only"

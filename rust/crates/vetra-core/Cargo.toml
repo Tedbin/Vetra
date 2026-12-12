@@ -1,0 +1,17 @@
+[package]
+name = "vetra-core"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keepass.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+vetra-crypto = { path = "../vetra-crypto" }
+vetra-kdbx = { path = "../vetra-kdbx" }
+zeroize.workspace = true

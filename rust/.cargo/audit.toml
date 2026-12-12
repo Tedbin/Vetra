@@ -1,0 +1,5 @@
+[advisories]
+ignore = [
+    # Transitive via vendored keepass-rs (unmaintained notice, no CVE); tracked for M1 migration to jiff/time
+    "RUSTSEC-2026-0543",
+]

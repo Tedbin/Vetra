@@ -1,0 +1,29 @@
+# Gradle & Android
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.cxx/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Rust
+rust/target/
+**/*.rs.bk
+
+# Generated native libraries & bindings (built via cargo-ndk / uniffi-bindgen)
+core/vault-native/src/main/jniLibs/
+core/vault-native/src/main/kotlin/uniffi/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~

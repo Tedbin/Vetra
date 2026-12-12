@@ -1,0 +1,149 @@
+package dev.tedbin.vetra.feature.vault
+
+import app.cash.molecule.RecompositionMode
+import app.cash.molecule.moleculeFlow
+import app.cash.turbine.test
+import dev.tedbin.vetra.core.model.EntryKind
+import dev.tedbin.vetra.core.model.EntrySummary
+import dev.tedbin.vetra.core.model.GroupSummary
+import dev.tedbin.vetra.core.model.KdbxHeaderInfo
+import dev.tedbin.vetra.core.model.KdfPreset
+import dev.tedbin.vetra.core.model.VaultErrorCode
+import dev.tedbin.vetra.core.model.VaultException
+import dev.tedbin.vetra.core.session.UnlockedVaultGraph
+import dev.tedbin.vetra.core.session.VaultSessionController
+import dev.tedbin.vetra.core.session.WriteCoordinator
+import dev.tedbin.vetra.core.vaultapi.VaultCancelToken
+import dev.tedbin.vetra.core.vaultapi.VaultEngine
+import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class VaultProbePresenterTest {
+
+    @Test
+    fun `molecule presenter runs full probe with error roundtrips on pure JVM without native so`() = runTest {
+        val events = MutableSharedFlow<VaultProbeEvent>(extraBufferCapacity = 1)
+        val fakeEngine = FakeJvmVaultEngine()
+        val writeCoordinator = WriteCoordinator()
+        val sessionController = VaultSessionController(
+            unlockedGraphFactory = object : UnlockedVaultGraph.Factory {
+                override fun create(vaultHandle: VaultHandle): UnlockedVaultGraph =
+                    object : UnlockedVaultGraph {
+                        override val vaultHandle: VaultHandle = vaultHandle
+                    }
+            },
+            writeCoordinator = writeCoordinator,
+        )
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+
+        moleculeFlow(RecompositionMode.Immediate) {
+            VaultProbePresenter(
+                engine = fakeEngine,
+                writeCoordinator = writeCoordinator,
+                sessionController = sessionController,
+                events = events,
+                kdfDispatcher = testDispatcher,
+            )
+        }.test {
+            val initial = awaitItem()
+            assertEquals("Idle", initial.status)
+
+            val tempDir = File(System.getProperty("java.io.tmpdir") ?: "/tmp")
+            events.emit(VaultProbeEvent.RunProbe(tempDir))
+
+            var latest = awaitItem()
+            if (latest.status.startsWith("Running")) {
+                latest = awaitItem()
+            }
+
+            assertEquals("M0 FFI Probe Passed", latest.status)
+            assertEquals(1, latest.groupCount)
+            assertEquals(4, latest.headerInfo?.formatMajor)
+            assertTrue(latest.invalidCredentialsVerified)
+            assertTrue(latest.lockedVerified)
+            assertNull(sessionController.session.value)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+}
+
+private class FakeJvmVaultEngine : VaultEngine {
+    override fun newCancelToken(): VaultCancelToken = object : VaultCancelToken {
+        private var cancelled = false
+        override fun cancel() {
+            cancelled = true
+        }
+        override fun isCancelled(): Boolean = cancelled
+    }
+
+    override fun inspectKdbxHeader(ciphertextKdbxPath: String): KdbxHeaderInfo =
+        KdbxHeaderInfo(
+            formatMajor = 4,
+            formatMinor = 1,
+            kdfMemoryBytes = 32L * 1024 * 1024,
+            kdfIterations = 3,
+            kdfParallelism = 2,
+        )
+
+    override fun createEmptyKdbxToPath(
+        outputCiphertextPath: String,
+        vaultName: String,
+        passwordUtf8: ByteArray,
+        keyfileBytes: ByteArray?,
+        kdfPreset: KdfPreset,
+        cancelToken: VaultCancelToken,
+    ): VaultHandle = FakeVaultHandle(vaultName)
+
+    override fun openKdbxFromPath(
+        ciphertextKdbxPath: String,
+        passwordUtf8: ByteArray,
+        keyfileBytes: ByteArray?,
+        cancelToken: VaultCancelToken,
+    ): VaultHandle {
+        if (passwordUtf8.decodeToString().startsWith("wrong")) {
+            throw VaultException(VaultErrorCode.InvalidCredentials)
+        }
+        return FakeVaultHandle("Reopened")
+    }
+}
+
+private class FakeVaultHandle(private val name: String) : VaultHandle {
+    private var locked = false
+
+    override fun isLocked(): Boolean = locked
+    override fun isReadOnlyLegacyKdbx3(): Boolean = false
+    override fun lock() {
+        locked = true
+    }
+    override fun dirtyRevision(): Long = 0L
+
+    override fun listGroups(): List<GroupSummary> {
+        if (locked) throw VaultException(VaultErrorCode.VaultLocked)
+        return listOf(
+            GroupSummary(
+                uuid = "00000000-0000-0000-0000-000000000001",
+                parentUuid = null,
+                name = name,
+                iconKey = null,
+                isRecycleBin = false,
+                entryCount = 0,
+            ),
+        )
+    }
+
+    override fun listEntries(
+        groupUuid: String?,
+        kindFilter: EntryKind?,
+        query: String?,
+    ): List<EntrySummary> = emptyList()
+
+    override fun encodeKdbxToPath(outputCiphertextPath: String, cancelToken: VaultCancelToken) = Unit
+    override fun verifyEncodedKdbxFile(candidateCiphertextPath: String, cancelToken: VaultCancelToken) = Unit
+}

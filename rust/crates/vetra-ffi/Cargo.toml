@@ -1,0 +1,30 @@
+[package]
+name = "vetra-ffi"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "vetra_ffi"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen-cli"]
+
+[features]
+default = []
+bindgen-cli = ["uniffi/cli"]
+
+[dependencies]
+thiserror.workspace = true
+uniffi.workspace = true
+vetra-core = { path = "../vetra-core" }
+vetra-crypto = { path = "../vetra-crypto" }
+vetra-kdbx = { path = "../vetra-kdbx" }
+zeroize.workspace = true

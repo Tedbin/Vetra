@@ -1,0 +1,53 @@
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+]
+all-features = false
+no-default-features = false
+
+[advisories]
+version = 2
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "Transitive via vendored keepass-rs (unmaintained notice, no CVE); tracked for M1 migration to jiff/time." },
+]
+
+[licenses]
+version = 2
+allow = [
+    "GPL-3.0-or-later",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { name = "tokio", reason = "Vetra Rust core is strictly synchronous; Kotlin drives concurrency." },
+    { name = "async-std", reason = "Vetra Rust core is strictly synchronous; Kotlin drives concurrency." },
+    { name = "smol", reason = "Vetra Rust core is strictly synchronous; Kotlin drives concurrency." },
+    { name = "reqwest", reason = "Rust vault core must have zero network dependencies." },
+    { name = "hyper", reason = "Rust vault core must have zero network dependencies." },
+    { name = "ureq", reason = "Rust vault core must have zero network dependencies." },
+    { name = "curl", reason = "Rust vault core must have zero network dependencies." },
+    { name = "surf", reason = "Rust vault core must have zero network dependencies." },
+    { name = "isahc", reason = "Rust vault core must have zero network dependencies." },
+    { name = "rustls", reason = "Rust vault core must have zero network dependencies." },
+    { name = "native-tls", reason = "Rust vault core must have zero network dependencies." },
+    { name = "openssl", reason = "Rust vault core must have zero network/OpenSSL dependencies." },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

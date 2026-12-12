@@ -1,0 +1,16 @@
+[package]
+name = "vetra-kdbx"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keepass.workspace = true
+rust-argon2.workspace = true
+thiserror.workspace = true
+vetra-crypto = { path = "../vetra-crypto" }
+zeroize.workspace = true
