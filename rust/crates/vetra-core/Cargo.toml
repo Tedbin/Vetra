@@ -9,8 +9,13 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+base64.workspace = true
+chrono.workspace = true
 keepass.workspace = true
+sha2.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+unicode-normalization.workspace = true
 uuid.workspace = true
 vetra-crypto = { path = "../vetra-crypto" }
 vetra-kdbx = { path = "../vetra-kdbx" }

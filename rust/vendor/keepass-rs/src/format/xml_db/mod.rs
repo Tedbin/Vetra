@@ -13,6 +13,7 @@ mod protected;
 pub mod tags;
 pub mod times;
 pub mod timestamp;
+pub(crate) mod unknown;
 
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -20,6 +21,8 @@ use base64::{engine::general_purpose as base64_engine, Engine as _};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 use uuid::Uuid;
+#[cfg(feature = "save_kdbx4")]
+use zeroize::Zeroizing;
 
 use crate::{
     crypt::ciphers::Cipher,
@@ -37,8 +40,11 @@ pub fn parse_xml(
     inner_decryptor: &mut dyn Cipher,
 ) -> Result<crate::db::Database, ParseXmlError> {
     let data = protected::unprotect_xml(data, inner_decryptor)?;
-    let kdbx: KeePassFile = quick_xml::de::from_reader(data.as_slice())?;
-    kdbx.xml_to_db(header_attachments)
+    let (unknown_xml, cleaned_xml) = unknown::extract_unknown_xml(data.as_slice());
+    let kdbx: KeePassFile = quick_xml::de::from_reader(cleaned_xml.as_slice())?;
+    let mut db = kdbx.xml_to_db(header_attachments)?;
+    db.unknown_xml = unknown_xml;
+    Ok(db)
 }
 
 /// Errors that can occur during parsing of the inner XML database of a KDBX file
@@ -65,7 +71,7 @@ pub enum ParseXmlError {
 pub fn to_xml(
     db: &crate::db::Database,
     inner_encryptor: &mut dyn Cipher,
-) -> Result<(Vec<u8>, Vec<crate::db::Value<Vec<u8>>>), DatabaseSaveError> {
+) -> Result<(Zeroizing<Vec<u8>>, Vec<crate::db::Value<Vec<u8>>>), DatabaseSaveError> {
     // The file refers to attachments by their position in the inner header,
     // so the IDs must run 0..n; removing an attachment leaves a gap.
     let renumbered;
@@ -75,10 +81,15 @@ pub fn to_xml(
         renumbered = db.with_dense_attachment_ids();
         &renumbered
     };
-    let kdbx = KeePassFile::db_to_xml(db, inner_encryptor)?;
-    let xml = quick_xml::se::to_string_with_root("KeePassFile", &kdbx)?
-        .as_bytes()
-        .to_vec();
+    // Serialize with PlainCipher first so all Protected="True" nodes remain base64 plaintext,
+    // re-inject unknown XML (which may itself contain nested Protected="True" children), and
+    // then encrypt every Protected="True" element in unified document order.
+    let mut plain_cipher = crate::crypt::ciphers::PlainCipher::new(&[])?;
+    let kdbx = KeePassFile::db_to_xml(db, &mut plain_cipher)?;
+    let serialized = Zeroizing::new(quick_xml::se::to_string_with_root("KeePassFile", &kdbx)?);
+    let reinjected = unknown::reinject_unknown_xml(serialized.as_bytes(), &db.unknown_xml)
+        .map_err(|e| DatabaseSaveError::from(quick_xml::SeError::Custom(e.to_string())))?;
+    let xml = protected::protect_xml(reinjected.as_slice(), inner_encryptor)?;
 
     let mut attachments: Vec<(usize, Value<Vec<u8>>)> = db
         .attachments
@@ -489,5 +500,66 @@ mod tests {
         let kdbx = KeePassFile::db_to_xml(&db, &mut *cipher).unwrap();
         let xml = quick_xml::se::to_string_with_root("DeletedObjects", &kdbx.root.deleted_objects).unwrap();
         assert!(xml.contains("<DeletionTime>io8Y4g4AAAA=</DeletionTime>"));
+    }
+
+    #[cfg(feature = "save_kdbx4")]
+    #[test]
+    fn nested_protected_inside_unknown_xml_reencrypts_without_desync() {
+        let key1 = b"vetra-nested-protected-stream-key";
+        let mut enc1 = crate::config::InnerCipherConfig::ChaCha20.get_cipher(key1).unwrap();
+        let mut prot = |s: &str| base64_engine::STANDARD.encode(enc1.decrypt(s.as_bytes()).unwrap());
+
+        let raw_xml = format!(
+            r#"<KeePassFile><Meta></Meta><Root><Group>
+                <UUID>tP/vJ/3uSHyomfPZ4dXVlg==</UUID><Name>Root</Name>
+                <Entry>
+                    <UUID>AAECAwQFBgcICQoLDA0ODw==</UUID>
+                    <String><Key>Title</Key><Value>PluginEntry</Value></String>
+                    <String><Key>Password</Key><Value Protected="True">{}</Value></String>
+                    <CustomPluginData><Secret Protected="True">{}</Secret></CustomPluginData>
+                </Entry>
+                <Entry>
+                    <UUID>AQIDBAUGBwgJCgsMDQ4PEA==</UUID>
+                    <String><Key>Title</Key><Value>AfterEntry</Value></String>
+                    <String><Key>Password</Key><Value Protected="True">{}</Value></String>
+                </Entry>
+            </Group></Root></KeePassFile>"#,
+            prot("first-pw"),
+            prot("plugin-secret-value"),
+            prot("after-pw"),
+        );
+
+        let mut dec1 = crate::config::InnerCipherConfig::ChaCha20.get_cipher(key1).unwrap();
+        let db1 = parse_xml(raw_xml.as_bytes(), &[], &mut *dec1).unwrap();
+
+        let key2 = b"vetra-resave-stream-key-2";
+        let mut enc2 = crate::config::InnerCipherConfig::ChaCha20.get_cipher(key2).unwrap();
+        let (saved_xml, _) = to_xml(&db1, &mut *enc2).unwrap();
+        let saved_str = std::str::from_utf8(saved_xml.as_slice()).unwrap();
+
+        let plaintext_b64 = base64_engine::STANDARD.encode(b"plugin-secret-value");
+        assert!(
+            !saved_str.contains(&plaintext_b64),
+            "Nested Protected=True inside unknown XML must be re-encrypted, not written in plaintext"
+        );
+
+        let mut dec2 = crate::config::InnerCipherConfig::ChaCha20.get_cipher(key2).unwrap();
+        let db2 = parse_xml(saved_xml.as_slice(), &[], &mut *dec2).unwrap();
+        let mut found_first = false;
+        let mut found_after = false;
+        for entry in db2.entries.values() {
+            match entry.get_title() {
+                Some("PluginEntry") => {
+                    assert_eq!(entry.get_password(), Some("first-pw"));
+                    found_first = true;
+                }
+                Some("AfterEntry") => {
+                    assert_eq!(entry.get_password(), Some("after-pw"));
+                    found_after = true;
+                }
+                _ => {}
+            }
+        }
+        assert!(found_first && found_after);
     }
 }

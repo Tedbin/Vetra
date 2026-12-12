@@ -1,0 +1,485 @@
+use aes::Aes256;
+use aes_gcm::aead::{Aead, KeyInit as AeadKeyInit};
+use aes_gcm::{Aes256Gcm, Nonce};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64_STD;
+use cbc::Decryptor;
+use cipher::block_padding::Pkcs7;
+use cipher::{BlockModeDecrypt, KeyIvInit};
+use hmac::{Hmac, KeyInit as MacKeyInit, Mac};
+use serde::{Deserialize, Serialize};
+use sha1::Sha1;
+use sha2::Sha256;
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::CryptoError;
+
+type Aes256CbcDec = Decryptor<Aes256>;
+
+const SDA_PBKDF2_ITERATIONS: u32 = 50_000;
+const MONICA_DEFAULT_PBKDF2_ITERATIONS: u32 = 100_000;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SteamMaSession {
+    #[serde(rename = "SteamID", default)]
+    pub steam_id: Option<serde_json::Value>,
+    #[serde(rename = "AccessToken", default)]
+    pub access_token: Option<String>,
+    #[serde(rename = "RefreshToken", default)]
+    pub refresh_token: Option<String>,
+    #[serde(rename = "SessionID", default)]
+    pub session_id: Option<String>,
+}
+
+impl SteamMaSession {
+    pub fn steam_id_string(&self) -> Option<String> {
+        match &self.steam_id {
+            Some(serde_json::Value::String(s)) if !s.trim().is_empty() => Some(s.clone()),
+            Some(serde_json::Value::Number(n)) => Some(n.to_string()),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SteamMaFile {
+    pub shared_secret: String,
+    #[serde(default)]
+    pub serial_number: String,
+    #[serde(default)]
+    pub revocation_code: String,
+    #[serde(default)]
+    pub uri: String,
+    #[serde(default)]
+    pub server_time: Option<serde_json::Value>,
+    #[serde(default)]
+    pub account_name: String,
+    #[serde(default)]
+    pub token_gid: String,
+    #[serde(default)]
+    pub identity_secret: String,
+    #[serde(default)]
+    pub secret_1: String,
+    #[serde(default)]
+    pub status: i64,
+    #[serde(default)]
+    pub device_id: String,
+    #[serde(default)]
+    pub fully_enrolled: bool,
+    #[serde(rename = "Session", default)]
+    pub session: Option<SteamMaSession>,
+}
+
+impl Drop for SteamMaSession {
+    fn drop(&mut self) {
+        if let Some(ref mut v) = self.access_token { v.zeroize(); }
+        if let Some(ref mut v) = self.refresh_token { v.zeroize(); }
+        if let Some(ref mut v) = self.session_id { v.zeroize(); }
+    }
+}
+
+impl Drop for SteamMaFile {
+    fn drop(&mut self) {
+        self.shared_secret.zeroize();
+        self.identity_secret.zeroize();
+        self.revocation_code.zeroize();
+        self.secret_1.zeroize();
+        self.uri.zeroize();
+        self.token_gid.zeroize();
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct SdaManifest {
+    #[serde(default)]
+    entries: Vec<SdaManifestEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SdaManifestEntry {
+    encryption_iv: Option<String>,
+    encryption_salt: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MonicaEncryptedMaFileEnvelope {
+    #[serde(default)]
+    encrypted: bool,
+    #[serde(default)]
+    kdf: Option<String>,
+    #[serde(default)]
+    cipher: Option<String>,
+    #[serde(default)]
+    iterations: Option<u32>,
+    salt: String,
+    #[serde(alias = "nonce")]
+    iv: String,
+    #[serde(alias = "data")]
+    ciphertext: String,
+}
+
+/// Parses a Steam `.maFile` across all three supported formats:
+/// 1. Plaintext SDA `.maFile` JSON
+/// 2. Encrypted SDA `.maFile` (Base64 AES-256-CBC + PBKDF2-HMAC-SHA1 50,000 iters) with `manifest.json`
+/// 3. Legacy Monica (`no-bitwarden`) encrypted `.maFile` JSON envelope (PBKDF2-HMAC-SHA256 + AES-256-GCM/CBC)
+pub fn parse_steam_mafile(
+    payload_utf8: &[u8],
+    passphrase_utf8: Option<&[u8]>,
+    sda_manifest_json_utf8: Option<&[u8]>,
+) -> Result<SteamMaFile, CryptoError> {
+    let trimmed = std::str::from_utf8(payload_utf8)
+        .map_err(|_| CryptoError::InvalidMaFile("payload is not valid UTF-8".to_owned()))?
+        .trim();
+
+    if trimmed.is_empty() {
+        return Err(CryptoError::InvalidMaFile("empty maFile payload".to_owned()));
+    }
+
+    // Format 1: Plaintext SDA JSON
+    if trimmed.starts_with('{') {
+        if let Ok(plain) = serde_json::from_str::<SteamMaFile>(trimmed)
+            && !plain.shared_secret.trim().is_empty()
+        {
+            validate_mafile(&plain)?;
+            return Ok(plain);
+        }
+
+        // Format 3: Legacy Monica encrypted JSON envelope
+        if let Ok(env) = serde_json::from_str::<MonicaEncryptedMaFileEnvelope>(trimmed) {
+            if !env.encrypted && env.ciphertext.is_empty() {
+                return Err(CryptoError::InvalidMaFile(
+                    "invalid encrypted Monica maFile envelope".to_owned(),
+                ));
+            }
+            let passphrase = passphrase_utf8.filter(|p| !p.is_empty()).ok_or_else(|| {
+                CryptoError::InvalidMaFile("passphrase required for encrypted maFile".to_owned())
+            })?;
+            let plaintext = decrypt_monica_envelope(&env, passphrase)?;
+            let plain_str = std::str::from_utf8(&plaintext).map_err(|_| {
+                CryptoError::InvalidMaFile("decrypted Monica maFile is not valid UTF-8".to_owned())
+            })?;
+            let parsed: SteamMaFile = serde_json::from_str(plain_str).map_err(|e| {
+                CryptoError::InvalidMaFile(format!("invalid decrypted Monica maFile JSON: {e}"))
+            })?;
+            validate_mafile(&parsed)?;
+            return Ok(parsed);
+        }
+
+        return Err(CryptoError::InvalidMaFile(
+            "unrecognized JSON maFile format".to_owned(),
+        ));
+    }
+
+    // Format 2: Encrypted SDA .maFile (Base64 AES-256-CBC) + manifest.json
+    let passphrase = passphrase_utf8.filter(|p| !p.is_empty()).ok_or_else(|| {
+        CryptoError::InvalidMaFile("passphrase required for encrypted SDA maFile".to_owned())
+    })?;
+    let manifest_bytes = sda_manifest_json_utf8.ok_or_else(|| {
+        CryptoError::InvalidMaFile("manifest.json required for encrypted SDA maFile".to_owned())
+    })?;
+    let manifest: SdaManifest = serde_json::from_slice(manifest_bytes).map_err(|e| {
+        CryptoError::InvalidMaFile(format!("invalid SDA manifest.json: {e}"))
+    })?;
+    let ciphertext = BASE64_STD.decode(trimmed).map_err(|e| {
+        CryptoError::InvalidMaFile(format!("invalid Base64 in encrypted SDA maFile: {e}"))
+    })?;
+
+    const MAX_SDA_MANIFEST_ENTRIES: usize = 32;
+    if manifest.entries.len() > MAX_SDA_MANIFEST_ENTRIES {
+        return Err(CryptoError::InvalidMaFile(
+            "SDA manifest exceeds maximum supported entries".to_owned(),
+        ));
+    }
+    for entry in &manifest.entries {
+        let (Some(iv_b64), Some(salt_b64)) = (&entry.encryption_iv, &entry.encryption_salt) else {
+            continue;
+        };
+        let Ok(iv) = BASE64_STD.decode(iv_b64.trim()) else {
+            continue;
+        };
+        let Ok(salt) = BASE64_STD.decode(salt_b64.trim()) else {
+            continue;
+        };
+        if iv.len() != 16 {
+            continue;
+        }
+        let key = pbkdf2_hmac_sha1(passphrase, &salt, SDA_PBKDF2_ITERATIONS, 32);
+        let mut buf = Zeroizing::new(ciphertext.clone());
+        let Ok(dec) = Aes256CbcDec::new_from_slices(&key, &iv) else {
+            continue;
+        };
+        if let Ok(plain) = dec.decrypt_padded::<Pkcs7>(&mut buf)
+            && let Ok(plain_str) = std::str::from_utf8(plain)
+            && let Ok(parsed) = serde_json::from_str::<SteamMaFile>(plain_str)
+            && validate_mafile(&parsed).is_ok()
+        {
+            return Ok(parsed);
+        }
+    }
+
+    Err(CryptoError::InvalidMaFile(
+        "failed to decrypt SDA maFile with provided passphrase and manifest".to_owned(),
+    ))
+}
+
+fn decrypt_monica_envelope(
+    env: &MonicaEncryptedMaFileEnvelope,
+    passphrase: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+    let salt = BASE64_STD
+        .decode(env.salt.trim())
+        .map_err(|_| CryptoError::InvalidMaFile("invalid salt base64".to_owned()))?;
+    let iv = BASE64_STD
+        .decode(env.iv.trim())
+        .map_err(|_| CryptoError::InvalidMaFile("invalid iv/nonce base64".to_owned()))?;
+    let ciphertext = BASE64_STD
+        .decode(env.ciphertext.trim())
+        .map_err(|_| CryptoError::InvalidMaFile("invalid ciphertext base64".to_owned()))?;
+
+    let iterations = env.iterations.unwrap_or(MONICA_DEFAULT_PBKDF2_ITERATIONS).clamp(1, 2_000_000);
+    let key = match env.kdf.as_deref().map(str::to_ascii_uppercase).as_deref() {
+        Some("PBKDF2-HMAC-SHA1") | Some("PBKDF2WITHHMACSHA1") => {
+            pbkdf2_hmac_sha1(passphrase, &salt, iterations, 32)
+        }
+        _ => pbkdf2_hmac_sha256(passphrase, &salt, iterations, 32),
+    };
+
+    let use_cbc = env
+        .cipher
+        .as_deref()
+        .is_some_and(|c| c.to_ascii_uppercase().contains("CBC"))
+        || iv.len() == 16;
+
+    if use_cbc {
+        if iv.len() != 16 {
+            return Err(CryptoError::InvalidMaFile("invalid CBC IV length".to_owned()));
+        }
+        let mut buf = Zeroizing::new(ciphertext);
+        let dec = Aes256CbcDec::new_from_slices(&key, &iv)
+            .map_err(|_| CryptoError::InvalidMaFile("AES-CBC init failed".to_owned()))?;
+        let plain = dec
+            .decrypt_padded::<Pkcs7>(&mut buf)
+            .map_err(|_| CryptoError::InvalidMaFile("incorrect passphrase or corrupted maFile".to_owned()))?;
+        Ok(Zeroizing::new(plain.to_vec()))
+    } else {
+        if iv.len() != 12 {
+            return Err(CryptoError::InvalidMaFile("invalid GCM nonce length".to_owned()));
+        }
+        let cipher = Aes256Gcm::new_from_slice(&key)
+            .map_err(|_| CryptoError::InvalidMaFile("AES-GCM init failed".to_owned()))?;
+        let nonce = Nonce::try_from(iv.as_slice())
+            .map_err(|_| CryptoError::InvalidMaFile("invalid GCM nonce".to_owned()))?;
+        let plain = cipher
+            .decrypt(&nonce, ciphertext.as_slice())
+            .map_err(|_| CryptoError::InvalidMaFile("incorrect passphrase or corrupted maFile".to_owned()))?;
+        Ok(Zeroizing::new(plain))
+    }
+}
+
+fn validate_mafile(ma: &SteamMaFile) -> Result<(), CryptoError> {
+    let secret = Zeroizing::new(BASE64_STD.decode(ma.shared_secret.trim()).map_err(|_| {
+        CryptoError::InvalidMaFile("shared_secret is not valid Base64".to_owned())
+    })?);
+    if secret.is_empty() {
+        return Err(CryptoError::InvalidMaFile("empty shared_secret".to_owned()));
+    }
+    if !ma.identity_secret.trim().is_empty() {
+        let _identity = Zeroizing::new(
+            BASE64_STD.decode(ma.identity_secret.trim()).map_err(|_| {
+                CryptoError::InvalidMaFile("identity_secret is not valid Base64".to_owned())
+            })?,
+        );
+    }
+    Ok(())
+}
+
+/// Serializes a `SteamMaFile` into standard plaintext SDA JSON bytes wrapped in `Zeroizing`.
+pub fn export_steam_mafile(ma: &SteamMaFile) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+    let json = serde_json::to_vec_pretty(ma)
+        .map_err(|e| CryptoError::Crypto(format!("serialize maFile failed: {e}")))?;
+    Ok(Zeroizing::new(json))
+}
+
+/// Computes Steam Mobile Authenticator confirmation hash:
+/// `Base64(HMAC-SHA1(key = Base64Decode(identity_secret), msg = be_u64(aligned_time) || tag))`.
+pub fn compute_steam_confirmation_hash(
+    identity_secret_b64: &str,
+    tag: &str,
+    aligned_steam_time_sec: i64,
+) -> Result<String, CryptoError> {
+    let secret = Zeroizing::new(
+        BASE64_STD
+            .decode(identity_secret_b64.trim())
+            .map_err(|_| CryptoError::InvalidMaFile("invalid identity_secret base64".to_owned()))?,
+    );
+    if secret.is_empty() {
+        return Err(CryptoError::InvalidMaFile("missing identity_secret".to_owned()));
+    }
+    let time_u64 = u64::try_from(aligned_steam_time_sec.max(0)).unwrap_or(0);
+    let mut mac = <Hmac<Sha1> as MacKeyInit>::new_from_slice(&secret)
+        .map_err(|_| CryptoError::Crypto("invalid HMAC-SHA1 key".to_owned()))?;
+    mac.update(&time_u64.to_be_bytes());
+    mac.update(tag.as_bytes());
+    let digest = mac.finalize().into_bytes();
+    Ok(BASE64_STD.encode(digest))
+}
+
+/// Computes Steam mobile login approval signature:
+/// `HMAC-SHA256(key = Base64Decode(shared_secret), msg = challenge_payload)`.
+pub fn sign_steam_login_approval(
+    shared_secret_b64: &str,
+    challenge_payload: &[u8],
+) -> Result<Vec<u8>, CryptoError> {
+    let secret = Zeroizing::new(
+        BASE64_STD
+            .decode(shared_secret_b64.trim())
+            .map_err(|_| CryptoError::InvalidMaFile("invalid shared_secret base64".to_owned()))?,
+    );
+    if secret.is_empty() {
+        return Err(CryptoError::InvalidMaFile("missing shared_secret".to_owned()));
+    }
+    let mut mac = <Hmac<Sha256> as MacKeyInit>::new_from_slice(&secret)
+        .map_err(|_| CryptoError::Crypto("invalid HMAC-SHA256 key".to_owned()))?;
+    mac.update(challenge_payload);
+    Ok(mac.finalize().into_bytes().to_vec())
+}
+
+/// RFC 2898 PBKDF2-HMAC-SHA1.
+pub fn pbkdf2_hmac_sha1(
+    password: &[u8],
+    salt: &[u8],
+    iterations: u32,
+    dk_len: usize,
+) -> Zeroizing<Vec<u8>> {
+    pbkdf2_generic::<Hmac<Sha1>, 20>(password, salt, iterations, dk_len)
+}
+
+/// RFC 2898 PBKDF2-HMAC-SHA256.
+pub fn pbkdf2_hmac_sha256(
+    password: &[u8],
+    salt: &[u8],
+    iterations: u32,
+    dk_len: usize,
+) -> Zeroizing<Vec<u8>> {
+    pbkdf2_generic::<Hmac<Sha256>, 32>(password, salt, iterations, dk_len)
+}
+
+fn pbkdf2_generic<M, const HLEN: usize>(
+    password: &[u8],
+    salt: &[u8],
+    iterations: u32,
+    dk_len: usize,
+) -> Zeroizing<Vec<u8>>
+where
+    M: Mac + MacKeyInit + Clone,
+{
+    let mut out = Zeroizing::new(Vec::with_capacity(dk_len));
+    let Ok(base_mac) = M::new_from_slice(password) else {
+        return out;
+    };
+    let blocks = dk_len.div_ceil(HLEN);
+    for block_idx in 1..=blocks {
+        let mut mac = base_mac.clone();
+        mac.update(salt);
+        mac.update(&(block_idx as u32).to_be_bytes());
+        let first = Zeroizing::new(mac.finalize().into_bytes());
+        let mut u = Zeroizing::new([0u8; HLEN]);
+        let mut t = Zeroizing::new([0u8; HLEN]);
+        u.copy_from_slice(first.as_slice());
+        t.copy_from_slice(first.as_slice());
+
+        for _ in 1..iterations {
+            let mut iter_mac = base_mac.clone();
+            iter_mac.update(u.as_slice());
+            let next = Zeroizing::new(iter_mac.finalize().into_bytes());
+            u.copy_from_slice(next.as_slice());
+            for (dst, src) in t.iter_mut().zip(u.iter()) {
+                *dst ^= *src;
+            }
+        }
+        let needed = (dk_len - out.len()).min(HLEN);
+        out.extend_from_slice(&t[..needed]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cbc::Encryptor;
+    use cipher::BlockModeEncrypt;
+
+    type Aes256CbcEnc = Encryptor<Aes256>;
+
+    #[test]
+    fn parses_plaintext_sda_mafile() {
+        let raw = br#"{
+            "shared_secret": "MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=",
+            "identity_secret": "YWJjZGVmZ2hpamtsbW5vcHFyc3Q=",
+            "account_name": "gaben",
+            "device_id": "android:12345678-1234-1234-1234-1234567890ab",
+            "Session": { "SteamID": 76561197960287930 }
+        }"#;
+        let parsed = parse_steam_mafile(raw, None, None).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(parsed.account_name, "gaben");
+        assert_eq!(
+            parsed.session.as_ref().and_then(SteamMaSession::steam_id_string),
+            Some("76561197960287930".to_owned())
+        );
+    }
+
+    #[test]
+    fn parses_encrypted_sda_mafile_with_manifest() {
+        let plain = br#"{"shared_secret":"MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=","identity_secret":"YWJjZGVmZ2hpamtsbW5vcHFyc3Q=","account_name":"sda_user","device_id":"android:abc"}"#;
+        let salt = [0x11u8; 8];
+        let iv = [0x22u8; 16];
+        let passphrase = b"sda-passkey-123";
+        let key = pbkdf2_hmac_sha1(passphrase, &salt, SDA_PBKDF2_ITERATIONS, 32);
+
+        let enc = Aes256CbcEnc::new_from_slices(&key, &iv).unwrap_or_else(|e| panic!("{e}"));
+        let ct = enc.encrypt_padded_vec::<Pkcs7>(plain);
+        let ct_b64 = BASE64_STD.encode(ct);
+
+        let manifest = format!(
+            r#"{{"encrypted":true,"entries":[{{"encryption_iv":"{}","encryption_salt":"{}"}}]}}"#,
+            BASE64_STD.encode(iv),
+            BASE64_STD.encode(salt)
+        );
+        let parsed = parse_steam_mafile(ct_b64.as_bytes(), Some(passphrase), Some(manifest.as_bytes()))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(parsed.account_name, "sda_user");
+    }
+
+    #[test]
+    fn parses_legacy_monica_encrypted_mafile() {
+        let plain = br#"{"shared_secret":"MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=","account_name":"monica_user","device_id":"android:monica"}"#;
+        let salt = [0x33u8; 16];
+        let nonce_bytes = [0x44u8; 12];
+        let passphrase = b"monica-export-pass";
+        let key = pbkdf2_hmac_sha256(passphrase, &salt, 10_000, 32);
+        let cipher = Aes256Gcm::new_from_slice(&key).unwrap_or_else(|e| panic!("{e}"));
+        let nonce = Nonce::try_from(nonce_bytes.as_slice()).unwrap_or_else(|e| panic!("{e}"));
+        let ct = cipher.encrypt(&nonce, plain.as_slice()).unwrap_or_else(|e| panic!("{e}"));
+
+        let envelope = format!(
+            r#"{{"encrypted":true,"kdf":"PBKDF2-HMAC-SHA256","cipher":"AES-256-GCM","iterations":10000,"salt":"{}","nonce":"{}","ciphertext":"{}"}}"#,
+            BASE64_STD.encode(salt),
+            BASE64_STD.encode(nonce_bytes),
+            BASE64_STD.encode(ct)
+        );
+        let parsed = parse_steam_mafile(envelope.as_bytes(), Some(passphrase), None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(parsed.account_name, "monica_user");
+    }
+
+    #[test]
+    fn computes_steam_confirmation_hash_and_login_signature() {
+        let hash = compute_steam_confirmation_hash("YWJjZGVmZ2hpamtsbW5vcHFyc3Q=", "conf", 1_700_000_000)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(BASE64_STD.decode(&hash).map(|v| v.len()), Ok(20));
+
+        let sig = sign_steam_login_approval("MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=", b"steam-challenge")
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(sig.len(), 32);
+    }
+}

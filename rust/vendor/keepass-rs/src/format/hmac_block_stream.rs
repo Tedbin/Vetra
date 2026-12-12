@@ -2,6 +2,7 @@ use byteorder::{ByteOrder, LittleEndian};
 use hex_literal::hex;
 use hybrid_array::{typenum::U64, Array as GenericArray};
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 pub const HMAC_KEY_END: [u8; 1] = hex!("01");
 
@@ -9,38 +10,36 @@ pub const HMAC_KEY_END: [u8; 1] = hex!("01");
 pub(crate) fn read_hmac_block_stream(
     data: &[u8],
     key: &GenericArray<u8, U64>,
-) -> Result<Vec<u8>, BlockStreamError> {
+) -> Result<Zeroizing<Vec<u8>>, BlockStreamError> {
     // keepassxc src/streams/HmacBlockStream.cpp
 
-    let mut out = Vec::new();
+    let mut out = Zeroizing::new(Vec::new());
 
-    let mut pos = 0;
+    let mut pos: usize = 0;
     let mut block_index: u64 = 0;
 
     while pos < data.len() {
-        let hmac = data.get(pos..(pos + 32)).ok_or(BlockStreamError::Eof)?;
-        let size_bytes = data.get((pos + 32)..(pos + 36)).ok_or(BlockStreamError::Eof)?;
+        let hmac_end = pos.checked_add(32).ok_or(BlockStreamError::Eof)?;
+        let size_end = pos.checked_add(36).ok_or(BlockStreamError::Eof)?;
+        let hmac = data.get(pos..hmac_end).ok_or(BlockStreamError::Eof)?;
+        let size_bytes = data.get(hmac_end..size_end).ok_or(BlockStreamError::Eof)?;
         let size = LittleEndian::read_u32(size_bytes) as usize;
-        let block = data
-            .get((pos + 36)..(pos + 36 + size))
-            .ok_or(BlockStreamError::Eof)?;
+        let block_end = size_end.checked_add(size).ok_or(BlockStreamError::Eof)?;
+        let block = data.get(size_end..block_end).ok_or(BlockStreamError::Eof)?;
 
         // verify block hmac
-        let hmac_block_key = get_hmac_block_key(block_index, key);
+        let hmac_block_key = Zeroizing::new(get_hmac_block_key(block_index, key).to_vec());
         let mut block_index_buf = [0u8; 8];
         LittleEndian::write_u64(&mut block_index_buf, block_index);
 
-        #[allow(clippy::expect_used)] // Block stream key is always correctly sized, so this can't fail
-        if hmac
-            != crate::crypt::calculate_hmac(&[&block_index_buf, size_bytes, block], &hmac_block_key)
-                .expect("Block stream key always correctly sized")
-                .as_slice()
+        if !crate::crypt::verify_hmac(&[&block_index_buf, size_bytes, block], &hmac_block_key, hmac)
+            .unwrap_or(false)
         {
             return Err(BlockStreamError::BlockHashMismatch { block_index });
         }
 
-        pos += 36 + size;
-        block_index += 1;
+        pos = block_end;
+        block_index = block_index.checked_add(1).ok_or(BlockStreamError::Eof)?;
 
         if size == 0 {
             break;
@@ -70,7 +69,7 @@ pub(crate) fn write_hmac_block_stream(data: &[u8], key: &GenericArray<u8, U64>) 
         LittleEndian::write_u32(&mut size_bytes, size as u32);
 
         // Generate block hmac
-        let hmac_block_key = get_hmac_block_key(block_index, key);
+        let hmac_block_key = Zeroizing::new(get_hmac_block_key(block_index, key).to_vec());
         let mut block_index_buf = [0u8; 8];
         LittleEndian::write_u64(&mut block_index_buf, block_index);
 
@@ -87,7 +86,7 @@ pub(crate) fn write_hmac_block_stream(data: &[u8], key: &GenericArray<u8, U64>) 
     }
 
     // the end of the HMAC block stream should be an empty block, but with a valid HMAC
-    let hmac_block_key = get_hmac_block_key(block_index, key);
+    let hmac_block_key = Zeroizing::new(get_hmac_block_key(block_index, key).to_vec());
     let mut block_index_buf = [0u8; 8];
     LittleEndian::write_u64(&mut block_index_buf, block_index);
 

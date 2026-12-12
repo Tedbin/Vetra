@@ -53,7 +53,9 @@ struct KDBX4OuterHeader {
     public_custom_data: Option<VariantDictionary>,
 }
 
+#[derive(zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
 struct KDBX4InnerHeader {
+    #[zeroize(skip)]
     inner_random_stream: InnerCipherConfig,
     inner_random_stream_key: Vec<u8>,
 }

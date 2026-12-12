@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use thiserror::Error;
@@ -57,6 +58,27 @@ impl From<vetra_core::EntryKind> for EntryKind {
             vetra_core::EntryKind::BankCard => Self::BankCard,
             vetra_core::EntryKind::IdentityDoc => Self::IdentityDoc,
             vetra_core::EntryKind::SecureNote => Self::SecureNote,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SecretFieldKey {
+    Password,
+    TotpUri,
+    CardNumber,
+    CardCvv,
+    CustomProtected,
+}
+
+impl From<SecretFieldKey> for vetra_core::SecretFieldKey {
+    fn from(value: SecretFieldKey) -> Self {
+        match value {
+            SecretFieldKey::Password => Self::Password,
+            SecretFieldKey::TotpUri => Self::TotpUri,
+            SecretFieldKey::CardNumber => Self::CardNumber,
+            SecretFieldKey::CardCvv => Self::CardCvv,
+            SecretFieldKey::CustomProtected => Self::CustomProtected,
         }
     }
 }
@@ -124,14 +146,14 @@ pub struct KdbxHeaderInfo {
     pub kdf_parallelism: u32,
 }
 
-impl From<vetra_kdbx::KdbxHeaderInfo> for KdbxHeaderInfo {
-    fn from(value: vetra_kdbx::KdbxHeaderInfo) -> Self {
+impl From<vetra_core::KdbxHeaderInfo> for KdbxHeaderInfo {
+    fn from(v: vetra_core::KdbxHeaderInfo) -> Self {
         Self {
-            format_major: value.format_major,
-            format_minor: value.format_minor,
-            kdf_memory_bytes: value.kdf_memory_bytes,
-            kdf_iterations: value.kdf_iterations,
-            kdf_parallelism: value.kdf_parallelism,
+            format_major: v.format_major,
+            format_minor: v.format_minor,
+            kdf_memory_bytes: v.kdf_memory_bytes,
+            kdf_iterations: v.kdf_iterations,
+            kdf_parallelism: v.kdf_parallelism,
         }
     }
 }
@@ -147,14 +169,14 @@ pub struct GroupSummary {
 }
 
 impl From<vetra_core::GroupSummary> for GroupSummary {
-    fn from(value: vetra_core::GroupSummary) -> Self {
+    fn from(v: vetra_core::GroupSummary) -> Self {
         Self {
-            uuid: value.uuid,
-            parent_uuid: value.parent_uuid,
-            name: value.name,
-            icon_key: value.icon_key,
-            is_recycle_bin: value.is_recycle_bin,
-            entry_count: value.entry_count,
+            uuid: v.uuid,
+            parent_uuid: v.parent_uuid,
+            name: v.name,
+            icon_key: v.icon_key,
+            is_recycle_bin: v.is_recycle_bin,
+            entry_count: v.entry_count,
         }
     }
 }
@@ -177,21 +199,258 @@ pub struct EntrySummary {
 }
 
 impl From<vetra_core::EntrySummary> for EntrySummary {
-    fn from(value: vetra_core::EntrySummary) -> Self {
+    fn from(v: vetra_core::EntrySummary) -> Self {
         Self {
-            uuid: value.uuid,
-            group_uuid: value.group_uuid,
-            kind: value.kind.into(),
-            title: value.title,
-            subtitle: value.subtitle,
-            urls: value.urls,
-            tags: value.tags,
-            is_favorite: value.is_favorite,
-            has_totp: value.has_totp,
-            has_passkey: value.has_passkey,
-            has_attachments: value.has_attachments,
-            icon_key: value.icon_key,
-            updated_at_epoch_sec: value.updated_at_epoch_sec,
+            uuid: v.uuid,
+            group_uuid: v.group_uuid,
+            kind: v.kind.into(),
+            title: v.title,
+            subtitle: v.subtitle,
+            urls: v.urls,
+            tags: v.tags,
+            is_favorite: v.is_favorite,
+            has_totp: v.has_totp,
+            has_passkey: v.has_passkey,
+            has_attachments: v.has_attachments,
+            icon_key: v.icon_key,
+            updated_at_epoch_sec: v.updated_at_epoch_sec,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CustomFieldMeta {
+    pub key: String,
+    pub plain_value: Option<String>,
+    pub is_protected: bool,
+}
+
+impl From<vetra_core::CustomFieldMeta> for CustomFieldMeta {
+    fn from(v: vetra_core::CustomFieldMeta) -> Self {
+        Self {
+            key: v.key,
+            plain_value: v.plain_value,
+            is_protected: v.is_protected,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AttachmentMeta {
+    pub name: String,
+    pub size_bytes: u64,
+    pub sha256_hex: String,
+}
+
+impl From<vetra_core::AttachmentMeta> for AttachmentMeta {
+    fn from(v: vetra_core::AttachmentMeta) -> Self {
+        Self {
+            name: v.name,
+            size_bytes: v.size_bytes,
+            sha256_hex: v.sha256_hex,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EntryDetail {
+    pub summary: EntrySummary,
+    pub username: String,
+    pub notes: String,
+    pub custom_fields: Vec<CustomFieldMeta>,
+    pub attachments: Vec<AttachmentMeta>,
+    pub history_timestamps_epoch_sec: Vec<i64>,
+    pub created_at_epoch_sec: i64,
+}
+
+impl From<vetra_core::EntryDetail> for EntryDetail {
+    fn from(v: vetra_core::EntryDetail) -> Self {
+        Self {
+            summary: v.summary.into(),
+            username: v.username,
+            notes: v.notes,
+            custom_fields: v.custom_fields.into_iter().map(Into::into).collect(),
+            attachments: v.attachments.into_iter().map(Into::into).collect(),
+            history_timestamps_epoch_sec: v.history_timestamps_epoch_sec,
+            created_at_epoch_sec: v.created_at_epoch_sec,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct EntryDraft {
+    pub group_uuid: String,
+    pub kind: EntryKind,
+    pub title: String,
+    pub username: String,
+    pub password_utf8: Option<Vec<u8>>,
+    pub totp_uri_utf8: Option<Vec<u8>>,
+    pub urls: Vec<String>,
+    pub tags: Vec<String>,
+    pub notes: String,
+    pub is_favorite: bool,
+    pub icon_key: Option<String>,
+    pub plain_custom_fields: HashMap<String, String>,
+    pub protected_custom_fields_utf8: HashMap<String, Vec<u8>>,
+}
+
+impl From<EntryDraft> for vetra_core::EntryDraft {
+    fn from(v: EntryDraft) -> Self {
+        Self {
+            group_uuid: v.group_uuid,
+            kind: v.kind.into(),
+            title: v.title,
+            username: v.username,
+            password_utf8: v.password_utf8.map(Zeroizing::new),
+            totp_uri_utf8: v.totp_uri_utf8.map(Zeroizing::new),
+            urls: v.urls,
+            tags: v.tags,
+            notes: v.notes,
+            is_favorite: v.is_favorite,
+            icon_key: v.icon_key,
+            plain_custom_fields: v.plain_custom_fields,
+            protected_custom_fields_utf8: v
+                .protected_custom_fields_utf8
+                .into_iter()
+                .map(|(k, val)| (k, Zeroizing::new(val)))
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OtpCodeSnapshot {
+    pub entry_uuid: String,
+    pub code: String,
+    pub period_sec: u32,
+    pub remaining_sec: u32,
+}
+
+impl From<vetra_core::OtpCodeSnapshot> for OtpCodeSnapshot {
+    fn from(v: vetra_core::OtpCodeSnapshot) -> Self {
+        Self {
+            entry_uuid: v.entry_uuid,
+            code: v.code,
+            period_sec: v.period_sec,
+            remaining_sec: v.remaining_sec,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PasskeyMatch {
+    pub entry_uuid: String,
+    pub rp_id: String,
+    pub credential_id_b64url: String,
+    pub user_name: String,
+    pub user_display_name: String,
+    pub user_handle: Vec<u8>,
+}
+
+impl From<vetra_core::PasskeyMatch> for PasskeyMatch {
+    fn from(v: vetra_core::PasskeyMatch) -> Self {
+        Self {
+            entry_uuid: v.entry_uuid,
+            rp_id: v.rp_id,
+            credential_id_b64url: v.credential_id_b64url,
+            user_name: v.user_name,
+            user_display_name: v.user_display_name,
+            user_handle: v.user_handle,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PasskeyRegistrationResult {
+    pub entry_uuid: String,
+    pub credential_id_b64url: String,
+    pub attestation_object: Vec<u8>,
+    pub authenticator_data: Vec<u8>,
+    pub cose_public_key: Vec<u8>,
+}
+
+impl From<vetra_core::PasskeyRegistrationResult> for PasskeyRegistrationResult {
+    fn from(v: vetra_core::PasskeyRegistrationResult) -> Self {
+        Self {
+            entry_uuid: v.entry_uuid,
+            credential_id_b64url: v.credential_id_b64url,
+            attestation_object: v.attestation_object,
+            authenticator_data: v.authenticator_data,
+            cose_public_key: v.cose_public_key,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PasskeyAssertionResult {
+    pub authenticator_data: Vec<u8>,
+    pub signature: Vec<u8>,
+    pub user_handle: Vec<u8>,
+}
+
+impl From<vetra_core::PasskeyAssertionResult> for PasskeyAssertionResult {
+    fn from(v: vetra_core::PasskeyAssertionResult) -> Self {
+        Self {
+            authenticator_data: v.authenticator_data,
+            signature: v.signature,
+            user_handle: v.user_handle,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SteamGuardMetadata {
+    pub entry_uuid: String,
+    pub steam_id: String,
+    pub account_name: String,
+    pub device_id: String,
+    pub has_identity_secret: bool,
+    pub has_refresh_token: bool,
+}
+
+impl From<vetra_core::SteamGuardMetadata> for SteamGuardMetadata {
+    fn from(v: vetra_core::SteamGuardMetadata) -> Self {
+        Self {
+            entry_uuid: v.entry_uuid,
+            steam_id: v.steam_id,
+            account_name: v.account_name,
+            device_id: v.device_id,
+            has_identity_secret: v.has_identity_secret,
+            has_refresh_token: v.has_refresh_token,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SteamSessionTokens {
+    pub access_token_utf8: Option<Vec<u8>>,
+    pub refresh_token_utf8: Option<Vec<u8>>,
+}
+
+impl From<vetra_core::SteamSessionTokens> for SteamSessionTokens {
+    fn from(v: vetra_core::SteamSessionTokens) -> Self {
+        Self {
+            access_token_utf8: v.access_token_utf8,
+            refresh_token_utf8: v.refresh_token_utf8,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MergeReport {
+    pub added_entries: u32,
+    pub updated_entries: u32,
+    pub deleted_entries: u32,
+    pub conflicted_entries_preserved_in_history: u32,
+}
+
+impl From<vetra_core::MergeReport> for MergeReport {
+    fn from(v: vetra_core::MergeReport) -> Self {
+        Self {
+            added_entries: v.added_entries,
+            updated_entries: v.updated_entries,
+            deleted_entries: v.deleted_entries,
+            conflicted_entries_preserved_in_history: v.conflicted_entries_preserved_in_history,
         }
     }
 }
@@ -242,11 +501,83 @@ impl VaultHandle {
         self.inner.dirty_revision()
     }
 
+    pub fn export_raw_composite_key_for_keystore(&self) -> Result<Vec<u8>, VetraError> {
+        self.inner
+            .export_raw_composite_key_for_keystore()
+            .map(|z| z.to_vec())
+            .map_err(Into::into)
+    }
+
+    pub fn upgrade_legacy_kdbx3_to_kdbx4_path(
+        &self,
+        output_ciphertext_path: String,
+        kdf_preset: KdfPreset,
+        cancel_token: Arc<CancelToken>,
+    ) -> Result<(), VetraError> {
+        self.inner
+            .upgrade_legacy_kdbx3_to_kdbx4_path(
+                &output_ciphertext_path,
+                kdf_preset.into(),
+                &cancel_token.inner,
+            )
+            .map_err(Into::into)
+    }
+
+    pub fn commit_kdbx4_upgrade_in_memory(&self) -> Result<(), VetraError> {
+        self.inner
+            .commit_kdbx4_upgrade_in_memory()
+            .map_err(Into::into)
+    }
+
+    pub fn encode_rekeyed_kdbx_to_path(
+        &self,
+        output_ciphertext_path: String,
+        new_password_utf8: Vec<u8>,
+        new_keyfile_bytes: Option<Vec<u8>>,
+        kdf_preset: KdfPreset,
+        cancel_token: Arc<CancelToken>,
+    ) -> Result<(), VetraError> {
+        let new_password_utf8 = Zeroizing::new(new_password_utf8);
+        let new_keyfile_bytes = new_keyfile_bytes.map(Zeroizing::new);
+        self.inner
+            .encode_rekeyed_kdbx_to_path(
+                &output_ciphertext_path,
+                new_password_utf8,
+                new_keyfile_bytes,
+                kdf_preset.into(),
+                &cancel_token.inner,
+            )
+            .map_err(Into::into)
+    }
+
+    pub fn commit_rekey_in_memory(&self) -> Result<(), VetraError> {
+        self.inner.commit_rekey_in_memory().map_err(Into::into)
+    }
+
+    pub fn rollback_rekey_in_memory(&self) {
+        self.inner.rollback_rekey_in_memory();
+    }
+
     pub fn list_groups(&self) -> Result<Vec<GroupSummary>, VetraError> {
         self.inner
             .list_groups()
             .map(|groups| groups.into_iter().map(Into::into).collect())
             .map_err(Into::into)
+    }
+
+    pub fn create_group(
+        &self,
+        parent_uuid: Option<String>,
+        name: String,
+        icon_key: Option<String>,
+    ) -> Result<String, VetraError> {
+        self.inner
+            .create_group(parent_uuid, name, icon_key)
+            .map_err(Into::into)
+    }
+
+    pub fn delete_group(&self, group_uuid: String) -> Result<(), VetraError> {
+        self.inner.delete_group(group_uuid).map_err(Into::into)
     }
 
     pub fn list_entries(
@@ -258,6 +589,255 @@ impl VaultHandle {
         self.inner
             .list_entries(group_uuid, kind_filter.map(Into::into), query)
             .map(|entries| entries.into_iter().map(Into::into).collect())
+            .map_err(Into::into)
+    }
+
+    pub fn match_autofill(
+        &self,
+        package_name: Option<String>,
+        web_domain: Option<String>,
+    ) -> Result<Vec<EntrySummary>, VetraError> {
+        self.inner
+            .match_autofill(package_name, web_domain)
+            .map(|entries| entries.into_iter().map(Into::into).collect())
+            .map_err(Into::into)
+    }
+
+    pub fn get_entry_detail(&self, entry_uuid: String) -> Result<EntryDetail, VetraError> {
+        self.inner
+            .get_entry_detail(entry_uuid)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    pub fn create_entry(&self, draft: EntryDraft) -> Result<String, VetraError> {
+        self.inner.create_entry(draft.into()).map_err(Into::into)
+    }
+
+    pub fn update_entry(&self, entry_uuid: String, draft: EntryDraft) -> Result<(), VetraError> {
+        self.inner
+            .update_entry(entry_uuid, draft.into())
+            .map_err(Into::into)
+    }
+
+    pub fn move_entry(
+        &self,
+        entry_uuid: String,
+        target_group_uuid: String,
+    ) -> Result<(), VetraError> {
+        self.inner
+            .move_entry(entry_uuid, target_group_uuid)
+            .map_err(Into::into)
+    }
+
+    pub fn delete_entry(&self, entry_uuid: String, permanent: bool) -> Result<(), VetraError> {
+        self.inner
+            .delete_entry(entry_uuid, permanent)
+            .map_err(Into::into)
+    }
+
+    pub fn restore_entry(&self, entry_uuid: String) -> Result<(), VetraError> {
+        self.inner.restore_entry(entry_uuid).map_err(Into::into)
+    }
+
+    pub fn empty_recycle_bin(&self) -> Result<(), VetraError> {
+        self.inner.empty_recycle_bin().map_err(Into::into)
+    }
+
+    pub fn read_attachment_to_fd(
+        &self,
+        entry_uuid: String,
+        name: String,
+        target_raw_fd: i32,
+    ) -> Result<(), VetraError> {
+        self.inner
+            .read_attachment_to_fd(entry_uuid, name, target_raw_fd)
+            .map_err(Into::into)
+    }
+
+    pub fn put_attachment_from_fd(
+        &self,
+        entry_uuid: String,
+        name: String,
+        source_raw_fd: i32,
+    ) -> Result<(), VetraError> {
+        self.inner
+            .put_attachment_from_fd(entry_uuid, name, source_raw_fd)
+            .map_err(Into::into)
+    }
+
+    pub fn delete_attachment(&self, entry_uuid: String, name: String) -> Result<(), VetraError> {
+        self.inner
+            .delete_attachment(entry_uuid, name)
+            .map_err(Into::into)
+    }
+
+    pub fn restore_history_version(
+        &self,
+        entry_uuid: String,
+        timestamp_epoch_sec: i64,
+    ) -> Result<(), VetraError> {
+        self.inner
+            .restore_history_version(entry_uuid, timestamp_epoch_sec)
+            .map_err(Into::into)
+    }
+
+    pub fn reveal_secret_utf8(
+        &self,
+        entry_uuid: String,
+        field_key: SecretFieldKey,
+        custom_field_name: Option<String>,
+    ) -> Result<Vec<u8>, VetraError> {
+        self.inner
+            .reveal_secret_utf8(entry_uuid, field_key.into(), custom_field_name)
+            .map(|z| z.to_vec())
+            .map_err(Into::into)
+    }
+
+    pub fn compute_otp_batch(
+        &self,
+        entry_uuids: Vec<String>,
+        now_epoch_sec: i64,
+        steam_time_offset_sec: i64,
+    ) -> Result<Vec<OtpCodeSnapshot>, VetraError> {
+        self.inner
+            .compute_otp_batch(entry_uuids, now_epoch_sec, steam_time_offset_sec)
+            .map(|items| items.into_iter().map(Into::into).collect())
+            .map_err(Into::into)
+    }
+
+    pub fn find_passkeys(
+        &self,
+        rp_id: String,
+        allow_credential_ids_b64url: Vec<String>,
+    ) -> Result<Vec<PasskeyMatch>, VetraError> {
+        self.inner
+            .find_passkeys(rp_id, allow_credential_ids_b64url)
+            .map(|items| items.into_iter().map(Into::into).collect())
+            .map_err(Into::into)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_passkey_entry(
+        &self,
+        rp_id: String,
+        user_name: String,
+        user_display_name: String,
+        user_handle: Vec<u8>,
+        client_data_hash: Vec<u8>,
+        user_verified: bool,
+        bind_to_entry_uuid: Option<String>,
+    ) -> Result<PasskeyRegistrationResult, VetraError> {
+        self.inner
+            .create_passkey_entry(
+                rp_id,
+                user_name,
+                user_display_name,
+                user_handle,
+                client_data_hash,
+                user_verified,
+                bind_to_entry_uuid,
+            )
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    pub fn sign_passkey_assertion(
+        &self,
+        entry_uuid: String,
+        client_data_hash: Vec<u8>,
+        user_verified: bool,
+    ) -> Result<PasskeyAssertionResult, VetraError> {
+        self.inner
+            .sign_passkey_assertion(entry_uuid, client_data_hash, user_verified)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    pub fn delete_passkey(&self, entry_uuid: String) -> Result<(), VetraError> {
+        self.inner.delete_passkey(entry_uuid).map_err(Into::into)
+    }
+
+    pub fn sync_passkey_accepted_ids(
+        &self,
+        rp_id: String,
+        user_handle: Vec<u8>,
+        accepted_credential_ids_b64url: Vec<String>,
+    ) -> Result<u32, VetraError> {
+        self.inner
+            .sync_passkey_accepted_ids(rp_id, user_handle, accepted_credential_ids_b64url)
+            .map_err(Into::into)
+    }
+
+    pub fn list_steam_accounts(&self) -> Result<Vec<SteamGuardMetadata>, VetraError> {
+        self.inner
+            .list_steam_accounts()
+            .map(|items| items.into_iter().map(Into::into).collect())
+            .map_err(Into::into)
+    }
+
+    pub fn import_steam_mafile(
+        &self,
+        payload_utf8: Vec<u8>,
+        passphrase_utf8: Option<Vec<u8>>,
+        sda_manifest_json_utf8: Option<Vec<u8>>,
+        remark: Option<String>,
+    ) -> Result<String, VetraError> {
+        let payload_utf8 = Zeroizing::new(payload_utf8);
+        let passphrase_utf8 = passphrase_utf8.map(Zeroizing::new);
+        self.inner
+            .import_steam_mafile(payload_utf8, passphrase_utf8, sda_manifest_json_utf8, remark)
+            .map_err(Into::into)
+    }
+
+    pub fn export_steam_mafile(&self, entry_uuid: String) -> Result<Vec<u8>, VetraError> {
+        self.inner
+            .export_steam_mafile(entry_uuid)
+            .map(|z| z.to_vec())
+            .map_err(Into::into)
+    }
+
+    pub fn compute_steam_confirmation_hash(
+        &self,
+        entry_uuid: String,
+        tag: String,
+        aligned_steam_time_sec: i64,
+    ) -> Result<String, VetraError> {
+        self.inner
+            .compute_steam_confirmation_hash(entry_uuid, tag, aligned_steam_time_sec)
+            .map_err(Into::into)
+    }
+
+    pub fn sign_steam_login_approval(
+        &self,
+        entry_uuid: String,
+        challenge_payload: Vec<u8>,
+    ) -> Result<Vec<u8>, VetraError> {
+        self.inner
+            .sign_steam_login_approval(entry_uuid, challenge_payload)
+            .map_err(Into::into)
+    }
+
+    pub fn read_steam_session_tokens(
+        &self,
+        entry_uuid: String,
+    ) -> Result<SteamSessionTokens, VetraError> {
+        self.inner
+            .read_steam_session_tokens(entry_uuid)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    pub fn update_steam_session_tokens(
+        &self,
+        entry_uuid: String,
+        access_token_utf8: Option<Vec<u8>>,
+        refresh_token_utf8: Option<Vec<u8>>,
+    ) -> Result<(), VetraError> {
+        let access_token_utf8 = access_token_utf8.map(Zeroizing::new);
+        let refresh_token_utf8 = refresh_token_utf8.map(Zeroizing::new);
+        self.inner
+            .update_steam_session_tokens(entry_uuid, access_token_utf8, refresh_token_utf8)
             .map_err(Into::into)
     }
 
@@ -280,6 +860,17 @@ impl VaultHandle {
             .verify_encoded_kdbx_file(&candidate_ciphertext_path, &cancel_token.inner)
             .map_err(Into::into)
     }
+
+    pub fn merge_kdbx_from_path(
+        &self,
+        remote_ciphertext_path: String,
+        cancel_token: Arc<CancelToken>,
+    ) -> Result<MergeReport, VetraError> {
+        self.inner
+            .merge_kdbx_from_path(&remote_ciphertext_path, &cancel_token.inner)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
 }
 
 #[uniffi::export]
@@ -298,7 +889,6 @@ pub fn create_empty_kdbx_to_path(
     kdf_preset: KdfPreset,
     cancel_token: Arc<CancelToken>,
 ) -> Result<Arc<VaultHandle>, VetraError> {
-    // First line of FFI entrypoint: move incoming sensitive Vec<u8> into Zeroizing<Vec<u8>>
     let password_utf8 = Zeroizing::new(password_utf8);
     let keyfile_bytes = keyfile_bytes.map(Zeroizing::new);
 
@@ -320,7 +910,6 @@ pub fn open_kdbx_from_path(
     keyfile_bytes: Option<Vec<u8>>,
     cancel_token: Arc<CancelToken>,
 ) -> Result<Arc<VaultHandle>, VetraError> {
-    // First line of FFI entrypoint: move incoming sensitive Vec<u8> into Zeroizing<Vec<u8>>
     let password_utf8 = Zeroizing::new(password_utf8);
     let keyfile_bytes = keyfile_bytes.map(Zeroizing::new);
 
@@ -331,4 +920,39 @@ pub fn open_kdbx_from_path(
         &cancel_token.inner,
     )?;
     Ok(Arc::new(VaultHandle { inner: handle }))
+}
+
+#[uniffi::export]
+pub fn open_kdbx_with_composite_key_from_path(
+    ciphertext_kdbx_path: String,
+    raw_composite_key: Vec<u8>,
+    cancel_token: Arc<CancelToken>,
+) -> Result<Arc<VaultHandle>, VetraError> {
+    let raw_composite_key = Zeroizing::new(raw_composite_key);
+
+    let handle = vetra_core::open_kdbx_with_composite_key_from_path(
+        &ciphertext_kdbx_path,
+        raw_composite_key,
+        &cancel_token.inner,
+    )?;
+    Ok(Arc::new(VaultHandle { inner: handle }))
+}
+
+#[uniffi::export]
+pub fn verify_kdbx_password_from_path(
+    ciphertext_kdbx_path: String,
+    password_utf8: Vec<u8>,
+    keyfile_bytes: Option<Vec<u8>>,
+    cancel_token: Arc<CancelToken>,
+) -> Result<bool, VetraError> {
+    let password_utf8 = Zeroizing::new(password_utf8);
+    let keyfile_bytes = keyfile_bytes.map(Zeroizing::new);
+
+    vetra_core::verify_kdbx_password_from_path(
+        &ciphertext_kdbx_path,
+        password_utf8,
+        keyfile_bytes,
+        &cancel_token.inner,
+    )
+    .map_err(Into::into)
 }

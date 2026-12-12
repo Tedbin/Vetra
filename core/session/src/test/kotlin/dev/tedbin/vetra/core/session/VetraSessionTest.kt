@@ -1,8 +1,19 @@
 package dev.tedbin.vetra.core.session
 
+import dev.tedbin.vetra.core.model.EntryDetail
+import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.GroupSummary
+import dev.tedbin.vetra.core.model.KdfPreset
+import dev.tedbin.vetra.core.model.MergeReport
+import dev.tedbin.vetra.core.model.OtpCodeSnapshot
+import dev.tedbin.vetra.core.model.PasskeyAssertionResult
+import dev.tedbin.vetra.core.model.PasskeyMatch
+import dev.tedbin.vetra.core.model.PasskeyRegistrationResult
+import dev.tedbin.vetra.core.model.SecretFieldKey
+import dev.tedbin.vetra.core.model.SteamGuardMetadata
+import dev.tedbin.vetra.core.model.SteamSessionTokens
 import dev.tedbin.vetra.core.vaultapi.VaultCancelToken
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.CompletableDeferred
@@ -137,7 +148,7 @@ class VetraSessionTest {
     }
 }
 
-private class RecordingVaultHandle : VaultHandle {
+internal open class StubVaultHandle : VaultHandle {
     private var locked = false
     var closed = false
         private set
@@ -151,12 +162,99 @@ private class RecordingVaultHandle : VaultHandle {
         closed = true
     }
     override fun dirtyRevision(): Long = 0L
+    override fun exportRawCompositeKeyForKeystore(): ByteArray = ByteArray(32)
+    override fun upgradeLegacyKdbx3ToKdbx4Path(
+        outputCiphertextPath: String,
+        kdfPreset: KdfPreset,
+        cancelToken: VaultCancelToken,
+    ) = Unit
+    override fun commitKdbx4UpgradeInMemory() = Unit
+    override fun encodeRekeyedKdbxToPath(
+        outputCiphertextPath: String,
+        newPasswordUtf8: ByteArray,
+        newKeyfileBytes: ByteArray?,
+        kdfPreset: KdfPreset,
+        cancelToken: VaultCancelToken,
+    ) = Unit
+    override fun commitRekeyInMemory() = Unit
+    override fun rollbackRekeyInMemory() = Unit
     override fun listGroups(): List<GroupSummary> = emptyList()
+    override fun createGroup(parentUuid: String?, name: String, iconKey: String?): String = "group-1"
+    override fun deleteGroup(groupUuid: String) = Unit
     override fun listEntries(
         groupUuid: String?,
         kindFilter: EntryKind?,
         query: String?,
     ): List<EntrySummary> = emptyList()
+    override fun matchAutofill(packageName: String?, webDomain: String?): List<EntrySummary> = emptyList()
+    override fun getEntryDetail(entryUuid: String): EntryDetail =
+        throw UnsupportedOperationException("Not used in stub")
+    override fun createEntry(draft: EntryDraft): String = "entry-1"
+    override fun updateEntry(entryUuid: String, draft: EntryDraft) = Unit
+    override fun moveEntry(entryUuid: String, targetGroupUuid: String) = Unit
+    override fun deleteEntry(entryUuid: String, permanent: Boolean) = Unit
+    override fun restoreEntry(entryUuid: String) = Unit
+    override fun emptyRecycleBin() = Unit
+    override fun readAttachmentToFd(entryUuid: String, name: String, targetRawFd: Int) = Unit
+    override fun putAttachmentFromFd(entryUuid: String, name: String, sourceRawFd: Int) = Unit
+    override fun deleteAttachment(entryUuid: String, name: String) = Unit
+    override fun restoreHistoryVersion(entryUuid: String, timestampEpochSec: Long) = Unit
+    override fun revealSecretUtf8(
+        entryUuid: String,
+        fieldKey: SecretFieldKey,
+        customFieldName: String?,
+    ): ByteArray = ByteArray(0)
+    override fun computeOtpBatch(
+        entryUuids: List<String>,
+        nowEpochSec: Long,
+        steamTimeOffsetSec: Long,
+    ): List<OtpCodeSnapshot> = emptyList()
+    override fun findPasskeys(rpId: String, allowCredentialIdsB64Url: List<String>): List<PasskeyMatch> = emptyList()
+    override fun createPasskeyEntry(
+        rpId: String,
+        userName: String,
+        userDisplayName: String,
+        userHandle: ByteArray,
+        clientDataHash: ByteArray,
+        userVerified: Boolean,
+        bindToEntryUuid: String?,
+    ): PasskeyRegistrationResult = throw UnsupportedOperationException("Not used in stub")
+    override fun signPasskeyAssertion(
+        entryUuid: String,
+        clientDataHash: ByteArray,
+        userVerified: Boolean,
+    ): PasskeyAssertionResult = throw UnsupportedOperationException("Not used in stub")
+    override fun deletePasskey(entryUuid: String) = Unit
+    override fun syncPasskeyAcceptedIds(
+        rpId: String,
+        userHandle: ByteArray,
+        acceptedCredentialIdsB64Url: List<String>,
+    ): Int = 0
+    override fun listSteamAccounts(): List<SteamGuardMetadata> = emptyList()
+    override fun importSteamMafile(
+        payloadUtf8: ByteArray,
+        passphraseUtf8: ByteArray?,
+        sdaManifestJsonUtf8: ByteArray?,
+        remark: String?,
+    ): String = "steam-1"
+    override fun exportSteamMafile(entryUuid: String): ByteArray = ByteArray(0)
+    override fun computeSteamConfirmationHash(
+        entryUuid: String,
+        tag: String,
+        alignedSteamTimeSec: Long,
+    ): String = ""
+    override fun signSteamLoginApproval(entryUuid: String, challengePayload: ByteArray): ByteArray = ByteArray(0)
+    override fun readSteamSessionTokens(entryUuid: String): SteamSessionTokens =
+        SteamSessionTokens(null, null)
+    override fun updateSteamSessionTokens(
+        entryUuid: String,
+        accessTokenUtf8: ByteArray?,
+        refreshTokenUtf8: ByteArray?,
+    ) = Unit
     override fun encodeKdbxToPath(outputCiphertextPath: String, cancelToken: VaultCancelToken) = Unit
     override fun verifyEncodedKdbxFile(candidateCiphertextPath: String, cancelToken: VaultCancelToken) = Unit
+    override fun mergeKdbxFromPath(remoteCiphertextPath: String, cancelToken: VaultCancelToken): MergeReport =
+        MergeReport(0, 0, 0, 0)
 }
+
+private class RecordingVaultHandle : StubVaultHandle()

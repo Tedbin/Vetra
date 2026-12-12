@@ -59,6 +59,10 @@ pub struct Database {
 
     /// References to previously-deleted objects and their deletion times.
     pub deleted_objects: HashMap<Uuid, Option<NaiveDateTime>>,
+
+    /// Unknown XML elements and custom attributes preserved across round-trips.
+    #[cfg_attr(feature = "serialization", serde(skip))]
+    pub(crate) unknown_xml: crate::format::xml_db::unknown::UnknownXmlStore,
 }
 
 impl Database {
@@ -93,6 +97,7 @@ impl Database {
             entries: HashMap::new(),
             groups,
             deleted_objects: HashMap::new(),
+            unknown_xml: Default::default(),
         }
     }
 
@@ -111,6 +116,7 @@ impl Database {
             entries: HashMap::new(),
             groups,
             deleted_objects: HashMap::new(),
+            unknown_xml: Default::default(),
         }
     }
 

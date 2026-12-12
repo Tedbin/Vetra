@@ -68,3 +68,58 @@ fn is_protected(element: &quick_xml::events::BytesStart<'_>) -> Result<bool, Par
 
     Ok(attribute.is_some_and(|a| a.value.eq_ignore_ascii_case("true") || &*a.value == "1"))
 }
+
+
+/// Encrypt the base64-encoded plaintext content of every element marked `Protected="True"`
+/// in document order using a single inner stream cipher.
+#[cfg(feature = "save_kdbx4")]
+pub(crate) fn protect_xml(
+    xml: &[u8],
+    inner_encryptor: &mut dyn Cipher,
+) -> Result<Zeroizing<Vec<u8>>, crate::db::DatabaseSaveError> {
+    let mut protected = Zeroizing::new(Vec::with_capacity(xml.len()));
+    let mut copied = 0;
+
+    let mut reader = Reader::from_reader(xml);
+    loop {
+        match reader
+            .read_event()
+            .map_err(|e| crate::db::DatabaseSaveError::from(quick_xml::SeError::Custom(e.to_string())))?
+        {
+            Event::Start(element)
+                if is_protected(&element).map_err(|e| {
+                    crate::db::DatabaseSaveError::from(quick_xml::SeError::Custom(e.to_string()))
+                })? =>
+            {
+                let content = reader.read_to_end(element.name()).map_err(|e| {
+                    crate::db::DatabaseSaveError::from(quick_xml::SeError::Custom(e.to_string()))
+                })?;
+                let (start, end) = (content.start as usize, content.end as usize);
+
+                #[allow(clippy::indexing_slicing)] // the reader's positions are within the document
+                let (before, value) = (&xml[copied..start], &xml[start..end]);
+
+                let decoded = Zeroizing::new(
+                    base64_engine::STANDARD
+                        .decode(value.trim_ascii())
+                        .map_err(|e| {
+                            crate::db::DatabaseSaveError::from(quick_xml::SeError::Custom(e.to_string()))
+                        })?,
+                );
+                let encrypted = inner_encryptor.encrypt(&decoded)?;
+                let encoded = base64_engine::STANDARD.encode(&encrypted);
+
+                protected.extend_from_slice(before);
+                protected.extend_from_slice(encoded.as_bytes());
+                copied = end;
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+
+    #[allow(clippy::indexing_slicing)] // the reader's positions are within the document
+    protected.extend_from_slice(&xml[copied..]);
+
+    Ok(protected)
+}

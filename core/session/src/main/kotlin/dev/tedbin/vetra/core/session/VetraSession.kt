@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.core.session
 
+import dev.tedbin.vetra.core.storagesaf.SafSyncRuntime
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.zacsweers.metro.GraphExtension
 import dev.zacsweers.metro.Inject
@@ -37,13 +38,16 @@ interface UnlockedVaultGraph {
 /**
  * Dual-mutex write coordinator scoped to AppScope (Blueprint Section 4.2):
  * - localWriteMutex: fast local KDBX snapshot + WAL update (never touches remote SAF)
- * - safSyncMutex: slow remote SAF upload & rekey_vault writeback
+ * - safSyncMutex: process-wide [SafSyncRuntime] lock shared with background `SafSyncWorker`
+ * - kdfMutex: serializes heavy Argon2id KDF operations
+ *
+ * Strict global lock acquisition order (deadlock-free):
+ * `safSyncMutex -> localWriteMutex -> kdfMutex`.
  */
 @SingleIn(AppScope::class)
 @Inject
 class WriteCoordinator {
     private val localWriteMutex = Mutex()
-    private val safSyncMutex = Mutex()
     private val kdfMutex = Mutex()
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -53,7 +57,7 @@ class WriteCoordinator {
         localWriteMutex.withLock { block() }
 
     suspend fun <T> withSafSyncLock(block: suspend () -> T): T =
-        safSyncMutex.withLock { block() }
+        SafSyncRuntime.withSafSyncLock { block() }
 
     suspend fun <T> withKdfLock(block: suspend () -> T): T =
         kdfMutex.withLock { block() }

@@ -1,0 +1,36 @@
+[package]
+name = "vetra-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+vetra-crypto = { path = "../crates/vetra-crypto" }
+vetra-kdbx = { path = "../crates/vetra-kdbx" }
+keepass = { path = "../vendor/keepass-rs", default-features = false, features = ["save_kdbx4"] }
+
+[[bin]]
+name = "fuzz_kdbx_header"
+path = "fuzz_targets/fuzz_kdbx_header.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_mafile"
+path = "fuzz_targets/fuzz_mafile.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_totp_passkey"
+path = "fuzz_targets/fuzz_totp_passkey.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_kdbx_parse"
+path = "fuzz_targets/fuzz_kdbx_parse.rs"
+test = false
+doc = false
+bench = false

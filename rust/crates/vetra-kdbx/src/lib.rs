@@ -1,12 +1,16 @@
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Cursor, Read};
 use std::path::Path;
 
 use keepass::config::{DatabaseConfig, KdfConfig};
+use keepass::db::merge::{MergeEventTarget, MergeEventType};
+use keepass::db::{EntryId, GroupRef};
 use keepass::error::{DatabaseKeyError, DatabaseOpenError, DatabaseSaveError};
 use keepass::{Database, DatabaseKey, DatabaseVersion};
 use thiserror::Error;
 use vetra_crypto::KdfPreset;
+use zeroize::Zeroizing;
 
 const KDBX_SIG1: u32 = 0x9AA2_D903;
 const KDBX_SIG2: u32 = 0xB54B_FB67;
@@ -15,6 +19,7 @@ const KDBX4_HEADER_KDF_PARAMS: u8 = 11;
 const MAX_HEADER_FIELDS: usize = 64;
 const MAX_TOTAL_HEADER_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_KEYFILE_BYTES: usize = 64 * 1024;
+pub const RAW_COMPOSITE_KEY_LEN: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KdbxHeaderInfo {
@@ -23,6 +28,14 @@ pub struct KdbxHeaderInfo {
     pub kdf_memory_bytes: u64,
     pub kdf_iterations: u64,
     pub kdf_parallelism: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MergeReport {
+    pub added_entries: u32,
+    pub updated_entries: u32,
+    pub deleted_entries: u32,
+    pub conflicted_entries_preserved_in_history: u32,
 }
 
 #[derive(Debug, Error)]
@@ -42,8 +55,16 @@ pub enum KdbxAdapterError {
 /// Inspects KDBX header metadata (version and Argon2 KDF parameters) without decrypting.
 pub fn inspect_kdbx_header(path: &Path) -> Result<KdbxHeaderInfo, KdbxAdapterError> {
     let mut file = File::open(path)?;
+    inspect_kdbx_header_reader(&mut file)
+}
+
+/// Inspects KDBX header metadata from an arbitrary reader (also used by fuzz targets).
+pub fn inspect_kdbx_header_reader<R: Read>(
+    reader: &mut R,
+) -> Result<KdbxHeaderInfo, KdbxAdapterError> {
     let mut prefix = [0u8; 12];
-    file.read_exact(&mut prefix)
+    reader
+        .read_exact(&mut prefix)
         .map_err(|e| KdbxAdapterError::CorruptedKdbx(format!("truncated header: {e}")))?;
 
     let sig1 = u32::from_le_bytes([prefix[0], prefix[1], prefix[2], prefix[3]]);
@@ -73,12 +94,14 @@ pub fn inspect_kdbx_header(path: &Path) -> Result<KdbxHeaderInfo, KdbxAdapterErr
             }
 
             let mut field_id_buf = [0u8; 1];
-            file.read_exact(&mut field_id_buf)
+            reader
+                .read_exact(&mut field_id_buf)
                 .map_err(|e| KdbxAdapterError::CorruptedKdbx(format!("header field id: {e}")))?;
             let field_id = field_id_buf[0];
 
             let mut len_buf = [0u8; 4];
-            file.read_exact(&mut len_buf)
+            reader
+                .read_exact(&mut len_buf)
                 .map_err(|e| KdbxAdapterError::CorruptedKdbx(format!("header field len: {e}")))?;
             let field_len = u32::from_le_bytes(len_buf) as usize;
 
@@ -96,7 +119,7 @@ pub fn inspect_kdbx_header(path: &Path) -> Result<KdbxHeaderInfo, KdbxAdapterErr
 
             // Stream with take() so a crafted tiny file cannot force an upfront huge allocation.
             let mut data = Vec::with_capacity(field_len.min(4096));
-            let bytes_read = file
+            let bytes_read = reader
                 .by_ref()
                 .take(field_len as u64)
                 .read_to_end(&mut data)
@@ -229,6 +252,7 @@ pub fn build_database_key(
 
     let mut key = DatabaseKey::new();
     if has_password {
+        // Non-normalized raw UTF-8 passthrough (KeePass 2.x / KeePassXC / KeePassDX parity)
         let password =
             std::str::from_utf8(password_utf8).map_err(|_| KdbxAdapterError::InvalidCredentials)?;
         key = key.with_password(password);
@@ -245,9 +269,30 @@ pub fn build_database_key(
     Ok(key)
 }
 
+/// Builds a `DatabaseKey` directly from a 32-byte pre-KDF raw composite key.
+pub fn build_database_key_from_raw_composite(
+    raw_composite_key: &[u8],
+) -> Result<DatabaseKey, KdbxAdapterError> {
+    if raw_composite_key.len() != RAW_COMPOSITE_KEY_LEN {
+        return Err(KdbxAdapterError::InvalidCredentials);
+    }
+    Ok(DatabaseKey::new().with_raw_composite_key(
+        raw_composite_key.to_vec(),
+    ))
+}
+
+/// Exports the 32-byte pre-KDF raw composite key for StrongBox/TEE biometric binding.
+pub fn export_raw_composite_key(
+    key: &DatabaseKey,
+) -> Result<Zeroizing<Vec<u8>>, KdbxAdapterError> {
+    key.compute_composite_key()
+        .map_err(|_| KdbxAdapterError::InvalidCredentials)
+}
+
 pub fn config_for_preset(preset: KdfPreset) -> DatabaseConfig {
     let params = preset.parameters();
     let mut config = DatabaseConfig::default();
+    config.version = DatabaseVersion::KDB4(1);
     config.kdf_config = if params.is_argon2id {
         KdfConfig::Argon2id {
             iterations: params.iterations,
@@ -286,6 +331,14 @@ pub fn open_kdbx(path: &Path, key: DatabaseKey) -> Result<(Database, bool), Kdbx
     Ok((db, is_legacy_kdbx3))
 }
 
+pub fn verify_kdbx_password(path: &Path, key: DatabaseKey) -> Result<bool, KdbxAdapterError> {
+    match open_kdbx(path, key) {
+        Ok(_) => Ok(true),
+        Err(KdbxAdapterError::InvalidCredentials) => Ok(false),
+        Err(other) => Err(other),
+    }
+}
+
 pub fn save_kdbx(
     db: &Database,
     key: DatabaseKey,
@@ -298,6 +351,73 @@ pub fn save_kdbx(
     db.save(&mut file, key).map_err(map_save_error)?;
     file.sync_all()?;
     Ok(())
+}
+
+/// Encodes a KDBX 3.1 database as KDBX 4.1 to `output_path` without mutating the in-memory
+/// `db` (so the session remains read-only until remote SAF writeback succeeds and the caller
+/// invokes `commit_kdbx4_upgrade_in_memory`).
+pub fn save_kdbx_upgraded_v41(
+    db: &Database,
+    key: DatabaseKey,
+    preset: KdfPreset,
+    output_path: &Path,
+) -> Result<DatabaseConfig, KdbxAdapterError> {
+    let upgraded_config = config_for_preset(preset);
+    let mut cloned = db.clone();
+    cloned.config = upgraded_config.clone();
+    save_kdbx(&cloned, key, output_path)?;
+    Ok(upgraded_config)
+}
+
+/// Performs lossless bidirectional UUID + timestamp merge from `remote` into `local`,
+/// preserving conflicting revisions in each entry's `History`.
+pub fn merge_databases(
+    local: &mut Database,
+    remote: &Database,
+) -> Result<MergeReport, KdbxAdapterError> {
+    let mut before_history_counts: HashMap<EntryId, usize> = HashMap::new();
+    collect_entry_history_counts(local.root(), &mut before_history_counts);
+
+    let log = local
+        .merge(remote)
+        .map_err(|e| KdbxAdapterError::CorruptedKdbx(format!("merge failed: {e}")))?;
+
+    let mut after_history_counts: HashMap<EntryId, usize> = HashMap::new();
+    collect_entry_history_counts(local.root(), &mut after_history_counts);
+
+    let mut report = MergeReport::default();
+    for event in &log.events {
+        if let MergeEventTarget::Entry(_) = event.target {
+            match event.event_type {
+                MergeEventType::Created => report.added_entries += 1,
+                MergeEventType::Updated | MergeEventType::LocationUpdated => {
+                    report.updated_entries += 1;
+                }
+                MergeEventType::Deleted => report.deleted_entries += 1,
+                _ => {}
+            }
+        }
+    }
+
+    for (entry_id, before_count) in &before_history_counts {
+        if let Some(&after_count) = after_history_counts.get(entry_id)
+            && after_count > *before_count
+        {
+            report.conflicted_entries_preserved_in_history += 1;
+        }
+    }
+
+    Ok(report)
+}
+
+fn collect_entry_history_counts(group: GroupRef<'_>, out: &mut HashMap<EntryId, usize>) {
+    for entry in group.entries() {
+        let count = entry.history.as_ref().map_or(0, |h| h.get_entries().len());
+        out.insert(entry.id(), count);
+    }
+    for child in group.groups() {
+        collect_entry_history_counts(child, out);
+    }
 }
 
 fn map_open_error(err: DatabaseOpenError) -> KdbxAdapterError {
@@ -405,5 +525,22 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn raw_composite_key_opens_created_vault() {
+        let path = std::env::temp_dir().join("vetra_raw_composite_test.kdbx");
+        let key = build_database_key(b"my-master-pass", None).unwrap_or_else(|e| panic!("{e}"));
+        let raw_composite = export_raw_composite_key(&key).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(raw_composite.len(), RAW_COMPOSITE_KEY_LEN);
+
+        let _ = create_empty_kdbx(&path, "Composite Test", key, KdfPreset::Argon2idBalanced)
+            .unwrap_or_else(|e| panic!("{e}"));
+
+        let composite_key = build_database_key_from_raw_composite(&raw_composite)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let opened = open_kdbx(&path, composite_key);
+        let _ = std::fs::remove_file(&path);
+        assert!(opened.is_ok());
     }
 }

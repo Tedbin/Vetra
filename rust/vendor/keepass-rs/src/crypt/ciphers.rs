@@ -1,3 +1,4 @@
+use zeroize::{Zeroize, Zeroizing};
 use std::convert::TryInto;
 
 use aes::Aes256;
@@ -34,15 +35,15 @@ pub(crate) trait Cipher {
 type Aes256CbcEncryptor = cbc::Encryptor<Aes256>;
 type Aes256CbcDecryptor = cbc::Decryptor<Aes256>;
 pub(crate) struct AES256Cipher {
-    key: Vec<u8>,
-    iv: Vec<u8>,
+    key: Zeroizing<Vec<u8>>,
+    iv: Zeroizing<Vec<u8>>,
 }
 
 impl AES256Cipher {
     pub(crate) fn new(key: &[u8], iv: &[u8]) -> Result<Self, CryptographyError> {
         Ok(AES256Cipher {
-            key: Vec::from(key),
-            iv: Vec::from(iv),
+            key: Zeroizing::new(Vec::from(key)),
+            iv: Zeroizing::new(Vec::from(iv)),
         })
     }
 }
@@ -57,7 +58,7 @@ impl Cipher for AES256Cipher {
         Ok(ciphertext)
     }
     fn decrypt(&mut self, ciphertext: &[u8]) -> Result<Vec<u8>, CryptographyError> {
-        let mut out = vec![0; ciphertext.len()];
+        let mut out = Zeroizing::new(vec![0u8; ciphertext.len()]);
 
         let cipher = Aes256CbcDecryptor::new_from_slices(&self.key[..], &self.iv[..])?;
 
@@ -65,7 +66,7 @@ impl Cipher for AES256Cipher {
 
         out.truncate(len);
 
-        Ok(out)
+        Ok(std::mem::take(&mut *out))
     }
 
     #[cfg(feature = "save_kdbx4")]
@@ -83,15 +84,15 @@ impl Cipher for AES256Cipher {
 type TwofishCbcEncryptor = cbc::Encryptor<twofish::Twofish>;
 type TwofishCbcDecryptor = cbc::Decryptor<twofish::Twofish>;
 pub(crate) struct TwofishCipher {
-    key: Vec<u8>,
-    iv: Vec<u8>,
+    key: Zeroizing<Vec<u8>>,
+    iv: Zeroizing<Vec<u8>>,
 }
 
 impl TwofishCipher {
     pub(crate) fn new(key: &[u8], iv: &[u8]) -> Result<Self, CryptographyError> {
         Ok(TwofishCipher {
-            key: Vec::from(key),
-            iv: Vec::from(iv),
+            key: Zeroizing::new(Vec::from(key)),
+            iv: Zeroizing::new(Vec::from(iv)),
         })
     }
 }
@@ -109,9 +110,12 @@ impl Cipher for TwofishCipher {
     fn decrypt(&mut self, ciphertext: &[u8]) -> Result<Vec<u8>, CryptographyError> {
         let cipher = TwofishCbcDecryptor::new_from_slices(&self.key, &self.iv)?;
 
-        let mut buf = ciphertext.to_vec();
-        cipher.decrypt_padded::<twofish::cipher::block_padding::Pkcs7>(&mut buf)?;
-        Ok(buf)
+        let mut buf = Zeroizing::new(ciphertext.to_vec());
+        let len = cipher
+            .decrypt_padded::<twofish::cipher::block_padding::Pkcs7>(&mut buf)?
+            .len();
+        buf.truncate(len);
+        Ok(std::mem::take(&mut *buf))
     }
 
     #[cfg(feature = "save_kdbx4")]
@@ -131,12 +135,12 @@ pub(crate) struct Salsa20Cipher {
 
 impl Salsa20Cipher {
     pub(crate) fn new(key: &[u8]) -> Result<Self, CryptographyError> {
-        let key = calculate_sha256(&[key]);
+        let mut key = calculate_sha256(&[key]);
         let iv = GenericArray::from([0xE8, 0x30, 0x09, 0x4B, 0x97, 0x20, 0x5D, 0x2A]);
+        let cipher = Salsa20::new(&key, &iv);
+        key.as_mut_slice().zeroize();
 
-        Ok(Salsa20Cipher {
-            cipher: Salsa20::new(&key, &iv),
-        })
+        Ok(Salsa20Cipher { cipher })
     }
 }
 
@@ -173,18 +177,20 @@ impl ChaCha20Cipher {
     /// Create as an inner cipher by splitting up a SHA512 hash
     #[allow(clippy::indexing_slicing)] // Slicing is safe because SHA512 output is always 64 bytes
     pub(crate) fn new(key: &[u8]) -> Result<Self, CryptographyError> {
-        let iv = crate::crypt::calculate_sha512(&[key]);
+        let mut iv = crate::crypt::calculate_sha512(&[key]);
 
-        let key = iv[0..32]
+        let mut key_arr: GenericArray<u8, _> = iv[0..32]
             .try_into()
             .map_err(|_| CryptographyError::InvalidLength(cipher::InvalidLength))?;
-        let nonce = iv[32..44]
+        let mut nonce_arr: GenericArray<u8, _> = iv[32..44]
             .try_into()
             .map_err(|_| CryptographyError::InvalidLength(cipher::InvalidLength))?;
+        let cipher = chacha20::ChaCha20::new(&key_arr, &nonce_arr);
+        iv.as_mut_slice().zeroize();
+        key_arr.as_mut_slice().zeroize();
+        nonce_arr.as_mut_slice().zeroize();
 
-        Ok(ChaCha20Cipher {
-            cipher: chacha20::ChaCha20::new(&key, &nonce),
-        })
+        Ok(ChaCha20Cipher { cipher })
     }
 
     /// Create as an outer cipher by separately-specified key and iv
@@ -242,5 +248,29 @@ impl Cipher for PlainCipher {
     #[cfg(feature = "save_kdbx4")]
     fn key_size() -> usize {
         1
+    }
+}
+
+#[cfg(all(test, feature = "save_kdbx4"))]
+mod cipher_roundtrip_tests {
+    use super::*;
+
+    #[test]
+    fn twofish_and_aes256_decrypt_exact_unpadded_length() {
+        let key = [0x42u8; 32];
+        let iv = [0x24u8; 16];
+        for len in [0usize, 1, 7, 15, 16, 17, 31, 32, 33, 65] {
+            let pt: Vec<u8> = (0..len).map(|i| (i as u8).wrapping_mul(13)).collect();
+
+            let mut tf = TwofishCipher::new(&key, &iv).unwrap();
+            let ct = tf.encrypt(&pt).unwrap();
+            let dec = tf.decrypt(&ct).unwrap();
+            assert_eq!(dec, pt, "Twofish exact length mismatch for len={len}");
+
+            let mut aes = AES256Cipher::new(&key, &iv).unwrap();
+            let ct_a = aes.encrypt(&pt).unwrap();
+            let dec_a = aes.decrypt(&ct_a).unwrap();
+            assert_eq!(dec_a, pt, "AES256 exact length mismatch for len={len}");
+        }
     }
 }

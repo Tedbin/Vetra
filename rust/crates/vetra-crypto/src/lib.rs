@@ -1,9 +1,26 @@
+pub mod passkey;
+pub mod steam;
+pub mod totp;
+
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
+use thiserror::Error;
 use zeroize::Zeroizing;
+
+#[derive(Debug, Error)]
+pub enum CryptoError {
+    #[error("invalid input: {0}")]
+    InvalidInput(String),
+    #[error("invalid passkey payload: {0}")]
+    InvalidPasskey(String),
+    #[error("invalid maFile: {0}")]
+    InvalidMaFile(String),
+    #[error("crypto failure: {0}")]
+    Crypto(String),
+}
 
 /// Mobile-calibrated KDF presets defined in Vetra Architecture Blueprint Section 4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,24 +80,21 @@ pub fn sha256_file_hex(path: &Path) -> io::Result<String> {
         hasher.update(&buf[..read]);
     }
     let digest = hasher.finalize();
-    Ok(bytes_to_hex(&digest))
+    Ok(hex::encode(digest))
+}
+
+/// Computes lowercase hex SHA-256 digest of an in-memory byte slice.
+pub fn sha256_bytes_hex(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
 }
 
 /// Wraps sensitive UTF-8 password bytes into a `Zeroizing<String>` without
 /// performing any silent Unicode NFC/NFD normalization (KeePass 2.x / KeePassXC parity).
-pub fn decode_raw_utf8_secret(raw: Zeroizing<Vec<u8>>) -> Result<Zeroizing<String>, std::str::Utf8Error> {
+pub fn decode_raw_utf8_secret(
+    raw: Zeroizing<Vec<u8>>,
+) -> Result<Zeroizing<String>, std::str::Utf8Error> {
     let text = std::str::from_utf8(raw.as_slice())?;
     Ok(Zeroizing::new(text.to_owned()))
-}
-
-fn bytes_to_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    out
 }
 
 #[cfg(test)]

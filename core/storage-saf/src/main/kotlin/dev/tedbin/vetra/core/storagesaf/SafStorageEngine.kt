@@ -16,15 +16,96 @@ data class WalRecord(
     val snapshotPath: String,
     val expectedBaseSha256: String,
     val state: WalState,
+    val expectedEtag: String? = null,
+    val expectedLastModifiedEpochMs: Long? = null,
 )
 
+data class VaultBaseline(
+    val vaultId: String,
+    val targetSafUri: String,
+    val baseSha256: String,
+    val etag: String? = null,
+    val lastModifiedEpochMs: Long? = null,
+)
+
+data class SafRemoteMetadata(
+    val sha256Hex: String,
+    val etag: String? = null,
+    val lastModifiedEpochMs: Long? = null,
+)
+
+sealed interface CasCommitOutcome {
+    data class Completed(val newBaseSha256: String) : CasCommitOutcome
+    data class AdvancedNextTx(val nextWal: WalRecord) : CasCommitOutcome
+    data object VaultSwitched : CasCommitOutcome
+}
+
+sealed interface SafSyncResult {
+    data object NothingToSync : SafSyncResult
+    data class Synced(val newRemoteSha256: String, val committedTxCount: Int) : SafSyncResult
+    data class ConflictPendingUnlock(
+        val wal: WalRecord,
+        val observedRemoteSha256: String,
+    ) : SafSyncResult
+    data class PermissionLost(val safUri: String, val isCrossProfileOrPrivateSpace: Boolean) : SafSyncResult
+    data class RetryableFailure(val reason: String, val cause: Throwable? = null) : SafSyncResult
+}
+
+/**
+ * Sanitized callback for background [SafSyncWorker] terminal outcomes (e.g. conflict or
+ * permission loss notifications). Never carries plaintext or secret material.
+ */
+fun interface SafSyncEventListener {
+    fun onSyncResult(vaultId: String, result: SafSyncResult)
+}
+
+interface SafDocumentGateway {
+    suspend fun inspectRemote(safUri: String): SafRemoteMetadata
+    suspend fun copyRemoteToLocal(safUri: String, destinationPath: String): SafRemoteMetadata
+    suspend fun writeLocalToRemoteAndVerify(
+        localSnapshotPath: String,
+        safUri: String,
+    ): SafRemoteMetadata
+}
+
+interface SafSyncScheduler {
+    fun enqueueExpeditedSync(vaultId: String)
+    fun cancelSync(vaultId: String)
+}
+
 interface SafStorageEngine {
+    suspend fun readActiveBaseline(): VaultBaseline?
+    suspend fun setActiveBaseline(baseline: VaultBaseline)
+    suspend fun clearActiveBaselineIfMatches(vaultId: String)
+
     suspend fun readActiveWal(vaultId: String): WalRecord?
     suspend fun recordPendingWal(record: WalRecord)
+
+    /**
+     * Atomically reads the current WAL/baseline under the metadata lock, refuses to silently
+     * downgrade an unresolved [WalState.CONFLICT_PENDING_UNLOCK] record, and persists a new
+     * [WalState.PENDING_SAF_COMMIT] WAL record without a TOCTOU gap against [casCommitWalSuccess].
+     */
+    suspend fun recordPendingWalFromCurrentState(
+        txId: String,
+        vaultId: String,
+        targetSafUri: String,
+        snapshotPath: String,
+    ): WalRecord
+
     suspend fun markConflictPendingUnlock(vaultId: String, txId: String)
+    suspend fun clearWal(vaultId: String)
     suspend fun casCommitWalSuccess(
         vaultId: String,
         committedTxId: String,
         newRemoteSha256: String,
-    )
+        newEtag: String? = null,
+        newLastModifiedEpochMs: Long? = null,
+    ): CasCommitOutcome
+
+    fun allocateSnapshotPath(vaultId: String, txId: String): String
+    fun allocateStagingPath(namePrefix: String): String
+    suspend fun pruneSnapshots(vaultId: String, keepRecentCount: Int = 2)
+    suspend fun clearVaultSnapshots(vaultId: String, keepPaths: Set<String> = emptySet())
+    suspend fun sweepStagingDirectory()
 }

@@ -89,18 +89,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unsupported_version_error_suggests_kdbx41_upgrade() {
+    fn unsupported_version_error_rejects_legacy_kdbx3() {
         let mut db = Database::new();
-        db.config.version = DatabaseVersion::KDB4(0);
+        db.config.version = DatabaseVersion::KDB3(1);
 
         let error = db
             .save(&mut Vec::new(), DatabaseKey::new().with_password("test"))
             .unwrap_err();
 
-        assert_eq!(
-            error.to_string(),
-            "Saving database version KDBX4.0 is not supported; call Database::upgrade before saving it as KDBX4.1"
-        );
+        assert!(matches!(error, DatabaseSaveError::UnsupportedVersion(DatabaseVersion::KDB3(1))));
     }
 
     #[test]

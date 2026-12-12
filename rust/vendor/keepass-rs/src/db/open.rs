@@ -47,7 +47,7 @@ impl Database {
             DatabaseVersion::KDB4(_) => decrypt_kdbx4(data.as_ref(), &key)?.3,
         };
 
-        Ok(data)
+        Ok((*data).clone())
     }
 
     /// Get the version of a database without decrypting it

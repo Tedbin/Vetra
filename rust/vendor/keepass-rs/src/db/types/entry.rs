@@ -131,6 +131,11 @@ impl Entry {
         self.icon.as_ref()
     }
 
+    /// Returns an iterator over `(name, AttachmentId)` pairs attached to this entry.
+    pub fn attachment_ids(&self) -> impl Iterator<Item = (&str, AttachmentId)> {
+        self.attachments.iter().map(|(k, v)| (k.as_str(), *v))
+    }
+
     /// Get a field by name, taking care of unprotecting Protected values automatically
     pub fn get(&self, key: &str) -> Option<&str> {
         self.fields.get(key).map(|v| v.as_str())

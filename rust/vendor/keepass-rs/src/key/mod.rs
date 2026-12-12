@@ -3,7 +3,7 @@ use std::io::Read;
 use base64::{engine::general_purpose as base64_engine, Engine as _};
 use quick_xml::{encoding::EncodingError, events::Event, reader::Reader, XmlVersion};
 use thiserror::Error;
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::crypt::calculate_sha256;
 
@@ -20,10 +20,10 @@ fn parse_xml_keyfile(xml: &[u8]) -> Result<KeyElement, ParseXmlKeyFileError> {
     let mut tag_stack = Vec::new();
 
     let mut key_version: Option<String> = None;
-    let mut key_value: Option<String> = None;
+    let mut key_value: Option<Zeroizing<String>> = None;
 
     let mut reader = Reader::from_reader(xml);
-    let mut buf = Vec::new();
+    let mut buf = Zeroizing::new(Vec::new());
     let mut xml_version = XmlVersion::Implicit1_0;
 
     loop {
@@ -43,10 +43,10 @@ fn parse_xml_keyfile(xml: &[u8]) -> Result<KeyElement, ParseXmlKeyFileError> {
             }
 
             Event::Text(e) => {
-                let s = e.xml_content(xml_version).into_owned();
+                let s = Zeroizing::new(e.xml_content(xml_version).into_owned());
 
                 if tag_stack == ["KeyFile", "Meta", "Version"] {
-                    key_version = Some(s);
+                    key_version = Some((*s).clone());
                     continue;
                 }
 
@@ -62,30 +62,32 @@ fn parse_xml_keyfile(xml: &[u8]) -> Result<KeyElement, ParseXmlKeyFileError> {
 
     let key_value = key_value.ok_or(ParseXmlKeyFileError::EmptyKey)?;
 
-    let key_bytes = key_value.as_bytes().to_vec();
+    let mut key_bytes = Zeroizing::new(key_value.as_bytes().to_vec());
 
     if key_version == Some("2.0".to_string()) {
         // TODO we should also validate the integrity of a v2 keyfile using the hash value
 
-        let trimmed_key = key_value
-            .trim()
-            .replace(" ", "")
-            .replace("\n", "")
-            .replace("\t", "")
-            .replace("\r", "");
+        let trimmed_key = Zeroizing::new(
+            key_value
+                .trim()
+                .replace(" ", "")
+                .replace("\n", "")
+                .replace("\t", "")
+                .replace("\r", ""),
+        );
 
-        return if let Ok(key) = hex::decode(&trimmed_key) {
+        return if let Ok(key) = hex::decode(trimmed_key.as_str()) {
             Ok(key)
         } else {
-            Ok(key_bytes)
+            Ok(std::mem::take(&mut *key_bytes))
         };
     }
 
     // Check if the key is base64-encoded. If yes, return decoded bytes
-    if let Ok(key) = base64_engine::STANDARD.decode(&key_bytes) {
+    if let Ok(key) = base64_engine::STANDARD.decode(key_bytes.as_slice()) {
         Ok(key)
     } else {
-        Ok(key_bytes)
+        Ok(std::mem::take(&mut *key_bytes))
     }
 }
 
@@ -133,6 +135,7 @@ fn parse_keyfile(buffer: &[u8]) -> Result<KeyElement, DatabaseKeyError> {
 pub struct DatabaseKey {
     password: Option<String>,
     keyfile: Option<Vec<u8>>,
+    raw_composite_key: Option<Vec<u8>>,
     #[cfg(feature = "challenge_response")]
     challenge_response_key: Option<ChallengeResponseKey>,
     #[cfg(feature = "challenge_response")]
@@ -196,6 +199,29 @@ impl DatabaseKey {
         Ok(self)
     }
 
+    /// Modify the database key to use a pre-KDF 32-byte raw composite key directly.
+    pub fn with_raw_composite_key(mut self, raw_composite_key: Vec<u8>) -> Self {
+        self.raw_composite_key = Some(raw_composite_key);
+        self
+    }
+
+    /// Compute the 32-byte pre-KDF composite key wrapped in `Zeroizing`.
+    pub fn compute_composite_key(&self) -> Result<Zeroizing<Vec<u8>>, DatabaseKeyError> {
+        if let Some(raw) = &self.raw_composite_key {
+            if raw.len() != 32 {
+                return Err(DatabaseKeyError::IncorrectKey);
+            }
+            return Ok(Zeroizing::new(raw.clone()));
+        }
+        let mut key_elements = self.get_key_elements()?;
+        let slices: Vec<&[u8]> = key_elements.iter().map(|v| &v[..]).collect();
+        let composite = Zeroizing::new(calculate_sha256(&slices).to_vec());
+        for elem in &mut key_elements {
+            elem.zeroize();
+        }
+        Ok(composite)
+    }
+
     /// Create a new, empty database key
     pub fn new() -> Self {
         Default::default()
@@ -230,7 +256,7 @@ impl DatabaseKey {
 
     /// Returns true if the database key is not associated with any key component.
     pub fn is_empty(&self) -> bool {
-        if self.password.is_some() || self.keyfile.is_some() {
+        if self.password.is_some() || self.keyfile.is_some() || self.raw_composite_key.is_some() {
             return false;
         }
         #[cfg(feature = "challenge_response")]
@@ -341,6 +367,7 @@ mod key_tests {
         assert!(DatabaseKey {
             password: None,
             keyfile: None,
+            raw_composite_key: None,
             #[cfg(feature = "challenge_response")]
             challenge_response_key: None,
             #[cfg(feature = "challenge_response")]
