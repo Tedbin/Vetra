@@ -33,6 +33,46 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name="dev.tedbin.vetra.feature.autofill.AutofillPickerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="standard"
+            android:taskAffinity="" />
+
+        <activity
+            android:name="dev.tedbin.vetra.feature.passkey.CredentialHardwareHostActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="standard"
+            android:taskAffinity="" />
+
+        <service
+            android:name="dev.tedbin.vetra.feature.autofill.VetraAutofillService"
+            android:exported="true"
+            android:label="Vetra Autofill"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/autofill_service_config" />
+        </service>
+
+        <service
+            android:name="dev.tedbin.vetra.feature.passkey.VetraCredentialProviderService"
+            android:exported="true"
+            android:label="Vetra Passkeys"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.credentials.CredentialProviderService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.credentials.provider"
+                android:resource="@xml/credential_provider_config" />
+        </service>
+
         <provider
             android:name=".VetraAttachmentProvider"
             android:authorities="${applicationId}.attachment"

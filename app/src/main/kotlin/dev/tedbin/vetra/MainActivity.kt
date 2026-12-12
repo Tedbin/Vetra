@@ -1,9 +1,6 @@
 package dev.tedbin.vetra
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.os.Bundle
-import android.os.PersistableBundle
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -45,11 +42,26 @@ import dev.tedbin.vetra.core.navigation.VetraRoute
 import dev.tedbin.vetra.core.navigation.WalRecoveryKey
 import dev.tedbin.vetra.core.navigation.sanitizeBackStackForLockState
 import dev.tedbin.vetra.core.session.BiometricCompositeKeyStore
+import dev.tedbin.vetra.core.session.DiagnosticCategory
+import dev.tedbin.vetra.core.session.HardwareKeystoreTier
+import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
 import dev.tedbin.vetra.core.session.ScreenOffLockReceiver
+import dev.tedbin.vetra.core.session.ScreenRecordingGuard
+import dev.tedbin.vetra.core.session.SensitiveClipboardManager
 import dev.tedbin.vetra.core.session.VaultSessionController
 import dev.tedbin.vetra.core.session.WriteCoordinator
 import dev.tedbin.vetra.core.vaultapi.VaultEngine
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import dev.tedbin.vetra.feature.dedup.DedupEvent
+import dev.tedbin.vetra.feature.dedup.DedupPresenter
+import dev.tedbin.vetra.feature.dedup.DedupScreen
+import dev.tedbin.vetra.feature.settings.SettingsScreen
+import dev.tedbin.vetra.feature.settings.SettingsUiState
+import dev.tedbin.vetra.feature.settings.WalRecoveryScreen
+import dev.tedbin.vetra.feature.settings.WalRecoveryUiState
+import dev.tedbin.vetra.feature.steam.SteamGuardEvent
+import dev.tedbin.vetra.feature.steam.SteamGuardPresenter
+import dev.tedbin.vetra.feature.steam.SteamGuardScreen
 import dev.tedbin.vetra.feature.vault.EntryDetailEvent
 import dev.tedbin.vetra.feature.vault.EntryDetailPresenter
 import dev.tedbin.vetra.feature.vault.EntryDetailScreen
@@ -77,6 +89,9 @@ class MainActivity(
 
     private var screenOffReceiver: ScreenOffLockReceiver? = null
     private lateinit var biometricKeyStore: BiometricCompositeKeyStore
+    private lateinit var clipboardManager: SensitiveClipboardManager
+    private lateinit var screenRecordingGuard: ScreenRecordingGuard
+    private val diagnosticLog = SanitizedDiagnosticLog()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -85,11 +100,17 @@ class MainActivity(
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
 
         biometricKeyStore = BiometricCompositeKeyStore(filesDir)
+        clipboardManager = SensitiveClipboardManager(applicationContext)
+        screenRecordingGuard = ScreenRecordingGuard(windowManager, mainExecutor)
+        diagnosticLog.record(DiagnosticCategory.LIFECYCLE, "MainActivity created")
+
         val stagingDir = File(filesDir, "kdbx_staging").apply { mkdirs() }
         val defaultVaultFile = File(stagingDir, "default.kdbx")
 
         val receiver = ScreenOffLockReceiver(
             onScreenOffDrainAndLock = {
+                diagnosticLog.record(DiagnosticCategory.SECURITY, "Screen off drain-and-lock triggered")
+                clipboardManager.clearNow()
                 VetraAttachmentProvider.revokeAllGrants(applicationContext)
                 val detached = sessionController.detachUiSessionImmediate()
                 sessionController.drainAndLock(detached, closeHandle = true)
@@ -99,6 +120,7 @@ class MainActivity(
         screenOffReceiver = receiver
 
         setContent {
+            val isScreenRecording by screenRecordingGuard.isScreenRecording.collectAsState()
             VetraTheme {
                 VetraMainApp(
                     vaultEngine = vaultEngine,
@@ -106,7 +128,12 @@ class MainActivity(
                     sessionController = sessionController,
                     defaultVaultFile = defaultVaultFile,
                     hasBiometricSlot = biometricKeyStore.hasSlot(DEFAULT_VAULT_ID),
+                    hardwareTier = biometricKeyStore.hardwareTier(DEFAULT_VAULT_ID),
+                    isScreenRecordingActive = isScreenRecording,
+                    diagnosticLog = diagnosticLog,
                     onLockVault = {
+                        diagnosticLog.record(DiagnosticCategory.SECURITY, "User locked vault")
+                        clipboardManager.clearNow()
                         VetraAttachmentProvider.revokeAllGrants(applicationContext)
                         val detached = sessionController.detachUiSessionImmediate()
                         lifecycleScope.launch(Dispatchers.Default) {
@@ -114,19 +141,21 @@ class MainActivity(
                         }
                     },
                     onCopySensitive = { label, secret ->
-                        val cm = getSystemService(ClipboardManager::class.java)
-                        if (cm != null) {
-                            val clip = ClipData.newPlainText(label, secret).apply {
-                                description.extras = PersistableBundle().apply {
-                                    putBoolean("android.content.extra.IS_SENSITIVE", true)
-                                }
-                            }
-                            cm.setPrimaryClip(clip)
-                        }
+                        clipboardManager.copySensitive(label, secret)
                     },
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        screenRecordingGuard.start()
+    }
+
+    override fun onStop() {
+        screenRecordingGuard.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -149,6 +178,9 @@ private fun VetraMainApp(
     sessionController: VaultSessionController,
     defaultVaultFile: File,
     hasBiometricSlot: Boolean,
+    hardwareTier: HardwareKeystoreTier,
+    isScreenRecordingActive: Boolean,
+    diagnosticLog: SanitizedDiagnosticLog,
     onLockVault: () -> Unit,
     onCopySensitive: (label: String, secret: String) -> Unit,
 ) {
@@ -161,6 +193,7 @@ private fun VetraMainApp(
     val scope = rememberCoroutineScope()
     var isUnlocking by remember { mutableStateOf(false) }
     var unlockError by remember { mutableStateOf<String?>(null) }
+    var diagRefreshTick by remember { mutableStateOf(0) }
 
     LaunchedEffect(isUnlocked) {
         sanitizeBackStackForLockState(backStack, isVaultUnlocked = isUnlocked)
@@ -168,9 +201,7 @@ private fun VetraMainApp(
             val targetUuid = (backStack.lastOrNull() as? UnlockKey)?.pendingTargetUuid
             backStack.clear()
             backStack.add(VaultListKey)
-            if (targetUuid != null) {
-                backStack.add(EntryDetailKey(targetUuid))
-            }
+            if (targetUuid != null) backStack.add(EntryDetailKey(targetUuid))
         }
     }
 
@@ -184,9 +215,7 @@ private fun VetraMainApp(
             ) {
                 NavDisplay(
                     backStack = backStack,
-                    onBack = {
-                        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                    },
+                    onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
                     entryProvider = entryProvider {
                         entry<UnlockKey> {
                             VaultUnlockScreen(
@@ -221,8 +250,10 @@ private fun VetraMainApp(
                                                     }
                                                 }
                                             }
+                                            diagnosticLog.record(DiagnosticCategory.KDF, "Vault unlocked")
                                             sessionController.attachUnlocked(handle)
                                         } catch (t: Throwable) {
+                                            diagnosticLog.record(DiagnosticCategory.KDF, "Unlock failed")
                                             unlockError = t.message ?: "Unlock failed"
                                         } finally {
                                             Arrays.fill(chars, '\u0000')
@@ -234,112 +265,131 @@ private fun VetraMainApp(
                                 onUnlockWithBiometric = {
                                     unlockError = "Biometric prompt requires enrolled hardware slot"
                                 },
-                                onPickVaultFile = {
-                                    unlockError = "SAF vault picker ready"
-                                },
-                                onCreateNewVault = {
-                                    unlockError = "Enter a master password to create a new KDBX 4.1 vault"
-                                },
+                                onPickVaultFile = { unlockError = "SAF vault picker ready" },
+                                onCreateNewVault = { unlockError = "Enter a master password to create a new KDBX 4.1 vault" },
                             )
                         }
 
                         entry<VaultListKey> {
-                            val handle = unlockedHandle
-                            if (handle == null) {
-                                Text("Vault locked", modifier = Modifier.padding(16.dp))
-                            } else {
-                                val events = remember(handle) {
-                                    MutableSharedFlow<VaultListEvent>(extraBufferCapacity = 16)
-                                }
-                                val listState = VaultListPresenter(handle = handle, events = events)
-                                VaultListScreen(
-                                    state = listState,
-                                    onEvent = { event -> events.tryEmit(event) },
-                                    onEntryClick = { uuid -> backStack.add(EntryDetailKey(uuid)) },
-                                    onCreateEntryClick = {
-                                        val groupUuid = listState.selectedGroupUuid
-                                            ?: listState.groups.firstOrNull()?.uuid
-                                            ?: ""
-                                        backStack.add(EntryEditKey(entryUuid = null, groupUuid = groupUuid))
-                                    },
-                                    onLockClick = onLockVault,
-                                    onOpenSettingsClick = { backStack.add(SettingsKey) },
-                                )
-                            }
+                            val handle = unlockedHandle ?: return@entry
+                            val events = remember(handle) { MutableSharedFlow<VaultListEvent>(extraBufferCapacity = 16) }
+                            val listState = VaultListPresenter(handle = handle, events = events)
+                            VaultListScreen(
+                                state = listState,
+                                onEvent = { events.tryEmit(it) },
+                                onEntryClick = { backStack.add(EntryDetailKey(it)) },
+                                onCreateEntryClick = {
+                                    val grp = listState.selectedGroupUuid ?: listState.groups.firstOrNull()?.uuid ?: ""
+                                    backStack.add(EntryEditKey(entryUuid = null, groupUuid = grp))
+                                },
+                                onLockClick = onLockVault,
+                                onOpenSettingsClick = { backStack.add(SettingsKey) },
+                            )
                         }
 
                         entry<EntryDetailKey> { key ->
-                            val handle = unlockedHandle
-                            if (handle == null) {
-                                Text("Vault locked", modifier = Modifier.padding(16.dp))
-                            } else {
-                                val events = remember(handle, key.entryUuid) {
-                                    MutableSharedFlow<EntryDetailEvent>(extraBufferCapacity = 16)
-                                }
-                                val detailState = EntryDetailPresenter(
-                                    entryUuid = key.entryUuid,
-                                    handle = handle,
-                                    events = events,
-                                )
-                                LaunchedEffect(detailState.isDeleted) {
-                                    if (detailState.isDeleted && backStack.size > 1) {
-                                        backStack.removeAt(backStack.lastIndex)
-                                    }
-                                }
-                                EntryDetailScreen(
-                                    state = detailState,
-                                    isScreenRecordingActive = false,
-                                    onEvent = { event -> events.tryEmit(event) },
-                                    onEditClick = { uuid ->
-                                        val grp = detailState.detail?.summary?.groupUuid
-                                        backStack.add(EntryEditKey(entryUuid = uuid, groupUuid = grp))
-                                    },
-                                    onCopySensitive = onCopySensitive,
-                                    onPreviewAttachment = { _, _ -> },
-                                    onBackClick = {
-                                        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                                    },
-                                )
+                            val handle = unlockedHandle ?: return@entry
+                            val events = remember(handle, key.entryUuid) { MutableSharedFlow<EntryDetailEvent>(extraBufferCapacity = 16) }
+                            val detailState = EntryDetailPresenter(key.entryUuid, handle, events)
+                            LaunchedEffect(detailState.isDeleted) {
+                                if (detailState.isDeleted && backStack.size > 1) backStack.removeAt(backStack.lastIndex)
                             }
+                            EntryDetailScreen(
+                                state = detailState,
+                                isScreenRecordingActive = isScreenRecordingActive,
+                                onEvent = { events.tryEmit(it) },
+                                onEditClick = { uuid ->
+                                    backStack.add(EntryEditKey(uuid, detailState.detail?.summary?.groupUuid))
+                                },
+                                onCopySensitive = onCopySensitive,
+                                onPreviewAttachment = { _, _ -> },
+                                onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                            )
                         }
 
                         entry<EntryEditKey> { key ->
-                            val handle = unlockedHandle
-                            if (handle == null) {
-                                Text("Vault locked", modifier = Modifier.padding(16.dp))
-                            } else {
-                                val events = remember(handle, key.entryUuid) {
-                                    MutableSharedFlow<EntryEditEvent>(extraBufferCapacity = 16)
-                                }
-                                val editState = EntryEditPresenter(handle = handle, events = events)
-                                val existing: EntryDetail? = remember(handle, key.entryUuid) {
-                                    key.entryUuid?.let { runCatching { handle.getEntryDetail(it) }.getOrNull() }
-                                }
-                                LaunchedEffect(editState.savedEntryUuid) {
-                                    if (editState.savedEntryUuid != null && backStack.size > 1) {
-                                        backStack.removeAt(backStack.lastIndex)
-                                    }
-                                }
-                                EntryEditScreen(
-                                    existingEntryUuid = key.entryUuid,
-                                    defaultGroupUuid = key.groupUuid ?: existing?.summary?.groupUuid ?: "",
-                                    initialTitle = existing?.summary?.title ?: "",
-                                    initialUsername = existing?.username ?: "",
-                                    initialUrl = existing?.summary?.urls?.firstOrNull() ?: "",
-                                    initialNotes = existing?.notes ?: "",
-                                    state = editState,
-                                    onEvent = { event -> events.tryEmit(event) },
-                                    onCancelClick = {
-                                        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                                    },
-                                )
+                            val handle = unlockedHandle ?: return@entry
+                            val events = remember(handle, key.entryUuid) { MutableSharedFlow<EntryEditEvent>(extraBufferCapacity = 16) }
+                            val editState = EntryEditPresenter(handle = handle, events = events)
+                            val existing: EntryDetail? = remember(handle, key.entryUuid) {
+                                key.entryUuid?.let { runCatching { handle.getEntryDetail(it) }.getOrNull() }
                             }
+                            LaunchedEffect(editState.savedEntryUuid) {
+                                if (editState.savedEntryUuid != null && backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                            }
+                            EntryEditScreen(
+                                existingEntryUuid = key.entryUuid,
+                                defaultGroupUuid = key.groupUuid ?: existing?.summary?.groupUuid ?: "",
+                                initialTitle = existing?.summary?.title ?: "",
+                                initialUsername = existing?.username ?: "",
+                                initialUrl = existing?.summary?.urls?.firstOrNull() ?: "",
+                                initialNotes = existing?.notes ?: "",
+                                state = editState,
+                                onEvent = { events.tryEmit(it) },
+                                onCancelClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                            )
                         }
 
-                        entry<SteamKey> { Text("Steam Guard", modifier = Modifier.padding(16.dp)) }
-                        entry<DedupKey> { Text("Deduplication", modifier = Modifier.padding(16.dp)) }
-                        entry<SettingsKey> { Text("Settings", modifier = Modifier.padding(16.dp)) }
-                        entry<WalRecoveryKey> { Text("WAL Recovery", modifier = Modifier.padding(16.dp)) }
+                        entry<SteamKey> {
+                            val handle = unlockedHandle ?: return@entry
+                            val events = remember(handle) { MutableSharedFlow<SteamGuardEvent>(extraBufferCapacity = 16) }
+                            val steamState = SteamGuardPresenter(handle = handle, events = events)
+                            SteamGuardScreen(
+                                state = steamState,
+                                isScreenRecordingActive = isScreenRecordingActive,
+                                onEvent = { events.tryEmit(it) },
+                                onCopyCode = { code -> onCopySensitive("Steam Guard", code) },
+                                onImportMaFileClick = { diagnosticLog.record(DiagnosticCategory.STEAM, "Import .maFile requested") },
+                                onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                            )
+                        }
+
+                        entry<DedupKey> {
+                            val handle = unlockedHandle ?: return@entry
+                            val events = remember(handle) { MutableSharedFlow<DedupEvent>(extraBufferCapacity = 16) }
+                            val dedupState = DedupPresenter(handle = handle, events = events)
+                            DedupScreen(
+                                state = dedupState,
+                                onEvent = { events.tryEmit(it) },
+                                onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
+                                onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                            )
+                        }
+
+                        entry<SettingsKey> {
+                            val preview = remember(diagRefreshTick) { diagnosticLog.exportText() }
+                            SettingsScreen(
+                                state = SettingsUiState(
+                                    hardwareKeystoreTier = hardwareTier,
+                                    isScreenRecordingActive = isScreenRecordingActive,
+                                    diagnosticSizeBytes = diagnosticLog.currentSizeBytes(),
+                                    diagnosticPreviewText = preview,
+                                ),
+                                onOpenSteamGuard = { backStack.add(SteamKey) },
+                                onOpenDedup = { backStack.add(DedupKey) },
+                                onOpenWalRecovery = { backStack.add(WalRecoveryKey("default")) },
+                                onExportStandardKdbx = { diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Standard KDBX export triggered") },
+                                onClearDiagnosticLog = {
+                                    diagnosticLog.clear()
+                                    diagRefreshTick += 1
+                                },
+                                onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                            )
+                        }
+
+                        entry<WalRecoveryKey> { key ->
+                            WalRecoveryScreen(
+                                state = WalRecoveryUiState(
+                                    vaultId = key.vaultId,
+                                    syncStatus = null,
+                                    localSnapshotExists = defaultVaultFile.exists(),
+                                ),
+                                onRetrySafSync = { diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Manual SAF sync retry requested") },
+                                onOpenEmergencySnapshotReadOnly = { backStack.add(UnlockKey()) },
+                                onExportLocalSnapshot = { diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Emergency local snapshot export requested") },
+                                onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                            )
+                        }
                     },
                 )
             }

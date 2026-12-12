@@ -4,10 +4,18 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import androidx.core.app.AppComponentFactory
+import dev.tedbin.vetra.feature.autofill.VetraAutofillService
+import dev.tedbin.vetra.feature.passkey.VetraCredentialProviderService
 import dev.zacsweers.metro.createGraph
 
 class VetraApplication : Application() {
     val appGraph: VetraAppGraph by lazy { createGraph<VetraAppGraph>() }
+
+    override fun onCreate() {
+        super.onCreate()
+        VetraAutofillService.sessionProvider = { appGraph.sessionController }
+        VetraCredentialProviderService.sessionProvider = { appGraph.sessionController }
+    }
 }
 
 class VetraAppComponentFactory : AppComponentFactory() {

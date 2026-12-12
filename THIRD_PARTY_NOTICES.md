@@ -1,27 +1,20 @@
-# Third-Party Notices & License Attributions
+# Third-Party Notices
 
-Vetra is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**.
+Vetra is licensed under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`).
+This project incorporates and links against the following open-source software:
 
-## Vendored Dependencies
+## Rust Crates & Vendored Libraries
+- **keepass-rs** (vendored & hardened in `rust/vendor/keepass-rs`) — MIT License
+- **argon2 / blake2 / aes / chacha20 / twofish / sha2 / hmac / p256 / zeroize / rand_core** (RustCrypto) — MIT OR Apache-2.0
+- **uniffi** (Mozilla) — MPL-2.0
+- **flate2 / miniz_oxide / base64 / xmltree / uuid / chrono / thiserror / serde / serde_json / zeroize** — MIT OR Apache-2.0
 
-### `keepass-rs` (`rust/vendor/keepass-rs`)
-- **Upstream**: https://github.com/sseemayer/keepass-rs
-- **License**: MIT License (original `LICENSE` preserved verbatim in `rust/vendor/keepass-rs/LICENSE`)
-- **Baseline Commit**: `65e77b5513b79acba60b4fce3a2d3095e7b776b4` (2026-12-06)
-- **Notes**: Maintained as a local fork for DOM-preserving KDBX 4.1 round-trip serialization and `Zeroizing<Vec<u8>>` buffer hardening. See `rust/vendor/keepass-rs/UPSTREAM.md` for patch tracking.
-
-## Upstream Attribution (GPL-3.0 Section 5)
-
-### `Tedbin/Monica` (`no-bitwarden` branch)
-- **Upstream**: https://github.com/Tedbin/Monica (forked from https://github.com/Monica-Pass/Monica)
-- **License**: GPL-3.0-or-later
-- **Notes**: Selected clean modules migrated in M2–M4 (CTAP2 hardware protocol files, Passkey Origin/RP ID helpers, Steam network/market helpers, theme/power-save utilities) retain original copyright headers and prominent modification notices per GPL-3.0 Section 5.
-
-## Core Runtime & Build Dependencies
-- **Mozilla UniFFI** (`uniffi`): MPL-2.0
-- **Java Native Access (`net.java.dev.jna:jna`)**: Apache-2.0 / LGPL-2.1
-- **Metro DI (`dev.zacsweers.metro`)**: Apache-2.0
-- **AndroidX / Jetpack Compose / Navigation 3**: Apache-2.0
-- **Molecule & Turbine (`app.cash.*`)**: Apache-2.0
-- **Circuit Overlay (`com.slack.circuit:circuit-overlay`)**: Apache-2.0
-- **Haze (`dev.chrisbanes.haze`)**: Apache-2.0
+## Android / Kotlin Libraries
+- **AndroidX (Core, Activity, Lifecycle, Compose, Material 3, Navigation 3, WorkManager, DataStore, Credentials, Biometric)** — Apache-2.0
+- **Kotlin Standard Library, Coroutines, Serialization** (JetBrains) — Apache-2.0
+- **Metro** (Zac Sweers) — Apache-2.0
+- **Molecule & Turbine** (Cash App) — Apache-2.0
+- **Circuit Overlay** (Slack) — Apache-2.0
+- **Haze** (Chris Banes) — Apache-2.0
+- **JNA (Java Native Access)** — Apache-2.0 OR LGPL-2.1-or-later
+- **JUnit 4** (test-only) — EPL-1.0
