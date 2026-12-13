@@ -1,16 +1,15 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.foundation.layout.Arrangement
-import dev.tedbin.vetra.core.model.EntryKind
-import androidx.compose.material3.Icon
-import androidx.compose.material3.FilterChip
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -22,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
+import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.GroupSummary
 import java.net.URI
@@ -104,6 +104,7 @@ internal fun VaultEntryRowItem(
     onToggleSelection: (String) -> Unit,
     onEntryClick: (String) -> Unit,
     onEvent: (VaultListEvent) -> Unit,
+    onRequestPermanentDelete: (EntrySummary) -> Unit,
     onCopySensitive: (label: String, secret: String) -> Unit,
     onCopiedSnackbar: () -> Unit,
 ) {
@@ -148,7 +149,13 @@ internal fun VaultEntryRowItem(
             )
         },
         onToggleFavorite = { onEvent(VaultListEvent.ToggleFavorite(entry.uuid)) },
-        onSwipeDelete = { onEvent(VaultListEvent.BatchDeleteEntries(listOf(entry.uuid), permanent = false)) },
+        onSwipeDelete = {
+            if (state.isRecycleBinSelected) {
+                onRequestPermanentDelete(entry)
+            } else {
+                onEvent(VaultListEvent.SwipeTrashEntry(entry.uuid, entry.title))
+            }
+        },
         onRestoreClick = { onEvent(VaultListEvent.RestoreEntry(entry.uuid)) },
     )
 }

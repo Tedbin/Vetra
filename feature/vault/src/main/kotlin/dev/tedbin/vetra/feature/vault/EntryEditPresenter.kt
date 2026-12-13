@@ -16,6 +16,99 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
+private val MONICA_METADATA_KEYS = setOf(
+    "MonicaItemType",
+    "MonicaItemData",
+    "MonicaItemNotes",
+    "MonicaIsFavorite",
+)
+
+private val BANK_CARD_RESERVED_KEYS = setOf(
+    "CardNumber",
+    "CardHolder",
+    "CardExpiry",
+    "CardCvv",
+    "CardPin",
+    "CardBrand",
+    "CardBank",
+    "CardBillingAddress",
+    "Card Number",
+    "Card Holder",
+    "Expiry Month",
+    "Expiry Year",
+    "Card Expiry",
+    "Card CVV",
+    "CVV",
+    "PIN",
+    "Bank Name",
+    "Brand",
+    "Billing Address",
+)
+
+private val IDENTITY_DOC_RESERVED_KEYS = setOf(
+    "DocType",
+    "DocFullName",
+    "DocNumber",
+    "DocIssuingCountry",
+    "DocIssuingAuthority",
+    "DocIssueDate",
+    "DocBirthDate",
+)
+
+private val SECURE_NOTE_RESERVED_KEYS = setOf(
+    "VETRA_NOTE_FORMAT",
+)
+
+internal fun reservedCustomFieldKeysFor(kind: EntryKind): Set<String> = when (kind) {
+    EntryKind.BankCard -> MONICA_METADATA_KEYS + BANK_CARD_RESERVED_KEYS
+    EntryKind.IdentityDoc -> MONICA_METADATA_KEYS + IDENTITY_DOC_RESERVED_KEYS
+    EntryKind.SecureNote -> MONICA_METADATA_KEYS + SECURE_NOTE_RESERVED_KEYS
+    else -> MONICA_METADATA_KEYS
+}
+
+internal fun filterEditableCustomFields(
+    fields: List<Pair<String, String>>,
+    kind: EntryKind,
+): List<Pair<String, String>> {
+    val reserved = reservedCustomFieldKeysFor(kind)
+    return fields.filter { (key, _) -> key !in reserved }
+}
+
+internal data class EntryEditFormSnapshot(
+    val kind: EntryKind,
+    val groupUuid: String,
+    val isFavorite: Boolean,
+    val iconKey: String?,
+    val expiryDaysOption: Int,
+    val title: String,
+    val username: String,
+    val urlsMultiline: String,
+    val tagsCsv: String,
+    val notes: String,
+    val noteMarkdown: Boolean,
+    val clearExistingTotp: Boolean,
+    val cardHolder: String,
+    val cardExpiry: String,
+    val cardBrand: String,
+    val cardBank: String,
+    val cardBilling: String,
+    val docType: String,
+    val fullName: String,
+    val issuingCountry: String,
+    val issuingAuthority: String,
+    val issueDate: String,
+    val birthDate: String,
+    val customFields: List<Pair<String, String>>,
+    val newFieldKey: String = "",
+    val newFieldValue: String = "",
+    val hasPendingSecretInput: Boolean = false,
+)
+
+internal fun hasUnsavedEntryChanges(
+    initial: EntryEditFormSnapshot,
+    current: EntryEditFormSnapshot,
+): Boolean = initial != current || current.hasPendingSecretInput
+
 @Immutable
 data class EntryEditUiState(
     val isSaving: Boolean = false,

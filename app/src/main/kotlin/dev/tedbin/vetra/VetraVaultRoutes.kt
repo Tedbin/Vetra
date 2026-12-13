@@ -111,6 +111,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             handle = handle,
             events = listEvents,
             onPersistMutation = persistMutation,
+            onVerifyMasterPassword = controller::verifyActiveMasterPassword,
         )
         VaultAdaptivePaneLayout(
             hasDetail = false,

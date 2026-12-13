@@ -29,6 +29,8 @@ pub struct SteamMaSession {
     pub refresh_token: Option<String>,
     #[serde(rename = "SessionID", default)]
     pub session_id: Option<String>,
+    #[serde(flatten, default)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl SteamMaSession {
@@ -68,6 +70,8 @@ pub struct SteamMaFile {
     pub fully_enrolled: bool,
     #[serde(rename = "Session", default)]
     pub session: Option<SteamMaSession>,
+    #[serde(flatten, default)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Drop for SteamMaSession {
@@ -116,6 +120,31 @@ struct MonicaEncryptedMaFileEnvelope {
     iv: String,
     #[serde(alias = "data")]
     ciphertext: String,
+}
+
+/// Returns `true` when `payload` is an encrypted Monica JSON `.maFile` envelope
+/// or an encrypted SDA Base64 AES-256-CBC `.maFile` attachment.
+pub fn is_encrypted_mafile_payload(payload: &[u8]) -> bool {
+    let Ok(raw_str) = std::str::from_utf8(payload) else {
+        return false;
+    };
+    let trimmed = raw_str.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.starts_with('{') {
+        if let Ok(plain) = serde_json::from_str::<SteamMaFile>(trimmed)
+            && !plain.shared_secret.trim().is_empty()
+        {
+            return false;
+        }
+        return serde_json::from_str::<MonicaEncryptedMaFileEnvelope>(trimmed)
+            .is_ok_and(|env| env.encrypted || !env.ciphertext.trim().is_empty());
+    }
+    let compact: String = trimmed.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    BASE64_STD
+        .decode(compact.as_bytes())
+        .is_ok_and(|ct| ct.len() >= 16 && ct.len().is_multiple_of(16))
 }
 
 /// Parses a Steam `.maFile` across all three supported formats:
@@ -481,5 +510,26 @@ mod tests {
         let sig = sign_steam_login_approval("MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=", b"steam-challenge")
             .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(sig.len(), 32);
+    }
+
+    #[test]
+    fn preserves_extra_fields_and_detects_encrypted_mafile_payloads() {
+        let raw = br#"{
+            "shared_secret": "MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=",
+            "account_name": "gaben",
+            "monica_display_name": "Main Steam",
+            "Session": { "SteamID": "76561197960287930", "SteamLoginSecure": "76561197960287930%7C%7Ctok" }
+        }"#;
+        assert!(!is_encrypted_mafile_payload(raw));
+        let parsed = parse_steam_mafile(raw, None, None).unwrap_or_else(|e| panic!("{e}"));
+        let exported = export_steam_mafile(&parsed).unwrap_or_else(|e| panic!("{e}"));
+        let text = std::str::from_utf8(&exported).unwrap_or_else(|e| panic!("{e}"));
+        assert!(text.contains("monica_display_name"));
+        assert!(text.contains("SteamLoginSecure"));
+
+        let monica_enc = br#"{"encrypted":true,"salt":"AAAA","iv":"BBBB","ciphertext":"CCCC"}"#;
+        assert!(is_encrypted_mafile_payload(monica_enc));
+        let sda_enc = BASE64_STD.encode([0xABu8; 32]);
+        assert!(is_encrypted_mafile_payload(sda_enc.as_bytes()));
     }
 }

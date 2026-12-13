@@ -279,13 +279,7 @@ pub fn parse_otpauth_uri(uri: &str) -> Result<OtpConfig, CryptoError> {
     } else {
         OtpAlgorithm::Sha1
     };
-    let mut digits: u32 = if encoder_steam {
-        5
-    } else if kind == OtpKind::Yandex {
-        8
-    } else {
-        6
-    };
+    let mut digits: u32 = if encoder_steam { 5 } else { 6 };
     let mut period_sec: u32 = 30;
     let mut counter: u64 = 0;
     let mut pin = Zeroizing::new(String::new());
@@ -627,6 +621,382 @@ pub fn format_keepass_totp_settings(config: &OtpConfig) -> String {
     }
 }
 
+/// All KeePass 2.x / KeePassXC / KeePassDX / Monica OTP field keys that must be
+/// cleared before writing an updated OTP configuration.
+pub const KEEPASS_OTP_FIELD_KEYS: &[&str] = &[
+    "otp",
+    "TOTP Seed",
+    "TOTP Settings",
+    "TOTP Period",
+    "TOTP Digits",
+    "TOTP Algorithm",
+    "OTP Type",
+    "HOTP Counter",
+    "TOTPSeed",
+    "TOTPSettings",
+    "TOTPPeriod",
+    "TOTPDigits",
+    "TOTPAlgorithm",
+    "OTPType",
+    "TOTP Type",
+    "TOTPType",
+    "HOTPCounter",
+    "TimeOtp-Secret",
+    "TimeOtp-Secret-Hex",
+    "TimeOtp-Secret-Base32",
+    "TimeOtp-Secret-Base64",
+    "TimeOtp-Length",
+    "TimeOtp-Period",
+    "TimeOtp-Algorithm",
+    "HmacOtp-Secret",
+    "HmacOtp-Secret-Hex",
+    "HmacOtp-Secret-Base32",
+    "HmacOtp-Secret-Base64",
+    "HmacOtp-Counter",
+    "MonicaTotpData",
+];
+
+pub fn is_keepass_otp_field_key(key: &str) -> bool {
+    KEEPASS_OTP_FIELD_KEYS
+        .iter()
+        .any(|candidate| candidate.eq_ignore_ascii_case(key))
+}
+
+#[derive(Debug, Clone)]
+pub struct KeePassOtpField {
+    pub key: &'static str,
+    pub value: Zeroizing<String>,
+    pub protected: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct KeePassOtpWritePlan {
+    pub keys_to_clear: Vec<&'static str>,
+    pub fields: Vec<KeePassOtpField>,
+}
+
+#[derive(Debug, Clone)]
+pub struct HotpAdvanceResult {
+    pub code: String,
+    pub previous_counter: u64,
+    pub next_counter: u64,
+    pub updated_config: OtpConfig,
+    pub write_plan: KeePassOtpWritePlan,
+}
+
+fn percent_encode_rfc3986(input: &str) -> Zeroizing<String> {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = Zeroizing::new(String::with_capacity(input.len()));
+    for b in input.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0f) as usize] as char);
+        }
+    }
+    out
+}
+
+/// Serializes an `OtpConfig` into a canonical URI (`otpauth://...` or `motp://...`)
+/// with RFC 3986 percent-encoding so mOTP/Yandex PINs with leading zeros or special
+/// characters round-trip losslessly.
+pub fn format_otpauth_uri(
+    config: &OtpConfig,
+    label: &str,
+    issuer: Option<&str>,
+) -> Zeroizing<String> {
+    let encoded_label = percent_encode_rfc3986(if label.trim().is_empty() { "Account" } else { label.trim() });
+    if config.kind == OtpKind::Motp {
+        let secret_str = std::str::from_utf8(&config.secret).unwrap_or_default().trim();
+        let encoded_secret = percent_encode_rfc3986(secret_str);
+        let mut uri = Zeroizing::new(format!("motp://{}?secret={}", encoded_label.as_str(), encoded_secret.as_str()));
+        if !config.pin.is_empty() {
+            let encoded_pin = percent_encode_rfc3986(config.pin.as_str());
+            uri.push_str("&pin=");
+            uri.push_str(encoded_pin.as_str());
+        }
+        return uri;
+    }
+
+    let scheme_kind = if config.algorithm == OtpAlgorithm::Steam {
+        "totp"
+    } else {
+        match config.kind {
+            OtpKind::Totp => "totp",
+            OtpKind::Hotp => "hotp",
+            OtpKind::Yandex => "yaotp",
+            OtpKind::Motp => "totp",
+        }
+    };
+    let secret_b32 = encode_base32(&config.secret);
+    let mut uri = Zeroizing::new(format!(
+        "otpauth://{scheme_kind}/{}?secret={}",
+        encoded_label.as_str(),
+        secret_b32.as_str()
+    ));
+    if let Some(iss) = issuer.map(str::trim).filter(|s| !s.is_empty()) {
+        let enc_iss = percent_encode_rfc3986(iss);
+        uri.push_str("&issuer=");
+        uri.push_str(enc_iss.as_str());
+    }
+    match config.algorithm {
+        OtpAlgorithm::Steam => uri.push_str("&encoder=steam&digits=5"),
+        OtpAlgorithm::Sha1 => uri.push_str(&format!("&algorithm=SHA1&digits={}", config.digits)),
+        OtpAlgorithm::Sha256 => uri.push_str(&format!("&algorithm=SHA256&digits={}", config.digits)),
+        OtpAlgorithm::Sha512 => uri.push_str(&format!("&algorithm=SHA512&digits={}", config.digits)),
+    }
+    match config.kind {
+        OtpKind::Hotp => uri.push_str(&format!("&counter={}", config.counter)),
+        OtpKind::Totp | OtpKind::Yandex => uri.push_str(&format!("&period={}", config.period_sec)),
+        OtpKind::Motp => {}
+    }
+    if config.kind == OtpKind::Yandex && !config.pin.is_empty() {
+        let encoded_pin = percent_encode_rfc3986(config.pin.as_str());
+        uri.push_str("&pin=");
+        uri.push_str(encoded_pin.as_str());
+    }
+    uri
+}
+
+/// Updates the `counter=` parameter of an `otpauth://hotp/...` URI in place,
+/// preserving secret encoding, custom query parameters, and any `#fragment`.
+pub fn update_hotp_uri_counter(uri: &str, new_counter: u64) -> Zeroizing<String> {
+    let trimmed = uri.trim();
+    let (without_frag, frag) = match trimmed.split_once('#') {
+        Some((before, f)) => (before, Some(f)),
+        None => (trimmed, None),
+    };
+    let mut out = Zeroizing::new(String::with_capacity(trimmed.len() + 16));
+    if let Some((prefix, query)) = without_frag.split_once('?') {
+        out.push_str(prefix);
+        out.push('?');
+        let mut replaced = false;
+        let mut first = true;
+        for pair in query.split('&') {
+            if pair.is_empty() {
+                continue;
+            }
+            if !first {
+                out.push('&');
+            }
+            first = false;
+            let (k, _) = pair.split_once('=').unwrap_or((pair, ""));
+            if k.eq_ignore_ascii_case("counter") {
+                out.push_str(k);
+                out.push('=');
+                out.push_str(&new_counter.to_string());
+                replaced = true;
+            } else {
+                out.push_str(pair);
+            }
+        }
+        if !replaced {
+            if !first {
+                out.push('&');
+            }
+            out.push_str(&format!("counter={new_counter}"));
+        }
+    } else {
+        out.push_str(without_frag);
+        out.push_str(&format!("?counter={new_counter}"));
+    }
+    if let Some(f) = frag {
+        out.push('#');
+        out.push_str(f);
+    }
+    out
+}
+
+/// Builds a conflict-free KeePass / Monica OTP write plan:
+/// - High-order SHA-256/SHA-512 TOTP writes `TimeOtp-*` alongside `otp` / `TOTP *`.
+/// - HOTP writes KeePass 2.x native `HmacOtp-*` ONLY for SHA-1 6-digit HOTP so KeePass 2.x
+///   does not miscalculate SHA-256/512 or 8-digit HOTP entries.
+pub fn build_keepass_otp_write_plan(
+    config: &OtpConfig,
+    override_otp_uri: Option<&str>,
+) -> KeePassOtpWritePlan {
+    let mut fields = Vec::new();
+    let otp_uri = match override_otp_uri.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Zeroizing::new(raw.to_owned()),
+        None => format_otpauth_uri(config, "Account", None),
+    };
+    fields.push(KeePassOtpField {
+        key: "otp",
+        value: otp_uri,
+        protected: true,
+    });
+
+    match config.kind {
+        OtpKind::Totp => {
+            let seed_b32 = encode_base32(&config.secret);
+            let otp_type = if config.algorithm == OtpAlgorithm::Steam {
+                "STEAM"
+            } else {
+                "TOTP"
+            };
+            let alg_short = match config.algorithm {
+                OtpAlgorithm::Sha1 | OtpAlgorithm::Steam => "SHA1",
+                OtpAlgorithm::Sha256 => "SHA256",
+                OtpAlgorithm::Sha512 => "SHA512",
+            };
+            fields.push(KeePassOtpField {
+                key: "OTP Type",
+                value: Zeroizing::new(otp_type.to_owned()),
+                protected: false,
+            });
+            fields.push(KeePassOtpField {
+                key: "TOTP Seed",
+                value: seed_b32.clone(),
+                protected: true,
+            });
+            fields.push(KeePassOtpField {
+                key: "TOTP Settings",
+                value: Zeroizing::new(format_keepass_totp_settings(config)),
+                protected: false,
+            });
+            fields.push(KeePassOtpField {
+                key: "TOTP Period",
+                value: Zeroizing::new(config.period_sec.to_string()),
+                protected: false,
+            });
+            fields.push(KeePassOtpField {
+                key: "TOTP Digits",
+                value: Zeroizing::new(config.digits.to_string()),
+                protected: false,
+            });
+            fields.push(KeePassOtpField {
+                key: "TOTP Algorithm",
+                value: Zeroizing::new(alg_short.to_owned()),
+                protected: false,
+            });
+            if config.algorithm != OtpAlgorithm::Steam && config.digits <= 8 {
+                let kp_alg = match config.algorithm {
+                    OtpAlgorithm::Sha1 | OtpAlgorithm::Steam => "HMAC-SHA-1",
+                    OtpAlgorithm::Sha256 => "HMAC-SHA-256",
+                    OtpAlgorithm::Sha512 => "HMAC-SHA-512",
+                };
+                fields.push(KeePassOtpField {
+                    key: "TimeOtp-Secret-Base32",
+                    value: seed_b32,
+                    protected: true,
+                });
+                fields.push(KeePassOtpField {
+                    key: "TimeOtp-Period",
+                    value: Zeroizing::new(config.period_sec.to_string()),
+                    protected: false,
+                });
+                fields.push(KeePassOtpField {
+                    key: "TimeOtp-Length",
+                    value: Zeroizing::new(config.digits.to_string()),
+                    protected: false,
+                });
+                fields.push(KeePassOtpField {
+                    key: "TimeOtp-Algorithm",
+                    value: Zeroizing::new(kp_alg.to_owned()),
+                    protected: false,
+                });
+            }
+        }
+        OtpKind::Hotp => {
+            let seed_b32 = encode_base32(&config.secret);
+            let alg_short = match config.algorithm {
+                OtpAlgorithm::Sha1 | OtpAlgorithm::Steam => "SHA1",
+                OtpAlgorithm::Sha256 => "SHA256",
+                OtpAlgorithm::Sha512 => "SHA512",
+            };
+            fields.push(KeePassOtpField {
+                key: "OTP Type",
+                value: Zeroizing::new("HOTP".to_owned()),
+                protected: false,
+            });
+            fields.push(KeePassOtpField {
+                key: "HOTP Counter",
+                value: Zeroizing::new(config.counter.to_string()),
+                protected: false,
+            });
+            fields.push(KeePassOtpField {
+                key: "TOTP Digits",
+                value: Zeroizing::new(config.digits.to_string()),
+                protected: false,
+            });
+            fields.push(KeePassOtpField {
+                key: "TOTP Algorithm",
+                value: Zeroizing::new(alg_short.to_owned()),
+                protected: false,
+            });
+            // KeePass 2.x native HmacOtp-* only supports SHA-1 6-digit HOTP.
+            if config.algorithm == OtpAlgorithm::Sha1 && config.digits == 6 {
+                fields.push(KeePassOtpField {
+                    key: "HmacOtp-Secret-Base32",
+                    value: seed_b32,
+                    protected: true,
+                });
+                fields.push(KeePassOtpField {
+                    key: "HmacOtp-Counter",
+                    value: Zeroizing::new(config.counter.to_string()),
+                    protected: false,
+                });
+            }
+        }
+        OtpKind::Motp => {
+            fields.push(KeePassOtpField {
+                key: "OTP Type",
+                value: Zeroizing::new("MOTP".to_owned()),
+                protected: false,
+            });
+        }
+        OtpKind::Yandex => {
+            fields.push(KeePassOtpField {
+                key: "OTP Type",
+                value: Zeroizing::new("YANDEX".to_owned()),
+                protected: false,
+            });
+        }
+    }
+
+    KeePassOtpWritePlan {
+        keys_to_clear: KEEPASS_OTP_FIELD_KEYS.to_vec(),
+        fields,
+    }
+}
+
+/// Atomically advances a counter-based HOTP config (`counter -> counter + 1`),
+/// computes the next RFC 4226 code, and builds the conflict-free write plan.
+pub fn advance_hotp_counter(
+    config: &OtpConfig,
+    existing_otp_uri: Option<&str>,
+) -> Result<HotpAdvanceResult, CryptoError> {
+    if config.kind != OtpKind::Hotp {
+        return Err(CryptoError::InvalidInput(
+            "cannot advance counter on non-HOTP entry".to_owned(),
+        ));
+    }
+    let previous_counter = config.counter;
+    let next_counter = previous_counter
+        .checked_add(1)
+        .ok_or_else(|| CryptoError::InvalidInput("HOTP counter overflow".to_owned()))?;
+    let mut updated_config = config.clone();
+    updated_config.counter = next_counter;
+    let code = generate_hotp(&updated_config)?;
+    let updated_uri = existing_otp_uri
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .map(|u| update_hotp_uri_counter(u, next_counter));
+    let write_plan = build_keepass_otp_write_plan(
+        &updated_config,
+        updated_uri.as_deref().map(String::as_str),
+    );
+    Ok(HotpAdvanceResult {
+        code,
+        previous_counter,
+        next_counter,
+        updated_config,
+        write_plan,
+    })
+}
+
 /// Computes an RFC 4226 HOTP code for the given counter-based `OtpConfig`.
 pub fn generate_hotp(config: &OtpConfig) -> Result<String, CryptoError> {
     compute_hmac_otp(&config.secret, config.counter, config.algorithm, config.digits)
@@ -957,7 +1327,11 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(ya.kind, OtpKind::Yandex);
         assert_eq!(ya.pin.as_str(), "1234");
-        assert_eq!(generate_totp(&ya, 1_700_000_000, 0).unwrap_or_else(|e| panic!("{e}")).0.len(), 8);
+        assert_eq!(generate_totp(&ya, 1_700_000_000, 0).unwrap_or_else(|e| panic!("{e}")).0.len(), 6);
+        let ya8 = parse_otpauth_uri("otpauth://yaotp/Yandex:user?secret=JBSWY3DPEHPK3PXP&digits=8&pin=0042")
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(ya8.digits, 8);
+        assert_eq!(ya8.pin.as_str(), "0042");
 
         // motp (Monica TotpGenerator.kt digits-only parity)
         let motp = parse_otpauth_uri("motp://Corp:alice?secret=deadbeef01234567&pin=1234")

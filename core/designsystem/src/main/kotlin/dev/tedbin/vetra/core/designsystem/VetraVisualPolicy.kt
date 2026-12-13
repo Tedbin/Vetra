@@ -22,10 +22,17 @@ import androidx.compose.ui.platform.LocalContext
 import java.util.function.Consumer
 
 /**
- * Runtime environment policy governing LiquidGlass / Haze degradation.
- * Whenever power-save, disabled cross-window blur, high-contrast text, reduced-motion,
- * or user-disabled glass is active, [isGlassAllowed] returns `false` and all glass containers
- * fall back to high-contrast opaque M3E surfaces with `1.dp` outline borders.
+ * Converges live Haze/LiquidGlass blur to lock-screen ambient cards and lightweight floating chrome;
+ * scrollable body lists & forms ([BODY_CONTENT]) always degrade to opaque M3E surfaces.
+ */
+enum class VetraGlassSurfaceRole {
+    LOCK_AMBIENT,
+    FLOATING_CHROME,
+    BODY_CONTENT,
+}
+
+/**
+ * Runtime environment policy governing LiquidGlass / Haze degradation and OLED pure black state.
  */
 @Immutable
 data class VetraVisualPolicy(
@@ -34,6 +41,7 @@ data class VetraVisualPolicy(
     val isHighContrastEnabled: Boolean = false,
     val isReducedMotionEnabled: Boolean = false,
     val isUserGlassEnabled: Boolean = true,
+    val isOledPureBlack: Boolean = false,
 ) {
     val isGlassAllowed: Boolean
         get() = isUserGlassEnabled &&
@@ -41,9 +49,18 @@ data class VetraVisualPolicy(
             isCrossWindowBlurEnabled &&
             !isHighContrastEnabled &&
             !isReducedMotionEnabled
+
+    fun isGlassAllowedFor(role: VetraGlassSurfaceRole): Boolean = when (role) {
+        VetraGlassSurfaceRole.LOCK_AMBIENT,
+        VetraGlassSurfaceRole.FLOATING_CHROME,
+        -> isGlassAllowed
+        VetraGlassSurfaceRole.BODY_CONTENT -> false
+    }
 }
 
 val LocalVetraVisualPolicy = compositionLocalOf { VetraVisualPolicy() }
+
+val LocalVetraOledPureBlack = compositionLocalOf { false }
 
 /**
  * Evaluates current Android 15+ power-save, blur, high-contrast, and reduced-motion flags.
@@ -51,6 +68,7 @@ val LocalVetraVisualPolicy = compositionLocalOf { VetraVisualPolicy() }
 fun evaluateVetraVisualPolicy(
     context: Context,
     userGlassEnabled: Boolean = true,
+    isOledPureBlack: Boolean = false,
 ): VetraVisualPolicy {
     val powerSave = runCatching {
         context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
@@ -82,32 +100,34 @@ fun evaluateVetraVisualPolicy(
         isHighContrastEnabled = highContrast,
         isReducedMotionEnabled = animatorScale == 0f,
         isUserGlassEnabled = userGlassEnabled,
+        isOledPureBlack = isOledPureBlack,
     )
 }
 
 @Composable
 internal fun rememberLiveVetraVisualPolicy(
     userGlassEnabled: Boolean,
+    isOledPureBlack: Boolean = false,
     visualPolicyOverride: VetraVisualPolicy?,
 ): VetraVisualPolicy {
     val context = LocalContext.current
-    var livePolicy by remember(context, userGlassEnabled) {
-        mutableStateOf(evaluateVetraVisualPolicy(context, userGlassEnabled))
+    var livePolicy by remember(context, userGlassEnabled, isOledPureBlack) {
+        mutableStateOf(evaluateVetraVisualPolicy(context, userGlassEnabled, isOledPureBlack))
     }
 
-    DisposableEffect(context, userGlassEnabled, visualPolicyOverride) {
+    DisposableEffect(context, userGlassEnabled, isOledPureBlack, visualPolicyOverride) {
         if (visualPolicyOverride != null) {
             onDispose { }
         } else {
             val mainHandler = Handler(Looper.getMainLooper())
             val refresh: () -> Unit = {
-                livePolicy = evaluateVetraVisualPolicy(context, userGlassEnabled)
+                livePolicy = evaluateVetraVisualPolicy(context, userGlassEnabled, isOledPureBlack)
             }
             val powerSaveReceiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context?, intent: Intent?) = refresh()
             }
             val blurListener = Consumer<Boolean> { blurEnabled ->
-                livePolicy = evaluateVetraVisualPolicy(context, userGlassEnabled).copy(
+                livePolicy = evaluateVetraVisualPolicy(context, userGlassEnabled, isOledPureBlack).copy(
                     isCrossWindowBlurEnabled = blurEnabled,
                 )
             }
@@ -145,5 +165,6 @@ internal fun rememberLiveVetraVisualPolicy(
         }
     }
 
-    return visualPolicyOverride ?: livePolicy
+    return visualPolicyOverride?.copy(isOledPureBlack = isOledPureBlack || visualPolicyOverride.isOledPureBlack)
+        ?: livePolicy
 }

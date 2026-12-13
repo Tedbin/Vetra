@@ -1,10 +1,11 @@
 package dev.tedbin.vetra.core.designsystem
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Floating glass top bar with title, optional count pill, right-anchored expandable search pill,
- * and trailing action icons. Honors reduced-motion policy.
+ * and trailing action icons. Honors reduced-motion policy and handles system back while search is expanded.
  */
 @Composable
 fun VetraSearchableGlassTopBar(
@@ -56,6 +57,11 @@ fun VetraSearchableGlassTopBar(
 ) {
     val reducedMotion = isVetraReducedMotionEnabled
     val focusRequester = remember { FocusRequester() }
+
+    BackHandler(enabled = isSearchExpanded) {
+        onSearchQueryChange("")
+        onSearchExpandedChange(false)
+    }
 
     VetraGlassTopBar(
         glassState = glassState,

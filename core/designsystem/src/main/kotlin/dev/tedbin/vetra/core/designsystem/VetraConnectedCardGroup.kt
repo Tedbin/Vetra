@@ -1,0 +1,218 @@
+package dev.tedbin.vetra.core.designsystem
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * Pure surface token snapshot for high-contrast light, dark, and OLED pure-black verification.
+ */
+@Immutable
+data class VetraSurfaceTokens(
+    val canvas: Color,
+    val listCard: Color,
+    val elevatedCard: Color,
+    val modalSurface: Color,
+    val modalCard: Color,
+    val highContrastOutline: Color,
+)
+
+/**
+ * Unified Material 3 Expressive (M3E) layout and surface tokens for connected card groups,
+ * 8dp horizontal list margins, elevated modal sheets, and high-contrast light/dark/OLED borders.
+ */
+object VetraM3eTokens {
+    val ListHorizontalPadding: Dp = 8.dp
+    val ConnectedCardSpacing: Dp = 2.dp
+    val ConnectedCardOuterRadius: Dp = 24.dp
+    val ConnectedCardInnerRadius: Dp = 4.dp
+    val SectionVerticalSpacing: Dp = 16.dp
+    val CardContentPadding: Dp = 16.dp
+    val ModalSheetTopRadius: Dp = 28.dp
+
+    fun resolveSurfaceTokens(colorScheme: ColorScheme): VetraSurfaceTokens = VetraSurfaceTokens(
+        canvas = colorScheme.background,
+        listCard = colorScheme.surfaceContainerLow,
+        elevatedCard = colorScheme.surfaceContainer,
+        modalSurface = colorScheme.surfaceContainerHigh,
+        modalCard = colorScheme.surfaceContainerHighest,
+        highContrastOutline = colorScheme.outline,
+    )
+
+    @Composable
+    fun listCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerLow
+
+    @Composable
+    fun elevatedCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainer
+
+    @Composable
+    fun modalSurfaceContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerHigh
+
+    @Composable
+    fun modalCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerHighest
+
+    @Composable
+    fun cardBorderStroke(
+        highContrast: Boolean = LocalVetraVisualPolicy.current.isHighContrastEnabled,
+        oledPureBlack: Boolean = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack,
+    ): BorderStroke? = when {
+        highContrast -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        oledPureBlack -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+        else -> null
+    }
+}
+
+/**
+ * Reusable M3E group section header aligned with the 8dp connected-list margin grid.
+ */
+@Composable
+fun VetraConnectedGroupHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (trailing != null) {
+            trailing()
+        }
+    }
+}
+
+/**
+ * M3E connected filled card group container with unified `8.dp` horizontal list margin,
+ * optional expressive header, and tight `2.dp` vertical seams between child cards.
+ */
+@Composable
+fun VetraConnectedCardGroup(
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    headerTrailing: (@Composable () -> Unit)? = null,
+    horizontalPadding: Dp = VetraM3eTokens.ListHorizontalPadding,
+    itemSpacing: Dp = VetraM3eTokens.ConnectedCardSpacing,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (!title.isNullOrBlank()) {
+            VetraConnectedGroupHeader(
+                title = title,
+                trailing = headerTrailing,
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(itemSpacing),
+            content = content,
+        )
+    }
+}
+
+/**
+ * Single M3E filled connected card with position-aware corners (`24.dp` outer / `4.dp` inner),
+ * zero tonal washout on OLED pure black, and adaptive high-contrast border.
+ */
+@Composable
+fun VetraConnectedCard(
+    position: ConnectedCardPosition,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    containerColor: Color = VetraM3eTokens.listCardContainerColor(),
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    contentPadding: PaddingValues = PaddingValues(VetraM3eTokens.CardContentPadding),
+    border: BorderStroke? = VetraM3eTokens.cardBorderStroke(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = connectedCardShape(
+        position = position,
+        outerRadius = VetraM3eTokens.ConnectedCardOuterRadius,
+        innerRadius = VetraM3eTokens.ConnectedCardInnerRadius,
+    )
+    Surface(
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+        tonalElevation = 0.dp,
+        border = border,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(enabled = enabled, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        Column(
+            modifier = Modifier.padding(contentPadding),
+            content = content,
+        )
+    }
+}
+
+/**
+ * Index-based convenience overload of [VetraConnectedCard] for list/group iteration.
+ */
+@Composable
+fun VetraConnectedCard(
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    containerColor: Color = VetraM3eTokens.listCardContainerColor(),
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    contentPadding: PaddingValues = PaddingValues(VetraM3eTokens.CardContentPadding),
+    border: BorderStroke? = VetraM3eTokens.cardBorderStroke(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    VetraConnectedCard(
+        position = ConnectedCardPosition.fromIndex(index = index, count = count),
+        modifier = modifier,
+        onClick = onClick,
+        enabled = enabled,
+        containerColor = containerColor,
+        contentColor = contentColor,
+        contentPadding = contentPadding,
+        border = border,
+        content = content,
+    )
+}

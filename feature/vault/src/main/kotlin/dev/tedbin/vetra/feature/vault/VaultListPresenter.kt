@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +38,11 @@ data class VaultListUiState(
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
+    val pendingUndoTrash: PendingUndoTrash? = null,
+    val requiresBatchDeletePassword: Boolean = false,
+    val batchDeleteAuthError: BatchDeleteAuthErrorReason? = null,
+    val batchDeletePartialProgress: BatchDeletePartialProgress? = null,
+    val batchDeleteCompletedToken: Int = 0,
 ) {
     val isRecycleBinSelected: Boolean
         get() = selectedGroupUuid != null &&
@@ -57,10 +63,18 @@ sealed interface VaultListEvent {
     data class DeleteGroup(val groupUuid: String) : VaultListEvent
     data object EmptyRecycleBin : VaultListEvent
     data class RestoreEntry(val entryUuid: String) : VaultListEvent
+    data class SwipeTrashEntry(val entryUuid: String, val entryTitle: String) : VaultListEvent
+    data object ClearPendingUndoTrash : VaultListEvent
+    data object ClearBatchDeleteAuthError : VaultListEvent
+    data class PermanentDeleteEntry(val entryUuid: String) : VaultListEvent
     data class ToggleFavorite(val entryUuid: String) : VaultListEvent
     data class BatchSetFavorite(val entryUuids: List<String>, val favorite: Boolean) : VaultListEvent
     data class BatchMoveEntries(val entryUuids: List<String>, val targetGroupUuid: String) : VaultListEvent
-    data class BatchDeleteEntries(val entryUuids: List<String>, val permanent: Boolean) : VaultListEvent
+    data class BatchDeleteEntries(
+        val entryUuids: List<String>,
+        val permanent: Boolean,
+        val masterPasswordChars: CharArray? = null,
+    ) : VaultListEvent
     data class BatchAddTag(val entryUuids: List<String>, val tag: String) : VaultListEvent
     data class QuickCopyPassword(
         val entryUuid: String,
@@ -74,6 +88,7 @@ fun VaultListPresenter(
     handle: VaultHandle,
     events: Flow<VaultListEvent>,
     onPersistMutation: suspend () -> Unit = {},
+    onVerifyMasterPassword: (suspend (ByteArray) -> Boolean)? = null,
     initialNowEpochSec: Long = System.currentTimeMillis() / 1000L,
     enableTicker: Boolean = true,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -91,7 +106,11 @@ fun VaultListPresenter(
     var isBusy by remember(handle) { mutableStateOf(false) }
     var statusMessage by remember(handle) { mutableStateOf<String?>(null) }
     var errorMessage by remember(handle) { mutableStateOf<String?>(null) }
-    var refreshTick by remember(handle) { mutableStateOf(0) }
+    var pendingUndoTrash by remember(handle) { mutableStateOf<PendingUndoTrash?>(null) }
+    var batchDeleteAuthError by remember(handle) { mutableStateOf<BatchDeleteAuthErrorReason?>(null) }
+    var batchDeletePartialProgress by remember(handle) { mutableStateOf<BatchDeletePartialProgress?>(null) }
+    var batchDeleteCompletedToken by remember(handle) { mutableIntStateOf(0) }
+    var refreshTick by remember(handle) { mutableIntStateOf(0) }
     var otpNowSec by remember(handle) { mutableStateOf(initialNowEpochSec) }
     var otpSteamOffset by remember(handle) { mutableStateOf(0L) }
 
@@ -185,10 +204,40 @@ fun VaultListPresenter(
                     runCatching {
                         withContext(ioDispatcher) { handle.restoreEntry(event.entryUuid) }
                         onPersistMutation()
+                        if (pendingUndoTrash?.entryUuid == event.entryUuid) pendingUndoTrash = null
                         statusMessage = "Entry restored"
                         errorMessage = null
                         refreshTick += 1
                     }.onFailure { err -> errorMessage = err.message ?: "Failed to restore entry" }
+                    isBusy = false
+                }
+                is VaultListEvent.SwipeTrashEntry -> {
+                    if (handle.isLocked()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) { handle.deleteEntry(event.entryUuid, false) }
+                        onPersistMutation()
+                        pendingUndoTrash = PendingUndoTrash(event.entryUuid, event.entryTitle)
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to move entry to Recycle Bin" }
+                    isBusy = false
+                }
+                VaultListEvent.ClearPendingUndoTrash -> pendingUndoTrash = null
+                VaultListEvent.ClearBatchDeleteAuthError -> {
+                    batchDeleteAuthError = null
+                    batchDeletePartialProgress = null
+                }
+                is VaultListEvent.PermanentDeleteEntry -> {
+                    if (handle.isLocked()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) { handle.deleteEntry(event.entryUuid, true) }
+                        onPersistMutation()
+                        statusMessage = "Entry permanently deleted"
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to permanently delete entry" }
                     isBusy = false
                 }
                 is VaultListEvent.ToggleFavorite -> {
@@ -208,9 +257,7 @@ fun VaultListPresenter(
                     isBusy = true
                     runCatching {
                         withContext(ioDispatcher) {
-                            event.entryUuids.forEach { uuid ->
-                                handle.setEntryFavorite(uuid, event.favorite)
-                            }
+                            event.entryUuids.forEach { uuid -> handle.setEntryFavorite(uuid, event.favorite) }
                         }
                         onPersistMutation()
                         errorMessage = null
@@ -233,17 +280,36 @@ fun VaultListPresenter(
                     isBusy = false
                 }
                 is VaultListEvent.BatchDeleteEntries -> {
-                    if (handle.isLocked() || event.entryUuids.isEmpty()) return@collect
+                    if (handle.isLocked() || event.entryUuids.isEmpty()) {
+                        event.masterPasswordChars?.fill('\u0000')
+                        return@collect
+                    }
                     isBusy = true
-                    runCatching {
-                        val count = withContext(ioDispatcher) {
-                            handle.batchDeleteEntries(event.entryUuids, event.permanent)
+                    batchDeleteAuthError = null
+                    batchDeletePartialProgress = null
+                    when (
+                        val outcome = executeGuardedBatchDelete(
+                            handle = handle,
+                            entryUuids = event.entryUuids,
+                            permanent = event.permanent,
+                            masterPasswordChars = event.masterPasswordChars,
+                            onVerifyMasterPassword = onVerifyMasterPassword,
+                            onPersistMutation = onPersistMutation,
+                            ioDispatcher = ioDispatcher,
+                        )
+                    ) {
+                        is GuardedBatchDeleteOutcome.Success -> {
+                            statusMessage = "Deleted ${outcome.count} entries"
+                            errorMessage = null
+                            batchDeleteCompletedToken += 1
+                            refreshTick += 1
                         }
-                        onPersistMutation()
-                        statusMessage = "Deleted $count entries"
-                        errorMessage = null
-                        refreshTick += 1
-                    }.onFailure { err -> errorMessage = err.message ?: "Batch delete failed" }
+                        is GuardedBatchDeleteOutcome.AuthFailed -> batchDeleteAuthError = outcome.reason
+                        is GuardedBatchDeleteOutcome.PartialFailure -> {
+                            batchDeletePartialProgress = outcome.progress
+                            if (outcome.progress.processed > 0) refreshTick += 1
+                        }
+                    }
                     isBusy = false
                 }
                 is VaultListEvent.BatchAddTag -> {
@@ -268,9 +334,7 @@ fun VaultListPresenter(
                     }.getOrNull()
                     if (raw != null) {
                         try {
-                            if (raw.isNotEmpty()) {
-                                event.onSecretReady(event.entryTitle, raw.decodeToString())
-                            }
+                            if (raw.isNotEmpty()) event.onSecretReady(event.entryTitle, raw.decodeToString())
                         } finally {
                             raw.fill(0)
                         }
@@ -313,7 +377,7 @@ fun VaultListPresenter(
             if (selectedTag != null && allTags.none { it.equals(selectedTag, ignoreCase = true) }) {
                 selectedTag = null
             }
-            errorMessage = null
+            if (batchDeletePartialProgress == null) errorMessage = null
         }.onFailure { err ->
             errorMessage = err.message ?: "Failed to query vault"
         }
@@ -364,5 +428,10 @@ fun VaultListPresenter(
         isBusy = isBusy,
         statusMessage = statusMessage,
         errorMessage = errorMessage,
+        pendingUndoTrash = pendingUndoTrash,
+        requiresBatchDeletePassword = onVerifyMasterPassword != null,
+        batchDeleteAuthError = batchDeleteAuthError,
+        batchDeletePartialProgress = batchDeletePartialProgress,
+        batchDeleteCompletedToken = batchDeleteCompletedToken,
     )
 }

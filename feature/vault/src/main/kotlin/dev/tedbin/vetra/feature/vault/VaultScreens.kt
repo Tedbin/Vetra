@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.feature.vault
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,14 +20,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Card
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +57,6 @@ import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
-import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import kotlinx.coroutines.launch
 
@@ -86,9 +88,37 @@ fun VaultListScreen(
     var selectedUuids by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchMoveDialog by remember { mutableStateOf(false) }
     var showBatchTagDialog by remember { mutableStateOf(false) }
+    var showBatchDeleteDialog by remember { mutableStateOf(false) }
+    var showEmptyBinDialog by remember { mutableStateOf(false) }
+    var pendingPermanentDeleteEntry by remember { mutableStateOf<EntrySummary?>(null) }
     var batchTagInput by remember { mutableStateOf("") }
     val copiedMsg = stringResource(R.string.vault_copied_snackbar)
+    val undoLabel = stringResource(R.string.delete_undo_action)
     val activeGroupName = state.groups.firstOrNull { it.uuid == state.selectedGroupUuid }?.name
+
+
+    LaunchedEffect(state.batchDeleteCompletedToken) {
+        if (state.batchDeleteCompletedToken > 0) {
+            showBatchDeleteDialog = false
+            selectedUuids = emptySet()
+        }
+    }
+
+    val pendingUndo = state.pendingUndoTrash
+    val trashedMsg = pendingUndo?.let { stringResource(R.string.delete_trashed_snackbar, it.entryTitle) }
+    LaunchedEffect(pendingUndo) {
+        if (pendingUndo != null && trashedMsg != null) {
+            val result = snackbarHostState.showSnackbar(
+                message = trashedMsg,
+                actionLabel = undoLabel,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                onEvent(VaultListEvent.RestoreEntry(pendingUndo.entryUuid))
+            }
+            onEvent(VaultListEvent.ClearPendingUndoTrash)
+        }
+    }
 
     val sortedEntries = remember(state.entries, sortOrder) {
         when (sortOrder) {
@@ -105,11 +135,7 @@ fun VaultListScreen(
     }
 
     val groupedSections = remember(sortedEntries, groupMode) {
-        if (groupMode == VaultGroupMode.BY_KIND) {
-            sortedEntries.groupBy { it.kind }.toList()
-        } else {
-            emptyList()
-        }
+        if (groupMode == VaultGroupMode.BY_KIND) sortedEntries.groupBy { it.kind }.toList() else emptyList()
     }
 
     val alphabetLetters = remember(sortedEntries, sortOrder, groupMode) {
@@ -126,7 +152,6 @@ fun VaultListScreen(
         }
     }
 
-    // Track scroll direction for collapsing/expanding the Vault FAB.
     var prevIndex by remember { mutableIntStateOf(0) }
     var prevOffset by remember { mutableIntStateOf(0) }
     LaunchedEffect(listState) {
@@ -135,26 +160,18 @@ fun VaultListScreen(
                 val isAtTop = index == 0 && offset < 24
                 val scrollingUp = index < prevIndex || (index == prevIndex && offset < prevOffset - 12)
                 val scrollingDown = index > prevIndex || (index == prevIndex && offset > prevOffset + 12)
-                if (isAtTop || scrollingUp) {
-                    onFabExpandedChange(true)
-                } else if (scrollingDown) {
-                    onFabExpandedChange(false)
-                }
+                if (isAtTop || scrollingUp) onFabExpandedChange(true)
+                else if (scrollingDown) onFabExpandedChange(false)
                 prevIndex = index
                 prevOffset = offset
             }
     }
 
-    // Pull-down-to-search overscroll trigger at top of list.
     val pullThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     var pullAccumulatedPx by remember { mutableFloatStateOf(0f) }
     val pullToSearchConnection = remember(listState, isSearchExpanded, pullThresholdPx) {
         object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (!isSearchExpanded &&
                     listState.firstVisibleItemIndex == 0 &&
                     listState.firstVisibleItemScrollOffset == 0 &&
@@ -176,9 +193,7 @@ fun VaultListScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             VetraSearchableGlassTopBar(
@@ -196,25 +211,13 @@ fun VaultListScreen(
                 clearSearchContentDescription = stringResource(R.string.vault_clear_search),
                 actions = {
                     IconButton(onClick = { showSortSheet = true }) {
-                        Icon(
-                            imageVector = VetraExtraIcons.Sort,
-                            contentDescription = stringResource(R.string.vault_sort_button),
-                            modifier = Modifier.size(20.dp),
-                        )
+                        Icon(VetraExtraIcons.Sort, contentDescription = stringResource(R.string.vault_sort_button), modifier = Modifier.size(20.dp))
                     }
                     IconButton(onClick = { showGroupSheet = true }) {
-                        Icon(
-                            imageVector = VetraIcons.Folder,
-                            contentDescription = stringResource(R.string.vault_groups_button),
-                            modifier = Modifier.size(20.dp),
-                        )
+                        Icon(VetraIcons.Folder, contentDescription = stringResource(R.string.vault_groups_button), modifier = Modifier.size(20.dp))
                     }
                     IconButton(onClick = onLockClick) {
-                        Icon(
-                            imageVector = VetraIcons.Vault,
-                            contentDescription = stringResource(R.string.vault_lock_button),
-                            modifier = Modifier.size(20.dp),
-                        )
+                        Icon(VetraIcons.Vault, contentDescription = stringResource(R.string.vault_lock_button), modifier = Modifier.size(20.dp))
                     }
                 },
             )
@@ -226,27 +229,18 @@ fun VaultListScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = stringResource(R.string.vault_upgrade_kdbx3_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Button(onClick = onUpgradeKdbx3Click) {
-                            Text(stringResource(R.string.vault_upgrade_kdbx3_action))
-                        }
+                        Text(stringResource(R.string.vault_upgrade_kdbx3_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        Button(onClick = onUpgradeKdbx3Click) { Text(stringResource(R.string.vault_upgrade_kdbx3_action)) }
                     }
                 }
             }
 
-            VaultFilterChipsSection(
-                state = state,
-                onEvent = onEvent,
-            )
+            VaultFilterChipsSection(state = state, onEvent = onEvent)
 
             if (!state.isReadOnlyLegacyKdbx3 && state.isRecycleBinSelected && sortedEntries.isNotEmpty()) {
                 OutlinedButton(
                     enabled = !state.isBusy,
-                    onClick = { onEvent(VaultListEvent.EmptyRecycleBin) },
+                    onClick = { showEmptyBinDialog = true },
                 ) { Text(stringResource(R.string.vault_empty_recycle_bin)) }
             }
 
@@ -266,12 +260,14 @@ fun VaultListScreen(
                     onActionClick = if (!state.isReadOnlyLegacyKdbx3) onCreateEntryClick else null,
                 )
             } else {
+                val toggleSelection: (String) -> Unit = { uuid ->
+                    selectedUuids = if (uuid in selectedUuids) selectedUuids - uuid else selectedUuids + uuid
+                }
+                val onCopiedSnackbar: () -> Unit = { coroutineScope.launch { snackbarHostState.showSnackbar(copiedMsg) } }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .nestedScroll(pullToSearchConnection),
+                        modifier = Modifier.fillMaxSize().nestedScroll(pullToSearchConnection),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         if (groupMode == VaultGroupMode.BY_KIND) {
@@ -286,40 +282,24 @@ fun VaultListScreen(
                                 }
                                 itemsIndexed(groupEntries, key = { _, item -> item.uuid }) { idx, entry ->
                                     VaultEntryRowItem(
-                                        entry = entry,
-                                        index = idx,
-                                        totalCount = groupEntries.size,
-                                        state = state,
-                                        density = listDensity,
-                                        isScreenRecordingActive = isScreenRecordingActive,
-                                        selectedUuids = selectedUuids,
-                                        onToggleSelection = { uuid ->
-                                            selectedUuids = if (uuid in selectedUuids) selectedUuids - uuid else selectedUuids + uuid
-                                        },
-                                        onEntryClick = onEntryClick,
-                                        onEvent = onEvent,
-                                        onCopySensitive = onCopySensitive,
-                                        onCopiedSnackbar = { coroutineScope.launch { snackbarHostState.showSnackbar(copiedMsg) } },
+                                        entry = entry, index = idx, totalCount = groupEntries.size,
+                                        state = state, density = listDensity, isScreenRecordingActive = isScreenRecordingActive,
+                                        selectedUuids = selectedUuids, onToggleSelection = toggleSelection,
+                                        onEntryClick = onEntryClick, onEvent = onEvent,
+                                        onRequestPermanentDelete = { pendingPermanentDeleteEntry = it },
+                                        onCopySensitive = onCopySensitive, onCopiedSnackbar = onCopiedSnackbar,
                                     )
                                 }
                             }
                         } else {
                             itemsIndexed(sortedEntries, key = { _, item -> item.uuid }) { idx, entry ->
                                 VaultEntryRowItem(
-                                    entry = entry,
-                                    index = idx,
-                                    totalCount = sortedEntries.size,
-                                    state = state,
-                                    density = listDensity,
-                                    isScreenRecordingActive = isScreenRecordingActive,
-                                    selectedUuids = selectedUuids,
-                                    onToggleSelection = { uuid ->
-                                        selectedUuids = if (uuid in selectedUuids) selectedUuids - uuid else selectedUuids + uuid
-                                    },
-                                    onEntryClick = onEntryClick,
-                                    onEvent = onEvent,
-                                    onCopySensitive = onCopySensitive,
-                                    onCopiedSnackbar = { coroutineScope.launch { snackbarHostState.showSnackbar(copiedMsg) } },
+                                    entry = entry, index = idx, totalCount = sortedEntries.size,
+                                    state = state, density = listDensity, isScreenRecordingActive = isScreenRecordingActive,
+                                    selectedUuids = selectedUuids, onToggleSelection = toggleSelection,
+                                    onEntryClick = onEntryClick, onEvent = onEvent,
+                                    onRequestPermanentDelete = { pendingPermanentDeleteEntry = it },
+                                    onCopySensitive = onCopySensitive, onCopiedSnackbar = onCopiedSnackbar,
                                 )
                             }
                         }
@@ -334,13 +314,9 @@ fun VaultListScreen(
                                     val ch = entry.title.trim().firstOrNull()?.uppercaseChar() ?: '#'
                                     (if (ch in 'A'..'Z') ch else '#') == letter
                                 }
-                                if (targetIdx >= 0) {
-                                    coroutineScope.launch { listState.scrollToItem(targetIdx) }
-                                }
+                                if (targetIdx >= 0) coroutineScope.launch { listState.scrollToItem(targetIdx) }
                             },
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 2.dp, bottom = 72.dp),
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp, bottom = 72.dp),
                         )
                     }
                 }
@@ -351,10 +327,7 @@ fun VaultListScreen(
             visible = selectedUuids.isNotEmpty(),
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 96.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp),
         ) {
             VaultMultiSelectFloatingBar(
                 glassState = glassState,
@@ -371,8 +344,8 @@ fun VaultListScreen(
                 },
                 onDeleteClick = {
                     haptics.reject()
-                    onEvent(VaultListEvent.BatchDeleteEntries(selectedUuids.toList(), state.isRecycleBinSelected))
-                    selectedUuids = emptySet()
+                    onEvent(VaultListEvent.ClearBatchDeleteAuthError)
+                    showBatchDeleteDialog = true
                 },
                 onClearClick = { selectedUuids = emptySet() },
             )
@@ -387,22 +360,20 @@ fun VaultListScreen(
         )
     }
 
+    // Registered after VetraSearchableGlassTopBar so multi-select takes LIFO priority over search.
+    BackHandler(enabled = selectedUuids.isNotEmpty()) { selectedUuids = emptySet() }
+
     if (showSortSheet) {
         VaultSortSheet(
-            sortOrder = sortOrder,
-            groupMode = groupMode,
-            density = listDensity,
-            onSelectSortOrder = { sortOrder = it },
-            onSelectGroupMode = { groupMode = it },
-            onSelectDensity = { listDensity = it },
-            onDismiss = { showSortSheet = false },
+            sortOrder = sortOrder, groupMode = groupMode, density = listDensity,
+            onSelectSortOrder = { sortOrder = it }, onSelectGroupMode = { groupMode = it },
+            onSelectDensity = { listDensity = it }, onDismiss = { showSortSheet = false },
         )
     }
 
     if (showGroupSheet) {
         GroupTreeSheet(
-            groups = state.groups,
-            selectedGroupUuid = state.selectedGroupUuid,
+            groups = state.groups, selectedGroupUuid = state.selectedGroupUuid,
             isReadOnly = state.isReadOnlyLegacyKdbx3,
             onSelectGroup = { onEvent(VaultListEvent.SelectGroup(it)) },
             onCreateGroup = { name, parent -> onEvent(VaultListEvent.CreateGroup(name, parent)) },
@@ -413,12 +384,9 @@ fun VaultListScreen(
     }
 
     VaultBatchDialogs(
-        showBatchMoveDialog = showBatchMoveDialog,
-        showBatchTagDialog = showBatchTagDialog,
-        batchTagInput = batchTagInput,
-        onBatchTagInputChange = { batchTagInput = it },
-        groups = state.groups,
-        selectedUuids = selectedUuids,
+        showBatchMoveDialog = showBatchMoveDialog, showBatchTagDialog = showBatchTagDialog,
+        batchTagInput = batchTagInput, onBatchTagInputChange = { batchTagInput = it },
+        groups = state.groups, selectedUuids = selectedUuids,
         onMoveToGroup = { grpUuid ->
             onEvent(VaultListEvent.BatchMoveEntries(selectedUuids.toList(), grpUuid))
             selectedUuids = emptySet()
@@ -431,5 +399,19 @@ fun VaultListScreen(
         },
         onDismissMove = { showBatchMoveDialog = false },
         onDismissTag = { showBatchTagDialog = false },
+    )
+
+    VaultListDeleteOverlays(
+        showEmptyBinDialog = showEmptyBinDialog,
+        recycleBinItemCount = sortedEntries.size,
+        pendingPermanentDeleteEntry = pendingPermanentDeleteEntry,
+        showBatchDeleteDialog = showBatchDeleteDialog,
+        selectedUuids = selectedUuids,
+        state = state,
+        isScreenRecordingActive = isScreenRecordingActive,
+        onEvent = onEvent,
+        onDismissEmptyBin = { showEmptyBinDialog = false },
+        onDismissPermanentDelete = { pendingPermanentDeleteEntry = null },
+        onDismissBatchDelete = { showBatchDeleteDialog = false },
     )
 }

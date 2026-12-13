@@ -21,4 +21,34 @@ class VetraVisualPolicyTest {
         assertFalse(VetraVisualPolicy(isHighContrastEnabled = true, isCrossWindowBlurEnabled = true).isGlassAllowed)
         assertFalse(VetraVisualPolicy(isReducedMotionEnabled = true, isCrossWindowBlurEnabled = true).isGlassAllowed)
     }
+
+    @Test
+    fun glassSurfaceRoleBlocksBodyContentEvenWhenBlurEnabled() {
+        val activePolicy = VetraVisualPolicy(
+            isPowerSaveMode = false,
+            isCrossWindowBlurEnabled = true,
+            isHighContrastEnabled = false,
+            isReducedMotionEnabled = false,
+        )
+        assertTrue(activePolicy.isGlassAllowedFor(VetraGlassSurfaceRole.LOCK_AMBIENT))
+        assertTrue(activePolicy.isGlassAllowedFor(VetraGlassSurfaceRole.FLOATING_CHROME))
+        assertFalse(activePolicy.isGlassAllowedFor(VetraGlassSurfaceRole.BODY_CONTENT))
+    }
+
+    @Test
+    fun glassSurfaceRoleDegradesAllRolesWhenPolicyDisallowsGlass() {
+        val degradedPolicy = VetraVisualPolicy(
+            isPowerSaveMode = true,
+            isCrossWindowBlurEnabled = true,
+        )
+        assertFalse(degradedPolicy.isGlassAllowedFor(VetraGlassSurfaceRole.LOCK_AMBIENT))
+        assertFalse(degradedPolicy.isGlassAllowedFor(VetraGlassSurfaceRole.FLOATING_CHROME))
+        assertFalse(degradedPolicy.isGlassAllowedFor(VetraGlassSurfaceRole.BODY_CONTENT))
+    }
+
+    @Test
+    fun oledPureBlackFlagDefaultsFalseAndPreservesExplicitState() {
+        assertFalse(VetraVisualPolicy().isOledPureBlack)
+        assertTrue(VetraVisualPolicy(isOledPureBlack = true).isOledPureBlack)
+    }
 }

@@ -2,6 +2,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ciborium::Value as CborValue;
 use ed25519_dalek::pkcs8::DecodePrivateKey as Ed25519DecodePrivateKey;
+use hmac::{Hmac, KeyInit, Mac};
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{DerSignature, SigningKey as P256SigningKey};
 use p256::pkcs8::EncodePrivateKey as P256EncodePrivateKey;
@@ -21,6 +22,8 @@ pub const KPEX_PASSKEY_USER_DISPLAY_NAME: &str = "KPEX_PASSKEY_USER_DISPLAY_NAME
 pub const KPEX_PASSKEY_ORIGIN: &str = "KPEX_PASSKEY_ORIGIN";
 pub const KPEX_PASSKEY_FLAG_BE: &str = "KPEX_PASSKEY_FLAG_BE";
 pub const KPEX_PASSKEY_FLAG_BS: &str = "KPEX_PASSKEY_FLAG_BS";
+pub const KPEX_PASSKEY_PRF_ENABLED: &str = "KPEX_PASSKEY_PRF_ENABLED";
+pub const KPEX_PASSKEY_PRF_SECRET: &str = "KPEX_PASSKEY_PRF_SECRET";
 pub const KPEX_PASSKEY_MARKER: &str = "Passkey";
 
 // WebAuthn authenticatorData flags:
@@ -38,6 +41,51 @@ pub struct GeneratedPasskey {
     pub attestation_object: Vec<u8>,
     pub authenticator_data: Vec<u8>,
     pub cose_public_key: Vec<u8>,
+}
+
+/// WebAuthn PRF (`hmac-secret`) extension outputs for `first` and optional `second` salts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasskeyPrfOutputs {
+    pub first: Zeroizing<Vec<u8>>,
+    pub second: Option<Zeroizing<Vec<u8>>>,
+}
+
+/// Evaluates WebAuthn PRF extension outputs:
+/// `HMAC-SHA256(key = prf_secret, msg = SHA-256("WebAuthn PRF\0" || salt))`
+/// (matches WebAuthn Level 3 & Monica `PasskeyPrf.kt`).
+pub fn evaluate_passkey_prf(
+    prf_secret: &[u8],
+    salt_first: &[u8],
+    salt_second: Option<&[u8]>,
+) -> Result<PasskeyPrfOutputs, CryptoError> {
+    if prf_secret.is_empty() || salt_first.is_empty() {
+        return Err(CryptoError::InvalidPasskey(
+            "PRF secret and first salt must be non-empty".to_owned(),
+        ));
+    }
+    let eval_one = |salt: &[u8]| -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+        let mut salt_hasher = Sha256::new();
+        salt_hasher.update(b"WebAuthn PRF\0");
+        salt_hasher.update(salt);
+        let hashed_salt = salt_hasher.finalize();
+
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(prf_secret)
+            .map_err(|_| CryptoError::Crypto("invalid HMAC-SHA256 PRF key".to_owned()))?;
+        mac.update(&hashed_salt);
+        Ok(Zeroizing::new(mac.finalize().into_bytes().to_vec()))
+    };
+
+    let first = eval_one(salt_first)?;
+    let second = match salt_second {
+        Some(s) if !s.is_empty() => Some(eval_one(s)?),
+        Some(_) => {
+            return Err(CryptoError::InvalidPasskey(
+                "PRF second salt cannot be empty".to_owned(),
+            ));
+        }
+        None => None,
+    };
+    Ok(PasskeyPrfOutputs { first, second })
 }
 
 /// Generates a new ES256 (P-256) Passkey credential with `signCount = 0` and no PRF extension.
@@ -254,5 +302,27 @@ mod tests {
         msg.extend_from_slice(&client_hash);
         let sig = ed25519_dalek::Signature::from_slice(&sig_bytes).unwrap_or_else(|e| panic!("{e}"));
         assert!(ed_key.verifying_key().verify(&msg, &sig).is_ok());
+    }
+
+    #[test]
+    fn webauthn_prf_evaluation_matches_spec() {
+        let secret = [0x42u8; 32];
+        let salt1 = b"first-salt-value";
+        let salt2 = b"second-salt-value";
+        let outputs = evaluate_passkey_prf(&secret, salt1, Some(salt2))
+            .unwrap_or_else(|e| panic!("prf eval failed: {e}"));
+        assert_eq!(outputs.first.len(), 32);
+        let second = outputs.second.as_ref().unwrap_or_else(|| panic!("expected second output"));
+        assert_eq!(second.len(), 32);
+        assert_ne!(outputs.first.as_slice(), second.as_slice());
+
+        // Cross-check exact WebAuthn Level 3 formula
+        let mut h = Sha256::new();
+        h.update(b"WebAuthn PRF\0");
+        h.update(salt1);
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&secret)
+            .unwrap_or_else(|e| panic!("{e}"));
+        mac.update(&h.finalize());
+        assert_eq!(outputs.first.as_slice(), mac.finalize().into_bytes().as_slice());
     }
 }

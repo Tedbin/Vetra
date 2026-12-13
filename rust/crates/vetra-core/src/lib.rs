@@ -7,7 +7,7 @@ mod pinyin_table;
 mod search;
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -19,15 +19,16 @@ use keepass::{Database, DatabaseKey};
 use uuid::Uuid;
 use vetra_crypto::passkey::{
     KPEX_PASSKEY_CREDENTIAL_ID, KPEX_PASSKEY_FLAG_BE, KPEX_PASSKEY_FLAG_BS, KPEX_PASSKEY_MARKER,
-    KPEX_PASSKEY_ORIGIN, KPEX_PASSKEY_PRIVATE_KEY_PEM, KPEX_PASSKEY_RELYING_PARTY,
-    KPEX_PASSKEY_USER_DISPLAY_NAME, KPEX_PASSKEY_USER_HANDLE, KPEX_PASSKEY_USERNAME,
-    generate_p256_passkey, sign_passkey_assertion_with_flags,
+    KPEX_PASSKEY_ORIGIN, KPEX_PASSKEY_PRF_ENABLED, KPEX_PASSKEY_PRF_SECRET,
+    KPEX_PASSKEY_PRIVATE_KEY_PEM, KPEX_PASSKEY_RELYING_PARTY, KPEX_PASSKEY_USER_DISPLAY_NAME,
+    KPEX_PASSKEY_USER_HANDLE, KPEX_PASSKEY_USERNAME, generate_p256_passkey,
+    sign_passkey_assertion_with_flags,
 };
 use vetra_crypto::steam::{
     SteamMaSession, compute_steam_confirmation_hash, export_steam_mafile, parse_steam_mafile,
     sign_steam_login_approval,
 };
-use vetra_crypto::totp::{encode_base32, generate_totp};
+use vetra_crypto::totp::{OtpKind, advance_hotp_counter as crypto_advance_hotp_counter, encode_base32, generate_totp};
 use vetra_crypto::{KdfPreset, sha256_bytes_hex};
 use vetra_kdbx::{
     build_database_key, build_database_key_from_raw_composite,
@@ -90,6 +91,7 @@ struct PendingRekey {
 struct VaultSession {
     db: Database,
     credentials: SessionCredentials,
+    source_path: Option<PathBuf>,
     is_read_only_legacy_kdbx3: bool,
     is_legacy_kdbx3: bool,
     pending_upgrade_config: Option<DatabaseConfig>,
@@ -98,7 +100,12 @@ struct VaultSession {
 }
 
 impl VaultSession {
-    fn new(db: Database, credentials: SessionCredentials, is_read_only_legacy_kdbx3: bool) -> Self {
+    fn new(
+        db: Database,
+        credentials: SessionCredentials,
+        is_read_only_legacy_kdbx3: bool,
+        source_path: Option<PathBuf>,
+    ) -> Self {
         let is_legacy_kdbx3 = matches!(db.config.version, keepass::config::DatabaseVersion::KDB3(_));
         let mut entries = Vec::new();
         collect_entries(db.root(), None, None, None, None, true, &mut entries);
@@ -106,6 +113,7 @@ impl VaultSession {
         Self {
             db,
             credentials,
+            source_path,
             is_read_only_legacy_kdbx3,
             is_legacy_kdbx3,
             pending_upgrade_config: None,
@@ -166,6 +174,7 @@ pub fn create_empty_kdbx_to_path(
             use_empty_password_with_keyfile: false,
         },
         false,
+        Some(PathBuf::from(output_ciphertext_path)),
     );
 
     Ok(VaultHandle {
@@ -214,6 +223,7 @@ pub fn open_kdbx_from_path(
             use_empty_password_with_keyfile,
         },
         false,
+        Some(PathBuf::from(ciphertext_kdbx_path)),
     );
 
     Ok(VaultHandle {
@@ -242,6 +252,7 @@ pub fn open_kdbx_with_composite_key_from_path(
             use_empty_password_with_keyfile: false,
         },
         false,
+        Some(PathBuf::from(ciphertext_kdbx_path)),
     );
 
     Ok(VaultHandle {
@@ -486,11 +497,16 @@ impl VaultHandle {
             ));
         }
 
+        let is_recycle_bin = session.db.meta.recyclebin_uuid == Some(group_id.uuid());
         let mut group = session
             .db
             .group_mut(group_id)
             .ok_or(VetraError::GroupNotFound)?;
         let _ = group.track_changes().remove();
+        if is_recycle_bin {
+            session.db.meta.recyclebin_uuid = None;
+            session.db.meta.recyclebin_changed = Some(Times::now());
+        }
         session.db.remove_unused_attachments();
         session.rebuild_search_index();
         self.bump_dirty();
@@ -693,6 +709,8 @@ impl VaultHandle {
         };
 
         validate_draft(&draft)?;
+        let max_items = session.db.meta.history_max_items;
+        let max_size = session.db.meta.history_max_size;
         {
             let mut entry = session
                 .db
@@ -701,8 +719,7 @@ impl VaultHandle {
             // Snapshot previous state into History before applying edits
             let mut snapshot: Entry = (*entry).clone();
             snapshot.history = None;
-            let history = entry.history.get_or_insert_with(History::default);
-            push_unique_history_snapshot(history, snapshot);
+            push_unique_history_snapshot(&mut entry.history, snapshot, max_items, max_size);
 
             apply_draft_to_entry(&mut entry, &draft)?;
             let now = Times::now();
@@ -760,19 +777,30 @@ impl VaultHandle {
             entry.track_changes().remove();
             session.db.remove_unused_attachments();
         } else {
-            let recycle_id = ensure_recycle_bin(&mut session.db);
-            let mut entry = session
-                .db
-                .entry_mut(entry_id)
-                .ok_or(VetraError::EntryNotFound)?;
-            if is_entry_in_recycle_bin(&entry.as_ref(), Some(recycle_id)) {
+            if session.db.entry(entry_id).is_none() {
+                return Err(VetraError::EntryNotFound);
+            }
+            if let Some(recycle_id) = ensure_recycle_bin(&mut session.db) {
+                let mut entry = session
+                    .db
+                    .entry_mut(entry_id)
+                    .ok_or(VetraError::EntryNotFound)?;
+                if is_entry_in_recycle_bin(&entry.as_ref(), Some(recycle_id)) {
+                    entry.track_changes().remove();
+                    session.db.remove_unused_attachments();
+                } else {
+                    entry
+                        .move_to(recycle_id)
+                        .map_err(|_| VetraError::GroupNotFound)?;
+                    entry.times.location_changed = Some(Times::now());
+                }
+            } else {
+                let mut entry = session
+                    .db
+                    .entry_mut(entry_id)
+                    .ok_or(VetraError::EntryNotFound)?;
                 entry.track_changes().remove();
                 session.db.remove_unused_attachments();
-            } else {
-                entry
-                    .move_to(recycle_id)
-                    .map_err(|_| VetraError::GroupNotFound)?;
-                entry.times.location_changed = Some(Times::now());
             }
         }
         session.rebuild_search_index();
@@ -904,10 +932,15 @@ impl VaultHandle {
         let mut guard = self.write_guard()?;
         let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
         session.require_writable()?;
-        let recycle_id = if permanent {
-            None
+        let has_existing_target = !permanent
+            && entry_uuids
+                .iter()
+                .filter_map(|u| parse_entry_id(u).ok())
+                .any(|id| session.db.entry(id).is_some());
+        let recycle_id = if has_existing_target {
+            ensure_recycle_bin(&mut session.db)
         } else {
-            Some(ensure_recycle_bin(&mut session.db))
+            None
         };
         let now = Times::now();
         let mut count = 0u32;
@@ -946,8 +979,8 @@ impl VaultHandle {
         entry_uuids: Vec<String>,
         tag: String,
     ) -> Result<u32, VetraError> {
-        let cleaned = tag.trim().to_owned();
-        if cleaned.is_empty() {
+        let normalized = monica_compat::normalize_entry_tags(&[tag]);
+        if normalized.is_empty() {
             return Ok(0);
         }
         let mut guard = self.write_guard()?;
@@ -959,12 +992,18 @@ impl VaultHandle {
             let Ok(entry_id) = parse_entry_id(&uuid_str) else {
                 continue;
             };
-            if let Some(mut entry) = session.db.entry_mut(entry_id)
-                && !entry.tags.iter().any(|t| t.eq_ignore_ascii_case(&cleaned))
-            {
-                entry.tags.push(cleaned.clone());
-                entry.times.last_modification = Some(now);
-                updated = updated.saturating_add(1);
+            if let Some(mut entry) = session.db.entry_mut(entry_id) {
+                let mut changed = false;
+                for t_new in &normalized {
+                    if !entry.tags.iter().any(|t| t.eq_ignore_ascii_case(t_new)) {
+                        entry.tags.push(t_new.clone());
+                        changed = true;
+                    }
+                }
+                if changed {
+                    entry.times.last_modification = Some(now);
+                    updated = updated.saturating_add(1);
+                }
             }
         }
         if updated > 0 {
@@ -1159,6 +1198,8 @@ impl VaultHandle {
             (target_historical, target_icon, target_attachments)
         };
 
+        let max_items = session.db.meta.history_max_items;
+        let max_size = session.db.meta.history_max_size;
         {
             let mut entry = session
                 .db
@@ -1167,8 +1208,7 @@ impl VaultHandle {
 
             let mut current_snapshot: Entry = (*entry).clone();
             current_snapshot.history = None;
-            let history = entry.history.get_or_insert_with(History::default);
-            push_unique_history_snapshot(history, current_snapshot);
+            push_unique_history_snapshot(&mut entry.history, current_snapshot, max_items, max_size);
 
             entry.fields = target_historical.fields;
             entry.tags = target_historical.tags;
@@ -1381,6 +1421,8 @@ impl VaultHandle {
         }
 
         // Apply lossless merge onto primary (snapshotting history first)
+        let max_items = session.db.meta.history_max_items;
+        let max_size = session.db.meta.history_max_size;
         {
             let mut primary = session
                 .db
@@ -1388,8 +1430,7 @@ impl VaultHandle {
                 .ok_or(VetraError::EntryNotFound)?;
             let mut snapshot: Entry = (*primary).clone();
             snapshot.history = None;
-            let history = primary.history.get_or_insert_with(History::default);
-            push_unique_history_snapshot(history, snapshot);
+            push_unique_history_snapshot(&mut primary.history, snapshot, max_items, max_size);
 
             // Merge URLs
             let mut existing_urls =
@@ -1460,15 +1501,27 @@ impl VaultHandle {
             primary.times.last_modification = Some(Times::now());
         }
 
-        // Move merged secondaries into Recycle Bin
-        let recycle_id = ensure_recycle_bin(&mut session.db);
+        // Move merged secondaries into Recycle Bin (or permanently remove if Recycle Bin is disabled)
         let now = Times::now();
-        for sid in secondary_ids {
-            if let Some(mut sec) = session.db.entry_mut(sid)
-                && !is_entry_in_recycle_bin(&sec.as_ref(), Some(recycle_id))
-                && sec.move_to(recycle_id).is_ok()
-            {
-                sec.times.location_changed = Some(now);
+        if let Some(recycle_id) = ensure_recycle_bin(&mut session.db) {
+            for sid in secondary_ids {
+                if let Some(mut sec) = session.db.entry_mut(sid)
+                    && !is_entry_in_recycle_bin(&sec.as_ref(), Some(recycle_id))
+                    && sec.move_to(recycle_id).is_ok()
+                {
+                    sec.times.location_changed = Some(now);
+                }
+            }
+        } else {
+            let mut removed_any = false;
+            for sid in secondary_ids {
+                if let Some(mut sec) = session.db.entry_mut(sid) {
+                    sec.track_changes().remove();
+                    removed_any = true;
+                }
+            }
+            if removed_any {
+                session.db.remove_unused_attachments();
             }
         }
 
@@ -1551,6 +1604,59 @@ impl VaultHandle {
             }
         }
         Ok(results)
+    }
+
+    /// Generate the current HOTP code for an entry, atomically increment its counter in the
+    /// database, and persist the updated KDBX file atomically when opened from a path.
+    pub fn advance_hotp_counter(&self, entry_uuid: String) -> Result<OtpCodeSnapshot, VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+
+        let entry_id = parse_entry_id(&entry_uuid)?;
+        let (cfg, existing_otp_uri) = {
+            let entry = session
+                .db
+                .entry(entry_id)
+                .ok_or(VetraError::EntryNotFound)?;
+            let existing_otp_uri = entry.get("otp").map(ToOwned::to_owned);
+            let cfg = resolve_entry_otp_config(entry).ok_or_else(|| {
+                VetraError::InternalFailure("entry has no OTP configuration".to_owned())
+            })?;
+            if cfg.kind != OtpKind::Hotp {
+                return Err(VetraError::InternalFailure(
+                    "entry is not configured with HOTP".to_owned(),
+                ));
+            }
+            (cfg, existing_otp_uri)
+        };
+
+        let advanced = crypto_advance_hotp_counter(&cfg, existing_otp_uri.as_deref())
+            .map_err(|e| VetraError::InternalFailure(e.to_string()))?;
+
+        let mut next_db = session.db.clone();
+        {
+            let mut entry = next_db
+                .entry_mut(entry_id)
+                .ok_or(VetraError::EntryNotFound)?;
+            monica_compat::apply_otp_write_plan(&mut entry, &advanced.write_plan, None);
+            monica_compat::sync_monica_totp_item_data(&mut entry, &advanced.updated_config);
+            entry.times.last_modification = Some(Times::now());
+        }
+
+        if let Some(target_path) = session.source_path.as_deref() {
+            let key = session.credentials.to_database_key()?;
+            save_kdbx_atomic(&next_db, key, target_path)?;
+        }
+
+        session.db = next_db;
+        self.bump_dirty();
+        Ok(OtpCodeSnapshot {
+            entry_uuid,
+            code: advanced.code,
+            period_sec: 0,
+            remaining_sec: 0,
+        })
     }
 
     // --- Passkey (KPEX_PASSKEY_* & Signal API) ---
@@ -2248,11 +2354,36 @@ fn parse_group_id(uuid_str: &str) -> Result<GroupId, VetraError> {
         .map_err(|_| VetraError::GroupNotFound)
 }
 
-fn ensure_recycle_bin(db: &mut Database) -> GroupId {
+fn save_kdbx_atomic(
+    db: &Database,
+    key: DatabaseKey,
+    target_path: &Path,
+) -> Result<(), VetraError> {
+    let parent = target_path.parent().unwrap_or_else(|| Path::new("."));
+    let file_name = target_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("vault.kdbx");
+    let tmp_path = parent.join(format!(".{file_name}.{}.tmp", Uuid::new_v4()));
+    if let Err(e) = save_kdbx(db, key, &tmp_path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(VetraError::from(e));
+    }
+    if let Err(e) = std::fs::rename(&tmp_path, target_path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(VetraError::IoFailure(e.to_string()));
+    }
+    Ok(())
+}
+
+fn ensure_recycle_bin(db: &mut Database) -> Option<GroupId> {
+    if db.meta.recyclebin_enabled == Some(false) {
+        return None;
+    }
     if let Some(existing) = db.meta.recyclebin_uuid {
         let gid = GroupId::from_uuid(existing);
         if db.group(gid).is_some() {
-            return gid;
+            return Some(gid);
         }
     }
     let gid = {
@@ -2264,7 +2395,8 @@ fn ensure_recycle_bin(db: &mut Database) -> GroupId {
     };
     db.meta.recyclebin_enabled = Some(true);
     db.meta.recyclebin_uuid = Some(gid.uuid());
-    gid
+    db.meta.recyclebin_changed = Some(Times::now());
+    Some(gid)
 }
 
 fn format_icon_key(icon: Option<&Icon>) -> Option<String> {
@@ -2306,6 +2438,25 @@ fn apply_entry_icon(entry: &mut keepass::db::EntryMut<'_>, icon_key: Option<&str
     }
 }
 
+fn is_stale_monica_passkey_key(key: &str) -> bool {
+    let low = key.to_ascii_lowercase();
+    low.starts_with("monicapasskey")
+        || low.starts_with("monica_passkey")
+        || low.starts_with("monica.passkey")
+}
+
+fn clear_stale_monica_passkey_fields(entry: &mut keepass::db::EntryMut<'_>) {
+    let stale_keys: Vec<String> = entry
+        .fields
+        .keys()
+        .filter(|k| is_stale_monica_passkey_key(k))
+        .cloned()
+        .collect();
+    for key in stale_keys {
+        entry.fields.remove(&key);
+    }
+}
+
 fn write_passkey_fields(
     entry: &mut keepass::db::EntryMut<'_>,
     rp_id: &str,
@@ -2315,6 +2466,7 @@ fn write_passkey_fields(
     credential_id_b64url: &str,
     private_key_pem: &str,
 ) {
+    clear_stale_monica_passkey_fields(entry);
     entry.set_protected(KPEX_PASSKEY_CREDENTIAL_ID, credential_id_b64url);
     entry.set_protected(KPEX_PASSKEY_PRIVATE_KEY_PEM, private_key_pem);
     entry.set_unprotected(KPEX_PASSKEY_RELYING_PARTY, rp_id);
@@ -2353,18 +2505,12 @@ fn clear_passkey_fields(entry: &mut keepass::db::EntryMut<'_>) {
         KPEX_PASSKEY_FLAG_BE,
         KPEX_PASSKEY_FLAG_BS,
         KPEX_PASSKEY_MARKER,
+        KPEX_PASSKEY_PRF_ENABLED,
+        KPEX_PASSKEY_PRF_SECRET,
     ] {
         entry.fields.remove(key);
     }
-    let monica_pk_keys: Vec<String> = entry
-        .fields
-        .keys()
-        .filter(|k| k.starts_with("MonicaPasskey"))
-        .cloned()
-        .collect();
-    for key in monica_pk_keys {
-        entry.fields.remove(&key);
-    }
+    clear_stale_monica_passkey_fields(entry);
 }
 
 fn entry_kind_to_str(kind: EntryKind) -> &'static str {
@@ -2406,8 +2552,38 @@ pub(crate) fn infer_entry_kind(entry: &EntryRef<'_>) -> EntryKind {
     {
         return EntryKind::SteamGuard;
     }
-    if entry.fields.contains_key(FIELD_CARD_NUMBER)
-        || entry.fields.contains_key(monica_compat::MONICA_CARD_NUMBER)
+    let has_login_creds = entry
+        .get_username()
+        .is_some_and(|s| !s.trim().is_empty())
+        || entry
+            .get_password()
+            .is_some_and(|s| !s.trim().is_empty())
+        || entry.get_url().is_some_and(|s| !s.trim().is_empty());
+    let has_monica_login_marker = entry
+        .fields
+        .contains_key(monica_compat::FIELD_MONICA_LOGIN_TYPE)
+        || entry.fields.contains_key("MonicaLocalId")
+        || entry
+            .fields
+            .contains_key(monica_compat::FIELD_APP_PACKAGE_NAME);
+    let has_bank_card_companion = [
+        monica_compat::MONICA_CARD_HOLDER,
+        monica_compat::MONICA_EXPIRY_MONTH,
+        monica_compat::MONICA_EXPIRY_YEAR,
+        monica_compat::MONICA_CARD_EXPIRY,
+        monica_compat::MONICA_CARD_CVV,
+        monica_compat::MONICA_CARD_PIN,
+        monica_compat::MONICA_CARD_BANK,
+        monica_compat::MONICA_CARD_BRAND,
+        monica_compat::MONICA_CARD_BILLING_ADDRESS,
+    ]
+    .iter()
+    .any(|k| entry.fields.contains_key(*k));
+    if !has_login_creds
+        && !has_monica_login_marker
+        && (entry.fields.contains_key(FIELD_CARD_NUMBER)
+            || (entry.fields.contains_key(monica_compat::MONICA_CARD_NUMBER)
+                && has_bank_card_companion))
     {
         return EntryKind::BankCard;
     }
@@ -2444,27 +2620,133 @@ fn validate_draft(draft: &EntryDraft) -> Result<(), VetraError> {
     Ok(())
 }
 
-fn push_unique_history_snapshot(history: &mut History, mut snapshot: Entry) {
+fn estimate_entry_history_bytes(entry: &Entry) -> usize {
+    let mut bytes = 64usize;
+    for (k, v) in &entry.fields {
+        bytes = bytes.saturating_add(k.len()).saturating_add(v.get().len());
+    }
+    for tag in &entry.tags {
+        bytes = bytes.saturating_add(tag.len());
+    }
+    if let Some(ref ov) = entry.override_url {
+        bytes = bytes.saturating_add(ov.len());
+    }
+    for (k, v) in &entry.custom_data {
+        bytes = bytes.saturating_add(k.len());
+        if let Some(ref val) = v.value {
+            let vlen = match val {
+                keepass::db::CustomDataValue::String(s) => s.len(),
+                keepass::db::CustomDataValue::Binary(b) => b.len(),
+            };
+            bytes = bytes.saturating_add(vlen);
+        }
+    }
+    bytes
+}
+
+fn oldest_history_index(entries: &[Entry]) -> usize {
+    let mut oldest_idx = entries.len().saturating_sub(1);
+    let mut oldest_ts = entries[oldest_idx].times.last_modification;
+    for (idx, item) in entries.iter().enumerate() {
+        let ts = item.times.last_modification;
+        let is_older = match (ts, oldest_ts) {
+            (Some(a), Some(b)) => a < b || (a == b && idx > oldest_idx),
+            (None, Some(_)) => true,
+            (None, None) => idx > oldest_idx,
+            (Some(_), None) => false,
+        };
+        if is_older {
+            oldest_idx = idx;
+            oldest_ts = ts;
+        }
+    }
+    oldest_idx
+}
+
+fn rebuild_history_from_entries(entries: Vec<Entry>) -> Option<History> {
+    if entries.is_empty() {
+        return None;
+    }
+    let mut h = History::default();
+    for e in entries.into_iter().rev() {
+        h.add_entry(e);
+    }
+    Some(h)
+}
+
+fn push_unique_history_snapshot(
+    entry_history: &mut Option<History>,
+    mut snapshot: Entry,
+    max_items: Option<isize>,
+    max_size: Option<isize>,
+) {
+    if max_items == Some(0) || max_size == Some(0) {
+        *entry_history = None;
+        return;
+    }
+
+    let history = entry_history.get_or_insert_with(History::default);
     let mut ts = snapshot.times.last_modification.unwrap_or_else(Times::now);
-    while history
+    if let Some(max_ts) = history
         .get_entries()
         .iter()
-        .any(|he| he.times.last_modification == Some(ts))
+        .filter_map(|he| he.times.last_modification)
+        .max()
+        && ts <= max_ts
     {
-        ts += chrono::Duration::seconds(1);
+        ts = max_ts + chrono::Duration::seconds(1);
     }
     snapshot.times.last_modification = Some(ts);
     history.add_entry(snapshot);
+
+    let need_item_prune = max_items.is_some_and(|m| m > 0);
+    let need_size_prune = max_size.is_some_and(|m| m > 0);
+    if !need_item_prune && !need_size_prune {
+        return;
+    }
+
+    let mut entries = history.get_entries().clone();
+    if let Some(limit) = max_items.filter(|&m| m > 0) {
+        let limit = limit as usize;
+        while entries.len() > limit {
+            let idx = oldest_history_index(&entries);
+            entries.remove(idx);
+        }
+    }
+    if let Some(limit) = max_size.filter(|&m| m > 0) {
+        let limit = limit as usize;
+        let mut total_bytes: usize = entries.iter().map(estimate_entry_history_bytes).sum();
+        while total_bytes > limit && !entries.is_empty() {
+            let idx = oldest_history_index(&entries);
+            let removed = entries.remove(idx);
+            total_bytes = total_bytes.saturating_sub(estimate_entry_history_bytes(&removed));
+        }
+    }
+    *entry_history = rebuild_history_from_entries(entries);
+}
+
+fn set_unprotected_preserving_if_unchanged(
+    entry: &mut keepass::db::EntryMut<'_>,
+    key: &str,
+    new_val: &str,
+) {
+    if entry.as_ref().get(key) == Some(new_val) {
+        return;
+    }
+    entry.set_unprotected(key, new_val);
 }
 
 fn apply_draft_to_entry(
     entry: &mut keepass::db::EntryMut<'_>,
     draft: &EntryDraft,
 ) -> Result<(), VetraError> {
-    entry.set_unprotected("Title", &draft.title);
-    entry.set_unprotected("UserName", &draft.username);
-    entry.set_unprotected("Notes", &draft.notes);
-    entry.set_unprotected(FIELD_VETRA_KIND, entry_kind_to_str(draft.kind));
+    let had_vetra_kind = entry.fields.contains_key(FIELD_VETRA_KIND);
+    set_unprotected_preserving_if_unchanged(entry, "Title", &draft.title);
+    set_unprotected_preserving_if_unchanged(entry, "UserName", &draft.username);
+    set_unprotected_preserving_if_unchanged(entry, "Notes", &draft.notes);
+    if draft.kind != EntryKind::Login {
+        entry.set_unprotected(FIELD_VETRA_KIND, entry_kind_to_str(draft.kind));
+    }
 
     if draft.is_favorite {
         entry.set_unprotected(FIELD_VETRA_FAVORITE, "true");
@@ -2489,7 +2771,7 @@ fn apply_draft_to_entry(
     // Primary URL + additional URLs (KP2A_URL, KP2A_URL_1..)
     monica_compat::write_entry_urls(entry, &draft.urls);
 
-    entry.tags = draft.tags.clone();
+    entry.tags = monica_compat::normalize_entry_tags(&draft.tags);
     apply_entry_icon(entry, draft.icon_key.as_deref());
 
     // Expiry metadata (<Times><Expires> + <ExpiryTime>)
@@ -2521,6 +2803,12 @@ fn apply_draft_to_entry(
         entry.fields.remove(&k);
     }
 
+    let draft_writes_kpex_passkey = draft
+        .plain_custom_fields
+        .keys()
+        .chain(draft.protected_custom_fields_utf8.keys())
+        .any(|k| k.starts_with("KPEX_PASSKEY_"));
+
     for (k, v) in &draft.plain_custom_fields {
         entry.set_unprotected(k, v);
     }
@@ -2531,10 +2819,23 @@ fn apply_draft_to_entry(
         entry.set_protected(k, v_str);
     }
 
+    // P1-1: Clear stale MonicaPasskey* keys AFTER writing draft custom fields so
+    // re-binding KPEX_PASSKEY_* cannot be undermined by stale MonicaPasskey* keys
+    // carried in the draft.
+    if draft_writes_kpex_passkey {
+        clear_stale_monica_passkey_fields(entry);
+    }
+
     // Bidirectional Monica sync for SecureNote, BankCard, and IdentityDoc
     monica_compat::sync_monica_secure_note(entry, draft);
     monica_compat::sync_monica_bank_card(entry, draft);
     monica_compat::sync_monica_document(entry, draft);
+
+    if draft.kind == EntryKind::Login
+        && (had_vetra_kind || infer_entry_kind(&entry.as_ref()) != EntryKind::Login)
+    {
+        entry.set_unprotected(FIELD_VETRA_KIND, entry_kind_to_str(EntryKind::Login));
+    }
 
     Ok(())
 }

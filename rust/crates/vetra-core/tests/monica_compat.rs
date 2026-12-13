@@ -490,7 +490,7 @@ fn item8_keepass2x_timeotp_hotp_yaotp_motp_compute_codes() {
     // RFC 6238 SHA1 @ t=59 -> 287082, RFC 4226 HOTP @ c=0 -> 755224
     assert_eq!(codes[0].code, "287082");
     assert_eq!(codes[1].code, "755224");
-    assert_eq!(codes[2].code.len(), 8);
+    assert_eq!(codes[2].code.len(), 6);
     assert_eq!(codes[3].code.len(), 6);
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -780,22 +780,34 @@ fn item17_monica_wifi_ssh_key_sso_lossless_roundtrip() {
     let dir = make_temp_dir("item17");
     let path = dir.join("monica_extras.kdbx");
     let mut db = Database::new();
-    let mut ids = Vec::new();
-    let fixtures = [
-        ("WIFI", r#"{"ssid":"Home5G","password":"wifi-secret","security":"WPA3"}"#),
-        ("SSH_KEY", r#"{"privateKey":"-----BEGIN OPENSSH PRIVATE KEY-----","publicKey":"ssh-ed25519 AAAA","passphrase":"p"}"#),
-        ("SSO", r#"{"provider":"Google","email":"u@example.com","recoveryCodes":["1111","2222"]}"#),
-    ];
+    let entry_uuid: String;
     {
         let mut root = db.root_mut();
-        for (item_type, json_payload) in fixtures {
-            let mut e = root.add_entry();
-            e.set_unprotected("Title", format!("Monica {item_type}"));
-            e.set_unprotected("Notes", "Initial note");
-            e.set_unprotected("MonicaItemType", item_type);
-            e.set_protected("MonicaItemData", json_payload);
-            ids.push((e.id().uuid().to_string(), item_type, json_payload));
-        }
+        let mut e = root.add_entry();
+        e.set_unprotected("Title", "Monica Full Password Entry");
+        e.set_unprotected("UserName", "alice@example.com");
+        e.set_protected("Password", "S3cret!Pass");
+        e.set_unprotected("URL", "https://portal.example.com");
+        e.set_unprotected("Notes", "Initial note");
+        // Real Monica KeePassPasswordEntryWriter.kt & PR #201 hidden metadata keys
+        e.set_unprotected("MonicaLocalId", "42");
+        e.set_unprotected("App Package Name", "com.example.portal");
+        e.set_unprotected("App Name", "Portal App");
+        e.set_unprotected("Email", "alice@example.com");
+        e.set_unprotected("Phone", "+1-555-0100");
+        e.set_unprotected("Address", "123 Main St");
+        e.set_protected("SSH Private Key", "-----BEGIN OPENSSH PRIVATE KEY-----");
+        e.set_unprotected("SSH Public Key", "ssh-ed25519 AAAA");
+        e.set_protected("SSH Passphrase", "ssh-pass");
+        e.set_unprotected("Wi-Fi SSID", "Home5G");
+        e.set_unprotected("Wi-Fi Security", "WPA3");
+        e.set_unprotected("SSO Provider", "Google");
+        e.set_unprotected("SSO Protocol", "OIDC");
+        e.set_unprotected("monica_password_category", "work");
+        e.set_protected("monica_hidden_meta", r#"{"rev":7,"pin":"keep"}"#);
+        e.set_unprotected("monica.sync.revision", "12");
+        e.set_unprotected("_etm_version", "2");
+        entry_uuid = e.id().uuid().to_string();
     }
     save_raw_db(&db, &path, "pw");
 
@@ -803,30 +815,63 @@ fn item17_monica_wifi_ssh_key_sso_lossless_roundtrip() {
     let handle = open_kdbx_from_path(&path.to_string_lossy(), Zeroizing::new(b"pw".to_vec()), None, &token)
         .expect("open");
 
-    for (uuid, item_type, _) in &ids {
-        let detail = handle.get_entry_detail(uuid.clone()).expect("detail");
-        let mut draft = base_draft(
-            &detail.summary.group_uuid,
-            detail.summary.kind,
-            &format!("Monica {item_type} Renamed"),
-        );
-        draft.notes = "Edited unrelated note".to_owned();
-        handle.update_entry(uuid.clone(), draft).expect("update");
+    let detail = handle.get_entry_detail(entry_uuid.clone()).expect("detail");
+    assert_eq!(detail.summary.kind, EntryKind::Login);
+
+    let mut draft = base_draft(&detail.summary.group_uuid, detail.summary.kind, "Monica Full Password Entry");
+    draft.username = detail.username.clone();
+    draft.urls = detail.summary.urls.clone();
+    draft.notes = "Edited unrelated note".to_owned();
+    // Simulate Android edit form preserving user-visible plain custom fields while omitting
+    // Monica system metadata & protected fields from the draft.
+    for field in &detail.custom_fields {
+        if !field.is_protected
+            && !field.key.starts_with("Monica")
+            && !field.key.starts_with("monica_")
+            && !field.key.starts_with("monica.")
+            && !field.key.starts_with("_etm_")
+            && field.key != "App Package Name"
+            && field.key != "App Name"
+            && let Some(ref val) = field.plain_value
+        {
+            draft.plain_custom_fields.insert(field.key.clone(), val.clone());
+        }
     }
+    draft.preserve_unlisted_protected_fields = true;
+    handle.update_entry(entry_uuid.clone(), draft).expect("update");
     handle.encode_kdbx_to_path(&path.to_string_lossy(), &token).expect("save");
 
     let reopened = open_raw_db(&path, "pw");
-    for (uuid, item_type, expected_json) in &ids {
-        let e = reopened
-            .iter_all_entries()
-            .find(|e| e.id().uuid().to_string() == *uuid)
-            .expect("entry");
-        assert_eq!(e.get("Title"), Some(format!("Monica {item_type} Renamed").as_str()));
-        assert_eq!(e.get("Notes"), Some("Edited unrelated note"));
-        assert_eq!(e.get("MonicaItemType"), Some(*item_type));
-        assert_eq!(e.get("MonicaItemData"), Some(*expected_json));
-        assert!(matches!(e.fields.get("MonicaItemData"), Some(Value::Protected(_))));
+    let e = reopened
+        .iter_all_entries()
+        .find(|e| e.id().uuid().to_string() == entry_uuid)
+        .expect("entry");
+    assert_eq!(e.get("Notes"), Some("Edited unrelated note"));
+    assert_eq!(e.get("VETRA_KIND"), None, "plain Login must not inject VETRA_KIND");
+    assert_eq!(e.get("MonicaItemType"), None);
+    for (k, expected) in [
+        ("MonicaLocalId", "42"),
+        ("App Package Name", "com.example.portal"),
+        ("App Name", "Portal App"),
+        ("Email", "alice@example.com"),
+        ("Phone", "+1-555-0100"),
+        ("Address", "123 Main St"),
+        ("SSH Private Key", "-----BEGIN OPENSSH PRIVATE KEY-----"),
+        ("SSH Public Key", "ssh-ed25519 AAAA"),
+        ("SSH Passphrase", "ssh-pass"),
+        ("Wi-Fi SSID", "Home5G"),
+        ("Wi-Fi Security", "WPA3"),
+        ("SSO Provider", "Google"),
+        ("SSO Protocol", "OIDC"),
+        ("monica_password_category", "work"),
+        ("monica_hidden_meta", r#"{"rev":7,"pin":"keep"}"#),
+        ("monica.sync.revision", "12"),
+        ("_etm_version", "2"),
+    ] {
+        assert_eq!(e.get(k), Some(expected), "field {k} must survive roundtrip");
     }
+    assert!(matches!(e.fields.get("SSH Private Key"), Some(Value::Protected(_))));
+    assert!(matches!(e.fields.get("monica_hidden_meta"), Some(Value::Protected(_))));
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1662,6 +1707,221 @@ fn m1_t4_master_password_raw_utf8_no_silent_nfc_matches_monica_kdbx() {
     )
     .expect("reopen unicode vault");
     assert_eq!(reopened_zwj.list_entries(None, None, None, false).expect("list").len(), 1);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+#[test]
+fn m2_t1_login_with_card_number_stays_login_and_card_expiry_roundtrip() {
+    let dir = make_temp_dir("m2_t1");
+    let path = dir.join("login_and_card.kdbx");
+    let mut db = Database::new();
+    let login_uuid: String;
+    let card_uuid: String;
+    {
+        let mut root = db.root_mut();
+        // Login entry that happens to carry Card Number (e.g. Monica login with linked card)
+        let mut login = root.add_entry();
+        login.set_unprotected("Title", "Bank Web Login");
+        login.set_unprotected("UserName", "bob");
+        login.set_protected("Password", "LoginP@ss");
+        login.set_unprotected("URL", "https://bank.example.com");
+        login.set_protected("Card Number", "4111 2222 3333 4444");
+        login_uuid = login.id().uuid().to_string();
+
+        // Real Monica BankCard with only "Card Expiry" (no Expiry Month / Expiry Year)
+        let mut card = root.add_entry();
+        card.set_unprotected("Title", "Corporate Card");
+        card.set_unprotected("MonicaItemType", "BANK_CARD");
+        card.set_protected("Card Number", "5500 1111 2222 3333");
+        card.set_unprotected("Card Expiry", "11/2029");
+        card_uuid = card.id().uuid().to_string();
+    }
+    save_raw_db(&db, &path, "pw");
+
+    let token = CancelToken::new();
+    let handle = open_kdbx_from_path(&path.to_string_lossy(), Zeroizing::new(b"pw".to_vec()), None, &token)
+        .expect("open");
+
+    // 1. Login with Card Number must NOT be hijacked as BankCard
+    let login_detail = handle.get_entry_detail(login_uuid.clone()).expect("login detail");
+    assert_eq!(login_detail.summary.kind, EntryKind::Login);
+
+    let mut login_draft = base_draft(&login_detail.summary.group_uuid, login_detail.summary.kind, "Bank Web Login");
+    login_draft.username = "bob".to_owned();
+    login_draft.urls = vec!["https://bank.example.com".to_owned()];
+    login_draft.notes = "Updated login note".to_owned();
+    handle.update_entry(login_uuid.clone(), login_draft).expect("update login");
+
+    // 2. BankCard reads "Card Expiry" and writes back Expiry Month + Expiry Year + Card Expiry
+    let card_detail = handle.get_entry_detail(card_uuid.clone()).expect("card detail");
+    assert_eq!(card_detail.summary.kind, EntryKind::BankCard);
+    assert!(
+        card_detail
+            .custom_fields
+            .iter()
+            .any(|f| f.key == "CardExpiry" && f.plain_value.as_deref() == Some("11/2029"))
+    );
+
+    let mut card_draft = base_draft(&card_detail.summary.group_uuid, EntryKind::BankCard, "Corporate Card");
+    card_draft.plain_custom_fields.insert("CardExpiry".to_owned(), "03.31".to_owned());
+    handle.update_entry(card_uuid.clone(), card_draft).expect("update card");
+
+    handle.encode_kdbx_to_path(&path.to_string_lossy(), &token).expect("save");
+    let reopened = open_raw_db(&path, "pw");
+
+    let raw_login = reopened
+        .iter_all_entries()
+        .find(|e| e.id().uuid().to_string() == login_uuid)
+        .expect("raw login");
+    assert_eq!(raw_login.get("MonicaItemType"), None);
+    assert_eq!(raw_login.get("Card Number"), Some("4111 2222 3333 4444"));
+
+    let raw_card = reopened
+        .iter_all_entries()
+        .find(|e| e.id().uuid().to_string() == card_uuid)
+        .expect("raw card");
+    assert_eq!(raw_card.get("MonicaItemType"), Some("BANK_CARD"));
+    assert_eq!(raw_card.get("Expiry Month"), Some("03"));
+    assert_eq!(raw_card.get("Expiry Year"), Some("2031"));
+    assert_eq!(raw_card.get("Card Expiry"), Some("03/2031"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn m2_t2_full_fidelity_roundtrip_monica_meta_prf_encrypted_mafile_replicas_urls_refs() {
+    let dir = make_temp_dir("m2_t2");
+    let path = dir.join("full_fidelity.kdbx");
+    let mut db = Database::new();
+    let login_uuid: String;
+    let steam_uuid: String;
+    let encrypted_mafile_bytes = br#"{"encrypted":true,"iv":"YWJjZGVmMTIzNDU2","salt":"c2FsdDEyMzQ=","data":"Y2lwaGVydGV4dA=="}"#.to_vec();
+    {
+        let mut root = db.root_mut();
+        let mut e = root.add_entry();
+        e.set_unprotected("Title", "Complex Login");
+        e.set_protected("UserName", "{REF:U@I:00112233445566778899AABBCCDDEEFF}");
+        e.set_protected("Password", "{REF:P@I:00112233445566778899AABBCCDDEEFF}");
+        e.set_unprotected("URL", "https://a.example.com\nhttps://b.example.com");
+        e.set_unprotected("URL_1", "https://c.example.com");
+        e.set_unprotected("KPEX_PASSKEY_PRF_ENABLED", "1");
+        e.set_protected("KPEX_PASSKEY_PRF_SECRET", "00112233445566778899aabbccddeeff");
+        e.set_unprotected("monica_custom_plain", "keep-plain");
+        e.set_protected("monica_custom_secret", "keep-secret");
+        e.set_unprotected("_etm_nested", "replica-v1");
+        login_uuid = e.id().uuid().to_string();
+
+        let mut s = root.add_entry();
+        s.set_unprotected("Title", "Encrypted Steam");
+        s.set_unprotected("MonicaLoginType", "STEAM_MAFILE");
+        s.set_unprotected("Monica.Type", "steam_mafile_v1");
+        s.set_protected("VETRA_STEAM_SHARED_SECRET", "cnOgv/KdpLoP6Nbh0GMkXkPXALQ=");
+        s.add_attachment("encrypted.maFile", Value::protected(encrypted_mafile_bytes.clone()));
+        steam_uuid = s.id().uuid().to_string();
+    }
+    save_raw_db(&db, &path, "pw");
+
+    let token = CancelToken::new();
+    let handle = open_kdbx_from_path(&path.to_string_lossy(), Zeroizing::new(b"pw".to_vec()), None, &token)
+        .expect("open");
+
+    // Edit only Notes on complex login; unchanged UserName/URL/PRF/Monica keys must remain intact
+    let detail = handle.get_entry_detail(login_uuid.clone()).expect("detail");
+    let mut draft = base_draft(&detail.summary.group_uuid, detail.summary.kind, "Complex Login");
+    draft.username = detail.username.clone();
+    draft.urls = detail.summary.urls.clone();
+    draft.notes = "Touched notes only".to_owned();
+    handle.update_entry(login_uuid.clone(), draft).expect("update login");
+
+    // Updating Steam tokens must NOT clobber encrypted .maFile attachment
+    handle
+        .update_steam_session_tokens(
+            steam_uuid.clone(),
+            SteamTokenPatch::Set(Zeroizing::new(b"new-access".to_vec())),
+            SteamTokenPatch::Keep,
+        )
+        .expect("update steam tokens");
+
+    handle.encode_kdbx_to_path(&path.to_string_lossy(), &token).expect("save");
+    let reopened = open_raw_db(&path, "pw");
+
+    let raw_login = reopened
+        .iter_all_entries()
+        .find(|e| e.id().uuid().to_string() == login_uuid)
+        .expect("raw login");
+    assert!(matches!(raw_login.fields.get("UserName"), Some(Value::Protected(_))));
+    assert_eq!(raw_login.get("URL"), Some("https://a.example.com\nhttps://b.example.com"));
+    assert_eq!(raw_login.get("URL_1"), Some("https://c.example.com"));
+    assert_eq!(raw_login.get("KPEX_PASSKEY_PRF_ENABLED"), Some("1"));
+    assert_eq!(raw_login.get("KPEX_PASSKEY_PRF_SECRET"), Some("00112233445566778899aabbccddeeff"));
+    assert_eq!(raw_login.get("monica_custom_plain"), Some("keep-plain"));
+    assert_eq!(raw_login.get("monica_custom_secret"), Some("keep-secret"));
+    assert_eq!(raw_login.get("_etm_nested"), Some("replica-v1"));
+
+    let raw_steam = reopened
+        .iter_all_entries()
+        .find(|e| e.id().uuid().to_string() == steam_uuid)
+        .expect("raw steam");
+    let (_, att) = raw_steam
+        .attachments_named()
+        .find(|(n, _)| *n == "encrypted.maFile")
+        .expect("encrypted.maFile");
+    assert_eq!(att.data.get(), encrypted_mafile_bytes.as_slice());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+#[test]
+fn m2_p1_1_deleting_plain_custom_field_succeeds_with_preserve_unlisted_protected() {
+    let dir = make_temp_dir("m2_p1_1");
+    let path = dir.join("delete_plain_custom.kdbx");
+    let mut db = Database::new();
+    let entry_uuid: String;
+    {
+        let mut root = db.root_mut();
+        let mut e = root.add_entry();
+        e.set_unprotected("Title", "Custom Field Delete Test");
+        e.set_unprotected("UserName", "alice");
+        e.set_protected("Password", "S3cret!");
+        e.set_unprotected("UserPlainKeep", "keep-me");
+        e.set_unprotected("UserPlainDelete", "delete-me");
+        e.set_protected("UserSecretKeep", "secret-val");
+        e.set_unprotected("MonicaLocalId", "99");
+        e.set_unprotected("monica_hidden_plain", "keep-monica-plain");
+        e.set_unprotected("App Package Name", "com.example.keep");
+        entry_uuid = e.id().uuid().to_string();
+    }
+    save_raw_db(&db, &path, "pw");
+
+    let token = CancelToken::new();
+    let handle = open_kdbx_from_path(&path.to_string_lossy(), Zeroizing::new(b"pw".to_vec()), None, &token)
+        .expect("open");
+    let detail = handle.get_entry_detail(entry_uuid.clone()).expect("detail");
+
+    // Android edit form default: preserve_unlisted_protected_fields = true,
+    // user keeps UserPlainKeep and deletes UserPlainDelete.
+    let mut draft = base_draft(&detail.summary.group_uuid, EntryKind::Login, "Custom Field Delete Test");
+    draft.username = "alice".to_owned();
+    draft.preserve_unlisted_protected_fields = true;
+    draft.plain_custom_fields.insert("UserPlainKeep".to_owned(), "keep-me".to_owned());
+    handle.update_entry(entry_uuid.clone(), draft).expect("update");
+    handle.encode_kdbx_to_path(&path.to_string_lossy(), &token).expect("save");
+
+    let reopened = open_raw_db(&path, "pw");
+    let e = reopened
+        .iter_all_entries()
+        .find(|e| e.id().uuid().to_string() == entry_uuid)
+        .expect("entry");
+    assert_eq!(e.get("UserPlainDelete"), None, "deleted plain custom field must be removed");
+    assert_eq!(e.get("UserPlainKeep"), Some("keep-me"));
+    assert_eq!(e.get("UserSecretKeep"), Some("secret-val"));
+    assert!(matches!(e.fields.get("UserSecretKeep"), Some(Value::Protected(_))));
+    assert_eq!(e.get("MonicaLocalId"), Some("99"));
+    assert_eq!(e.get("monica_hidden_plain"), Some("keep-monica-plain"));
+    assert_eq!(e.get("App Package Name"), Some("com.example.keep"));
 
     let _ = std::fs::remove_dir_all(&dir);
 }

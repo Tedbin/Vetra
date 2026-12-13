@@ -1,12 +1,11 @@
 package dev.tedbin.vetra.core.designsystem
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * M3E Expressive section title header used across Settings, Entry Editor, and Security screens.
+ * M3E Expressive section title header aligned to the 8dp connected-list grid.
  */
 @Composable
 fun VetraSectionHeader(
@@ -46,7 +45,7 @@ fun VetraSectionHeader(
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier
-            .padding(start = 6.dp, top = 6.dp, bottom = 2.dp)
+            .padding(start = VetraM3eTokens.ListHorizontalPadding, top = 6.dp, bottom = 2.dp)
             .semantics { heading() },
     )
 }
@@ -81,6 +80,7 @@ fun VetraIconBadge(
 
 /**
  * Pixel Android 16/17 Expressive segmented list item container.
+ * Delegates to [VetraConnectedCard] while keeping full backward compatibility.
  */
 @Composable
 fun VetraSegmentedCard(
@@ -89,32 +89,20 @@ fun VetraSegmentedCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    contentPadding: Dp = 16.dp,
+    containerColor: Color = VetraM3eTokens.listCardContainerColor(),
+    contentPadding: Dp = VetraM3eTokens.CardContentPadding,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = segmentedItemShape(index = index, count = count)
-    Surface(
-        shape = shape,
-        color = containerColor,
-        tonalElevation = 1.dp,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(enabled = enabled, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            ),
-    ) {
-        Column(
-            modifier = Modifier.padding(contentPadding),
-            content = content,
-        )
-    }
+    VetraConnectedCard(
+        index = index,
+        count = count,
+        modifier = modifier,
+        onClick = onClick,
+        enabled = enabled,
+        containerColor = containerColor,
+        contentPadding = PaddingValues(contentPadding),
+        content = content,
+    )
 }
 
 /**
@@ -256,9 +244,9 @@ fun VetraEmptyStateCard(
     onActionClick: (() -> Unit)? = null,
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
+        color = VetraM3eTokens.listCardContainerColor(),
+        border = VetraM3eTokens.cardBorderStroke(),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(

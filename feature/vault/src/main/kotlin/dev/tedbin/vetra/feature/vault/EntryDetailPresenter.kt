@@ -33,6 +33,7 @@ data class EntryDetailUiState(
     val previewingHistory: HistoryEntryDetail? = null,
     val otpSnapshot: OtpCodeSnapshot? = null,
     val nextOtpSnapshot: OtpCodeSnapshot? = null,
+    val pendingUndoTrash: Boolean = false,
     val isDeleted: Boolean = false,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
@@ -56,6 +57,8 @@ sealed interface EntryDetailEvent {
     data object DismissHistoryPreview : EntryDetailEvent
     data class RestoreHistory(val timestampEpochSec: Long) : EntryDetailEvent
     data class DeleteEntry(val permanent: Boolean = false) : EntryDetailEvent
+    data object TrashWithUndo : EntryDetailEvent
+    data object ConfirmTrashLeave : EntryDetailEvent
     data object RestoreFromRecycleBin : EntryDetailEvent
     data object ToggleFavorite : EntryDetailEvent
     data class MoveToGroup(val targetGroupUuid: String) : EntryDetailEvent
@@ -80,6 +83,7 @@ fun EntryDetailPresenter(
     var previewingHistory by remember(entryUuid, handle) { mutableStateOf<HistoryEntryDetail?>(null) }
     var otpSnapshot by remember(entryUuid, handle) { mutableStateOf<OtpCodeSnapshot?>(null) }
     var nextOtpSnapshot by remember(entryUuid, handle) { mutableStateOf<OtpCodeSnapshot?>(null) }
+    var pendingUndoTrash by remember(entryUuid, handle) { mutableStateOf(false) }
     var isDeleted by remember(entryUuid, handle) { mutableStateOf(false) }
     var isBusy by remember(entryUuid, handle) { mutableStateOf(false) }
     var statusMessage by remember(entryUuid, handle) { mutableStateOf<String?>(null) }
@@ -173,31 +177,21 @@ fun EntryDetailPresenter(
                         revealedPassword = null
                     } else if (!handle.isLocked()) {
                         val raw = runCatching {
-                            withContext(ioDispatcher) {
-                                handle.revealSecretUtf8(entryUuid, SecretFieldKey.Password)
-                            }
+                            withContext(ioDispatcher) { handle.revealSecretUtf8(entryUuid, SecretFieldKey.Password) }
                         }.getOrNull()
                         if (raw != null) {
-                            try {
-                                revealedPassword = raw.decodeToString()
-                            } finally {
-                                raw.fill(0)
-                            }
+                            try { revealedPassword = raw.decodeToString() } finally { raw.fill(0) }
                         }
                     }
                 }
                 is EntryDetailEvent.QuickCopyPassword -> {
                     if (handle.isLocked()) return@collect
                     val raw = runCatching {
-                        withContext(ioDispatcher) {
-                            handle.revealSecretUtf8(entryUuid, SecretFieldKey.Password)
-                        }
+                        withContext(ioDispatcher) { handle.revealSecretUtf8(entryUuid, SecretFieldKey.Password) }
                     }.getOrNull()
                     if (raw != null) {
                         try {
-                            if (raw.isNotEmpty()) {
-                                event.onSecretReady("Password", raw.decodeToString())
-                            }
+                            if (raw.isNotEmpty()) event.onSecretReady("Password", raw.decodeToString())
                         } finally {
                             raw.fill(0)
                         }
@@ -231,9 +225,7 @@ fun EntryDetailPresenter(
                     }.getOrNull()
                     if (raw != null) {
                         try {
-                            if (raw.isNotEmpty()) {
-                                event.onSecretReady(event.fieldName, raw.decodeToString())
-                            }
+                            if (raw.isNotEmpty()) event.onSecretReady(event.fieldName, raw.decodeToString())
                         } finally {
                             raw.fill(0)
                         }
@@ -253,20 +245,14 @@ fun EntryDetailPresenter(
                         previewingHistory = withContext(ioDispatcher) {
                             handle.getHistoryEntryDetail(entryUuid, event.timestampEpochSec)
                         }
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Unable to preview history"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Unable to preview history" }
                 }
-                EntryDetailEvent.DismissHistoryPreview -> {
-                    previewingHistory = null
-                }
+                EntryDetailEvent.DismissHistoryPreview -> previewingHistory = null
                 is EntryDetailEvent.RestoreHistory -> {
                     if (handle.isLocked()) return@collect
                     isBusy = true
                     runCatching {
-                        withContext(ioDispatcher) {
-                            handle.restoreHistoryVersion(entryUuid, event.timestampEpochSec)
-                        }
+                        withContext(ioDispatcher) { handle.restoreHistoryVersion(entryUuid, event.timestampEpochSec) }
                         onPersistMutation()
                         revealedPassword = null
                         revealedProtectedFields = emptyMap()
@@ -274,27 +260,40 @@ fun EntryDetailPresenter(
                         statusMessage = "History version restored"
                         errorMessage = null
                         reloadTick += 1
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to restore history"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to restore history" }
                     isBusy = false
                 }
                 is EntryDetailEvent.DeleteEntry -> {
                     if (handle.isLocked()) return@collect
                     isBusy = true
                     runCatching {
-                        withContext(ioDispatcher) {
-                            handle.deleteEntry(entryUuid, event.permanent)
-                        }
+                        withContext(ioDispatcher) { handle.deleteEntry(entryUuid, event.permanent) }
                         onPersistMutation()
                         revealedPassword = null
                         revealedProtectedFields = emptyMap()
+                        pendingUndoTrash = false
                         isDeleted = true
                         errorMessage = null
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to delete entry"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to delete entry" }
                     isBusy = false
+                }
+                EntryDetailEvent.TrashWithUndo -> {
+                    if (handle.isLocked()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) { handle.deleteEntry(entryUuid, false) }
+                        onPersistMutation()
+                        revealedPassword = null
+                        revealedProtectedFields = emptyMap()
+                        pendingUndoTrash = true
+                        errorMessage = null
+                        reloadTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to move entry to Recycle Bin" }
+                    isBusy = false
+                }
+                EntryDetailEvent.ConfirmTrashLeave -> {
+                    pendingUndoTrash = false
+                    isDeleted = true
                 }
                 EntryDetailEvent.RestoreFromRecycleBin -> {
                     if (handle.isLocked()) return@collect
@@ -302,12 +301,11 @@ fun EntryDetailPresenter(
                     runCatching {
                         withContext(ioDispatcher) { handle.restoreEntry(entryUuid) }
                         onPersistMutation()
+                        pendingUndoTrash = false
                         statusMessage = "Restored from Recycle Bin"
                         errorMessage = null
                         reloadTick += 1
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to restore entry"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to restore entry" }
                     isBusy = false
                 }
                 EntryDetailEvent.ToggleFavorite -> {
@@ -316,16 +314,12 @@ fun EntryDetailPresenter(
                     isBusy = true
                     runCatching {
                         val nextFav = !current.summary.isFavorite
-                        withContext(ioDispatcher) {
-                            handle.setEntryFavorite(entryUuid, nextFav)
-                        }
+                        withContext(ioDispatcher) { handle.setEntryFavorite(entryUuid, nextFav) }
                         onPersistMutation()
                         statusMessage = if (nextFav) "Added to Favorites" else "Removed from Favorites"
                         errorMessage = null
                         reloadTick += 1
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to update favorite"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to update favorite" }
                     isBusy = false
                 }
                 is EntryDetailEvent.MoveToGroup -> {
@@ -337,9 +331,7 @@ fun EntryDetailPresenter(
                         statusMessage = "Entry moved"
                         errorMessage = null
                         reloadTick += 1
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to move entry"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to move entry" }
                     isBusy = false
                 }
                 is EntryDetailEvent.DeleteAttachment -> {
@@ -351,9 +343,7 @@ fun EntryDetailPresenter(
                         statusMessage = "Attachment deleted"
                         errorMessage = null
                         reloadTick += 1
-                    }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to delete attachment"
-                    }
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to delete attachment" }
                     isBusy = false
                 }
             }
@@ -374,6 +364,7 @@ fun EntryDetailPresenter(
         previewingHistory = previewingHistory,
         otpSnapshot = otpSnapshot,
         nextOtpSnapshot = nextOtpSnapshot,
+        pendingUndoTrash = pendingUndoTrash,
         isDeleted = isDeleted,
         isBusy = isBusy,
         statusMessage = statusMessage,

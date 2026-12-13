@@ -24,15 +24,6 @@ import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.HistoryEntryDetail
 
-private val RESERVED_STRUCTURED_KEYS = setOf(
-    "CardNumber", "CardHolder", "CardExpiry", "CardCvv", "CardPin", "CardBrand", "CardBank",
-    "CardBillingAddress", "DocType", "DocFullName", "DocNumber", "DocIssuingCountry",
-    "DocIssuingAuthority", "DocIssueDate", "DocBirthDate", "VETRA_NOTE_FORMAT",
-    "Card Number", "Card Holder", "Expiry Month", "Expiry Year", "Card CVV", "PIN",
-    "Bank Name", "Brand", "Billing Address", "MonicaItemType", "MonicaItemData",
-    "MonicaItemNotes", "MonicaIsFavorite",
-)
-
 @Composable
 internal fun EntryDetailCustomFieldsCard(
     detail: EntryDetail,
@@ -41,7 +32,8 @@ internal fun EntryDetailCustomFieldsCard(
     onEvent: (EntryDetailEvent) -> Unit,
     onCopySensitive: (label: String, secret: String) -> Unit,
 ) {
-    val extraFields = detail.customFields.filter { it.key !in RESERVED_STRUCTURED_KEYS }
+    val reservedKeys = reservedCustomFieldKeysFor(detail.summary.kind)
+    val extraFields = detail.customFields.filter { it.key !in reservedKeys }
     if (extraFields.isEmpty()) return
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -179,12 +171,19 @@ internal fun EntryDetailHistorySection(
 internal fun EntryDetailDialogs(
     previewingHistory: HistoryEntryDetail?,
     showMoveGroupDialog: Boolean,
+    showPermanentDeleteDialog: Boolean,
+    entryTitle: String,
+    pendingDeleteAttachmentName: String?,
     groups: List<GroupSummary>,
     isReadOnly: Boolean,
     onDismissHistory: () -> Unit,
     onRestoreHistory: (Long) -> Unit,
     onMoveToGroup: (String) -> Unit,
     onDismissMoveGroup: () -> Unit,
+    onConfirmPermanentDelete: () -> Unit,
+    onDismissPermanentDelete: () -> Unit,
+    onConfirmDeleteAttachment: (String) -> Unit,
+    onDismissDeleteAttachment: () -> Unit,
 ) {
     previewingHistory?.let { hist ->
         VetraDialog(
@@ -236,5 +235,27 @@ internal fun EntryDetailDialogs(
                 }
             }
         }
+    }
+
+    if (showPermanentDeleteDialog) {
+        PermanentDeleteEntryDialog(
+            entryTitle = entryTitle,
+            onConfirm = {
+                onDismissPermanentDelete()
+                onConfirmPermanentDelete()
+            },
+            onDismiss = onDismissPermanentDelete,
+        )
+    }
+
+    pendingDeleteAttachmentName?.let { attName ->
+        DeleteAttachmentDialog(
+            attachmentName = attName,
+            onConfirm = {
+                onDismissDeleteAttachment()
+                onConfirmDeleteAttachment(attName)
+            },
+            onDismiss = onDismissDeleteAttachment,
+        )
     }
 }

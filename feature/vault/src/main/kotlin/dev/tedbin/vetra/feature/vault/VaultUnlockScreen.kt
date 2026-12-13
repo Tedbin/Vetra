@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,13 +39,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.tedbin.vetra.core.designsystem.VetraAmbientBackdrop
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraGlassCard
@@ -57,6 +66,24 @@ import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.contentEqualsConstantTime
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import kotlin.math.roundToInt
+
+internal object VaultUnlockAutoBiometricGate {
+    fun shouldAutoTriggerBiometric(
+        hasBiometricSlot: Boolean,
+        isUnlocking: Boolean,
+        showCreateDialog: Boolean,
+        hasAttemptedAutoBiometric: Boolean,
+        isWindowFocused: Boolean,
+        isResumed: Boolean,
+    ): Boolean = hasBiometricSlot &&
+        !isUnlocking &&
+        !showCreateDialog &&
+        !hasAttemptedAutoBiometric &&
+        isWindowFocused &&
+        isResumed
+
+    fun canSubmitPassword(isUnlocking: Boolean): Boolean = !isUnlocking
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -81,9 +108,47 @@ fun VaultUnlockScreen(
     val passwordState = remember { TextFieldState() }
     DisposableEffect(Unit) { onDispose { passwordState.clearText() } }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var hasAttemptedAutoBiometric by remember(activeVaultName, boundSafUriDisplay) { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val isWindowFocused = LocalWindowInfo.current.isWindowFocused
     val haptics = rememberVetraHaptics()
     val reducedMotion = isVetraReducedMotionEnabled
     val shakeOffset = remember { Animatable(0f) }
+
+    LaunchedEffect(
+        hasBiometricSlot,
+        isUnlocking,
+        showCreateDialog,
+        hasAttemptedAutoBiometric,
+        isWindowFocused,
+        isResumed,
+    ) {
+        if (VaultUnlockAutoBiometricGate.shouldAutoTriggerBiometric(
+                hasBiometricSlot = hasBiometricSlot,
+                isUnlocking = isUnlocking,
+                showCreateDialog = showCreateDialog,
+                hasAttemptedAutoBiometric = hasAttemptedAutoBiometric,
+                isWindowFocused = isWindowFocused,
+                isResumed = isResumed,
+            )
+        ) {
+            withFrameNanos { }
+            if (!isUnlocking && !showCreateDialog && !hasAttemptedAutoBiometric) {
+                hasAttemptedAutoBiometric = true
+                onUnlockWithBiometric()
+            }
+        }
+    }
 
     LaunchedEffect(errorMessage) {
         if (!errorMessage.isNullOrBlank()) {
@@ -99,6 +164,13 @@ fun VaultUnlockScreen(
                 }
             }
         }
+    }
+
+    fun submitPassword() {
+        if (!VaultUnlockAutoBiometricGate.canSubmitPassword(isUnlocking)) return
+        val chars = passwordState.text.toZeroizableCharArray()
+        passwordState.clearText()
+        onUnlockWithPassword(chars)
     }
 
     VetraAmbientBackdrop(modifier = modifier.fillMaxSize()) {
@@ -165,6 +237,8 @@ fun VaultUnlockScreen(
                         isScreenRecordingActive = isScreenRecordingActive,
                         revealLabel = stringResource(R.string.unlock_show),
                         hideLabel = stringResource(R.string.unlock_hide),
+                        imeAction = ImeAction.Done,
+                        onKeyboardAction = ::submitPassword,
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -196,13 +270,16 @@ fun VaultUnlockScreen(
                     }
                     Button(
                         enabled = !isUnlocking,
-                        onClick = {
-                            val chars = passwordState.text.toZeroizableCharArray()
-                            passwordState.clearText()
-                            onUnlockWithPassword(chars)
-                        },
+                        onClick = ::submitPassword,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        if (isUnlocking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                        }
                         Text(
                             stringResource(
                                 if (isUnlocking) R.string.unlock_unlocking else R.string.unlock_action,
@@ -248,12 +325,29 @@ private fun CreateVaultDialog(
     val errNameRequired = stringResource(R.string.unlock_err_name_required)
     val errPwRequired = stringResource(R.string.unlock_err_password_required)
     val errPwMismatch = stringResource(R.string.unlock_err_password_mismatch)
+    val focusManager = LocalFocusManager.current
     var vaultName by remember { mutableStateOf(defaultVaultName) }
     var selectedPreset by remember { mutableStateOf(KdfPreset.Argon2idBalanced) }
     var localError by remember { mutableStateOf<String?>(null) }
     val pwState = remember { TextFieldState() }
     val confirmState = remember { TextFieldState() }
     DisposableEffect(Unit) { onDispose { pwState.clearText(); confirmState.clearText() } }
+
+    fun submitCreate() {
+        val pwSeq = pwState.text
+        val confirmSeq = confirmState.text
+        when {
+            vaultName.isBlank() -> localError = errNameRequired
+            pwSeq.isEmpty() -> localError = errPwRequired
+            !pwSeq.contentEqualsConstantTime(confirmSeq) -> localError = errPwMismatch
+            else -> {
+                val chars = pwSeq.toZeroizableCharArray()
+                pwState.clearText()
+                confirmState.clearText()
+                onConfirm(vaultName.trim(), chars, selectedPreset)
+            }
+        }
+    }
 
     VetraDialog(
         onDismissRequest = {
@@ -264,23 +358,7 @@ private fun CreateVaultDialog(
         title = stringResource(R.string.unlock_create_new),
         icon = VetraIcons.Vault,
         confirmButton = {
-            Button(
-                onClick = {
-                    val pwSeq = pwState.text
-                    val confirmSeq = confirmState.text
-                    when {
-                        vaultName.isBlank() -> localError = errNameRequired
-                        pwSeq.isEmpty() -> localError = errPwRequired
-                        !pwSeq.contentEqualsConstantTime(confirmSeq) -> localError = errPwMismatch
-                        else -> {
-                            val chars = pwSeq.toZeroizableCharArray()
-                            pwState.clearText()
-                            confirmState.clearText()
-                            onConfirm(vaultName.trim(), chars, selectedPreset)
-                        }
-                    }
-                },
-            ) { Text(stringResource(R.string.group_create)) }
+            Button(onClick = ::submitCreate) { Text(stringResource(R.string.group_create)) }
         },
         dismissButton = {
             TextButton(
@@ -303,11 +381,15 @@ private fun CreateVaultDialog(
             state = pwState,
             label = stringResource(R.string.unlock_master_password),
             isScreenRecordingActive = isScreenRecordingActive,
+            imeAction = ImeAction.Next,
+            onKeyboardAction = { focusManager.moveFocus(FocusDirection.Down) },
         )
         VetraSecurePasswordField(
             state = confirmState,
             label = stringResource(R.string.unlock_confirm_master_password),
             isScreenRecordingActive = isScreenRecordingActive,
+            imeAction = ImeAction.Done,
+            onKeyboardAction = ::submitCreate,
         )
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),

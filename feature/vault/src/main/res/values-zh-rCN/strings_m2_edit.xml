@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edit_discard_title">放弃未保存的修改？</string>
+    <string name="edit_discard_message">当前表单有尚未保存的更改，离开后将丢失这些修改。</string>
+    <string name="edit_discard_confirm">放弃修改</string>
+    <string name="edit_discard_keep">继续编辑</string>
+</resources>

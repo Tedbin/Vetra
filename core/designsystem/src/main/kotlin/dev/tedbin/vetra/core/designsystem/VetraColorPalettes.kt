@@ -46,17 +46,33 @@ data class VetraPalettePreview(
     val surfaceContainerHigh: Color,
 )
 
-fun VetraColorPalette.previewSwatches(
+fun resolveVetraColorScheme(
+    palette: VetraColorPalette,
     isDark: Boolean,
+    oledPureBlack: Boolean = false,
     dynamicScheme: ColorScheme? = null,
-): VetraPalettePreview {
-    val scheme = when (this) {
+): ColorScheme {
+    val base = when (palette) {
         VetraColorPalette.DYNAMIC_MONET -> dynamicScheme ?: if (isDark) VetraTealDarkScheme else VetraTealLightScheme
         VetraColorPalette.VETRA_TEAL -> if (isDark) VetraTealDarkScheme else VetraTealLightScheme
         VetraColorPalette.OBSIDIAN_INDIGO -> if (isDark) ObsidianIndigoDarkScheme else ObsidianIndigoLightScheme
         VetraColorPalette.AMBER_VAULT -> if (isDark) AmberVaultDarkScheme else AmberVaultLightScheme
         VetraColorPalette.ROSE_QUARTZ -> if (isDark) RoseQuartzDarkScheme else RoseQuartzLightScheme
     }
+    return if (isDark && oledPureBlack) base.withOledPureBlack() else base
+}
+
+fun VetraColorPalette.previewSwatches(
+    isDark: Boolean,
+    dynamicScheme: ColorScheme? = null,
+    oledPureBlack: Boolean = false,
+): VetraPalettePreview {
+    val scheme = resolveVetraColorScheme(
+        palette = this,
+        isDark = isDark,
+        oledPureBlack = oledPureBlack,
+        dynamicScheme = dynamicScheme,
+    )
     return VetraPalettePreview(
         primary = scheme.primary,
         primaryContainer = scheme.primaryContainer,
@@ -338,15 +354,25 @@ internal val RoseQuartzDarkScheme = darkColorScheme(
 )
 
 /**
- * Applies true AMOLED pure-black background while preserving 3-tier card container hierarchy
- * (`#0B0E13` -> `#12161E` -> `#1A202B`) for crisp depth on OLED panels.
+ * Applies true OLED pure-black (`#000000`) canvas while maintaining a monotonically increasing
+ * 5-step container hierarchy (`#080A0E` -> `#11141B` -> `#171C25` -> `#1F2530` -> `#28303E`)
+ * and high-contrast text/outline tokens.
  */
-internal fun ColorScheme.withAmoledBlack(): ColorScheme = copy(
+fun ColorScheme.withOledPureBlack(): ColorScheme = copy(
     background = Color(0xFF000000),
     surface = Color(0xFF000000),
-    surfaceContainerLowest = Color(0xFF000000),
-    surfaceContainerLow = Color(0xFF0B0E13),
-    surfaceContainer = Color(0xFF12161E),
-    surfaceContainerHigh = Color(0xFF1A202B),
-    surfaceContainerHighest = Color(0xFF232B38),
+    surfaceDim = Color(0xFF000000),
+    scrim = Color(0xFF000000),
+    onBackground = Color(0xFFF3F6FA),
+    onSurface = Color(0xFFF3F6FA),
+    onSurfaceVariant = Color(0xFFC8D0DC),
+    outline = Color(0xFF7B8596),
+    outlineVariant = Color(0xFF343D4B),
+    surfaceContainerLowest = Color(0xFF080A0E),
+    surfaceContainerLow = Color(0xFF11141B),
+    surfaceContainer = Color(0xFF171C25),
+    surfaceContainerHigh = Color(0xFF1F2530),
+    surfaceContainerHighest = Color(0xFF28303E),
 )
+
+internal fun ColorScheme.withAmoledBlack(): ColorScheme = withOledPureBlack()

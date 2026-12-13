@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicSecureTextField
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +38,27 @@ import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+
+object VetraSecureFieldPolicy {
+    /**
+     * Issue #118 compliant keyboard options: uses [KeyboardType.Text] with auto-correct and
+     * auto-capitalization disabled so OEM/CJK IMEs do not drop symbols or block input, while
+     * [InterceptPlatformTextInput] strips personalized learning and fullscreen extract UI.
+     */
+    fun keyboardOptions(
+        imeAction: ImeAction = ImeAction.Done,
+        singleLine: Boolean = true,
+    ): KeyboardOptions = KeyboardOptions(
+        capitalization = KeyboardCapitalization.None,
+        autoCorrectEnabled = false,
+        keyboardType = KeyboardType.Text,
+        imeAction = if (singleLine) imeAction else ImeAction.Default,
+    )
+}
 
 /**
  * Secure password field v2 backed by [BasicSecureTextField] with [InterceptPlatformTextInput]
@@ -44,6 +67,8 @@ import androidx.compose.ui.unit.dp
  * Security invariants:
  * - Never persists plaintext into `rememberSaveable`.
  * - Forces obfuscated mode whenever [isScreenRecordingActive] is `true`.
+ * - Supports Issue #118 keyboard policy ([VetraSecureFieldPolicy]), configurable [imeAction] /
+ *   [onKeyboardAction], and multiline wrapping ([singleLine] = `false`) for revealed private keys.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -59,6 +84,9 @@ fun VetraSecurePasswordField(
     showVisibilityToggle: Boolean = true,
     revealLabel: String = "Show",
     hideLabel: String = "Hide",
+    imeAction: ImeAction = ImeAction.Done,
+    onKeyboardAction: (() -> Unit)? = null,
+    singleLine: Boolean = true,
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -78,6 +106,15 @@ fun VetraSecurePasswordField(
     }
     val borderWidth = if (isFocused || !errorText.isNullOrBlank()) 1.5.dp else 1.dp
     val textStyle = VetraSecretTypography.passwordMono.copy(color = scheme.onSurface)
+    val keyboardOptions = VetraSecureFieldPolicy.keyboardOptions(imeAction = imeAction, singleLine = singleLine)
+    val fieldModifier = Modifier
+        .fillMaxWidth()
+        .onFocusChanged { isFocused = it.isFocused }
+        .semantics {
+            if (!label.isNullOrBlank()) {
+                contentDescription = label
+            }
+        }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -126,25 +163,32 @@ fun VetraSecurePasswordField(
                             nextHandler.startInputMethod(hardenedRequest)
                         },
                     ) {
-                        BasicSecureTextField(
-                            state = state,
-                            enabled = enabled,
-                            textStyle = textStyle,
-                            textObfuscationMode = when {
-                                isScreenRecordingActive -> TextObfuscationMode.Hidden
-                                effectiveRevealed -> TextObfuscationMode.Visible
-                                else -> TextObfuscationMode.RevealLastTyped
-                            },
-                            cursorBrush = SolidColor(scheme.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onFocusChanged { isFocused = it.isFocused }
-                                .semantics {
-                                    if (!label.isNullOrBlank()) {
-                                        contentDescription = label
-                                    }
+                        if (!singleLine && effectiveRevealed) {
+                            BasicTextField(
+                                state = state,
+                                enabled = enabled,
+                                textStyle = textStyle,
+                                keyboardOptions = keyboardOptions,
+                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
+                                cursorBrush = SolidColor(scheme.primary),
+                                modifier = fieldModifier,
+                            )
+                        } else {
+                            BasicSecureTextField(
+                                state = state,
+                                enabled = enabled,
+                                textStyle = textStyle,
+                                keyboardOptions = keyboardOptions,
+                                onKeyboardAction = onKeyboardAction?.let { handler -> { handler() } },
+                                textObfuscationMode = when {
+                                    isScreenRecordingActive -> TextObfuscationMode.Hidden
+                                    effectiveRevealed -> TextObfuscationMode.Visible
+                                    else -> TextObfuscationMode.RevealLastTyped
                                 },
-                        )
+                                cursorBrush = SolidColor(scheme.primary),
+                                modifier = fieldModifier,
+                            )
+                        }
                     }
                 }
                 if (showVisibilityToggle) {

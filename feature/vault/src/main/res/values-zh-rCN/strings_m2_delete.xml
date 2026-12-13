@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="delete_undo_action">撤销</string>
+    <string name="delete_trashed_snackbar">已将“%1$s”移至回收站</string>
+    <string name="delete_permanent_title">永久删除条目？</string>
+    <string name="delete_permanent_message">“%1$s”将被永久删除，且无法恢复。</string>
+    <string name="delete_permanent_confirm">永久删除</string>
+    <string name="delete_empty_bin_title">清空回收站？</string>
+    <string name="delete_empty_bin_message">确定永久删除回收站中的全部 %1$d 个条目吗？此操作不可撤销。</string>
+    <string name="delete_empty_bin_confirm">清空</string>
+    <string name="delete_attachment_title">删除附件？</string>
+    <string name="delete_attachment_message">确定移除附件“%1$s”吗？此操作不可撤销。</string>
+    <string name="delete_batch_title_trash">将 %1$d 个条目移至回收站？</string>
+    <string name="delete_batch_title_permanent">永久删除 %1$d 个条目？</string>
+    <string name="delete_batch_message_trash">所选条目将被移至回收站。</string>
+    <string name="delete_batch_message_permanent">所选条目将被永久删除，且无法恢复。</string>
+    <string name="delete_batch_password_hint">输入主密码以确认</string>
+    <string name="delete_batch_confirm_trash">移至回收站</string>
+    <string name="delete_batch_confirm_permanent">永久删除</string>
+    <string name="delete_batch_password_required">批量删除需要输入主密码进行确认。</string>
+    <string name="delete_batch_password_invalid">主密码错误。</string>
+    <string name="delete_batch_verification_failed">主密码验证失败。</string>
+    <string name="delete_batch_partial_progress">发生错误前已处理 %1$d / %2$d 个条目。</string>
+</resources>

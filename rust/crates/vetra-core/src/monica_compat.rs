@@ -4,10 +4,14 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use keepass::db::{EntryMut, EntryRef, Value};
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use vetra_crypto::steam::{SteamMaFile, SteamMaSession, export_steam_mafile, parse_steam_mafile};
+use vetra_crypto::steam::{
+    SteamMaFile, SteamMaSession, export_steam_mafile, is_encrypted_mafile_payload,
+    parse_steam_mafile,
+};
 use vetra_crypto::totp::{
-    OtpAlgorithm, OtpConfig, OtpKind, encode_base32, format_keepass_totp_settings,
-    parse_keepass_entry_otp_fields, parse_otpauth_uri,
+    KeePassOtpWritePlan, OtpAlgorithm, OtpConfig, OtpKind, build_keepass_otp_write_plan,
+    encode_base32, format_otpauth_uri, is_keepass_otp_field_key, parse_keepass_entry_otp_fields,
+    parse_otpauth_uri,
 };
 use zeroize::Zeroizing;
 
@@ -39,6 +43,32 @@ pub(crate) const MONICA_CARD_NUMBER: &str = "Card Number";
 pub(crate) const MONICA_CARD_HOLDER: &str = "Card Holder";
 pub(crate) const MONICA_EXPIRY_MONTH: &str = "Expiry Month";
 pub(crate) const MONICA_EXPIRY_YEAR: &str = "Expiry Year";
+pub(crate) const MONICA_CARD_EXPIRY: &str = "Card Expiry";
+
+/// Tag delimiters aligned with KeePass 2.x / keepass-rs (`;`, `,`, `:`, `\t`).
+pub(crate) const TAG_DELIMITERS: [char; 4] = [';', ',', ':', '\t'];
+
+/// Normalize entry tags by splitting on KeePass delimiters (`;`, `,`, `:`, `\t`),
+/// trimming whitespace, dropping empties, and deduplicating ASCII case-insensitively.
+///
+/// Unknown XML passthrough boundary (#13):
+/// `keepass-rs` preserves unknown child XML nodes (including nested `Protected="True"`
+/// inner-stream values) on `<KeePassFile>`, `<Meta>`, `<Root>`, `<Group>`, and `<Entry>`.
+/// Deleted nodes and leaf inner XML inside `<History><Entry>` are outside structural
+/// passthrough.
+pub(crate) fn normalize_entry_tags(tags: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for raw in tags {
+        for part in raw.split(TAG_DELIMITERS) {
+            let trimmed = part.trim();
+            if !trimmed.is_empty() && seen.insert(trimmed.to_ascii_lowercase()) {
+                out.push(trimmed.to_owned());
+            }
+        }
+    }
+    out
+}
 pub(crate) const MONICA_CARD_CVV: &str = "Card CVV";
 pub(crate) const MONICA_CARD_PIN: &str = "PIN";
 pub(crate) const MONICA_CARD_BANK: &str = "Bank Name";
@@ -90,33 +120,34 @@ pub(crate) const ALL_OTP_FIELD_KEYS: &[&str] = &[
 ];
 
 pub(crate) fn is_otp_field_key(key: &str) -> bool {
-    ALL_OTP_FIELD_KEYS.contains(&key)
+    is_keepass_otp_field_key(key)
+        || ALL_OTP_FIELD_KEYS
+            .iter()
+            .any(|otp_key| key.eq_ignore_ascii_case(otp_key))
 }
 
 pub(crate) fn is_extra_url_field_key(key: &str) -> bool {
-    if key == FIELD_KP2A_URL {
+    if key.eq_ignore_ascii_case(FIELD_KP2A_URL) {
         return true;
     }
-    if let Some(rest) = key.strip_prefix("KP2A_URL_") {
+    if key.len() > 9 && key[..9].eq_ignore_ascii_case("KP2A_URL_") {
+        let rest = &key[9..];
         return !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit());
     }
-    if let Some(rest) = key.strip_prefix("URL_") {
+    if key.len() > 4 && key[..4].eq_ignore_ascii_case("URL_") {
+        let rest = &key[4..];
         return !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit());
     }
     false
 }
 
 pub(crate) fn is_monica_managed_field(key: &str) -> bool {
-    matches!(
-        key,
-        FIELD_MONICA_ITEM_TYPE
-            | FIELD_MONICA_ITEM_DATA
-            | FIELD_MONICA_ITEM_NOTES
-            | FIELD_MONICA_IS_FAVORITE
-            | FIELD_MONICA_LOGIN_TYPE
-            | FIELD_MONICA_TYPE
-            | "Passkey"
-    ) || key.starts_with("MonicaPasskey")
+    let low = key.to_ascii_lowercase();
+    key.starts_with("Monica")
+        || low.starts_with("monica_")
+        || low.starts_with("monica.")
+        || low.starts_with("_etm_")
+        || matches!(key, "Passkey" | FIELD_APP_PACKAGE_NAME | "App Name")
         || is_otp_field_key(key)
         || is_extra_url_field_key(key)
 }
@@ -206,6 +237,11 @@ pub(crate) fn sync_monica_steam_mafile_attachment(
             .find(|(n, _)| n == name)
             .map(|(_, att)| att.data.get().to_vec())
     });
+
+    // Never overwrite an encrypted SDA/Monica .maFile attachment with plaintext JSON.
+    if existing_bytes.as_deref().is_some_and(is_encrypted_mafile_payload) {
+        return;
+    }
 
     // Preserve any extra Monica-specific JSON fields (e.g. monica_display_name, steamLoginSecure)
     let mut obj = existing_bytes
@@ -346,6 +382,7 @@ pub(crate) fn build_steam_mafile_from_entry(entry: &EntryRef<'_>) -> Option<Stea
             device_id: entry.get(FIELD_STEAM_DEVICE_ID).unwrap_or_default().to_owned(),
             fully_enrolled: true,
             session: None,
+            extra: Default::default(),
         }
     };
 
@@ -488,6 +525,20 @@ pub(crate) fn collect_entry_urls(
 /// Write URLs back to an entry using Monica / Keepass2Android convention:
 /// `urls[0]` -> `URL`, `urls[1]` -> `KP2A_URL`, `urls[2]` -> `KP2A_URL_1`, `urls[3]` -> `KP2A_URL_2`, ...
 pub(crate) fn write_entry_urls(entry: &mut EntryMut<'_>, urls: &[String]) {
+    let mut cleaned: Vec<String> = Vec::new();
+    let mut seen = HashSet::new();
+    for raw in urls {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() && seen.insert(trimmed.to_owned()) {
+            cleaned.push(trimmed.to_owned());
+        }
+    }
+
+    let existing = collect_entry_urls(entry.as_ref().get_url(), &entry.fields);
+    if existing == cleaned {
+        return;
+    }
+
     let old_extra: Vec<String> = entry
         .fields
         .keys()
@@ -498,21 +549,16 @@ pub(crate) fn write_entry_urls(entry: &mut EntryMut<'_>, urls: &[String]) {
         entry.fields.remove(&k);
     }
 
-    let cleaned: Vec<&str> = urls
-        .iter()
-        .map(|u| u.trim())
-        .filter(|u| !u.is_empty())
-        .collect();
     if let Some(first) = cleaned.first() {
-        entry.set_unprotected("URL", *first);
+        entry.set_unprotected("URL", first);
     } else {
         entry.fields.remove("URL");
     }
     for (idx, extra) in cleaned.iter().skip(1).enumerate() {
         if idx == 0 {
-            entry.set_unprotected(FIELD_KP2A_URL, *extra);
+            entry.set_unprotected(FIELD_KP2A_URL, extra);
         } else {
-            entry.set_unprotected(format!("KP2A_URL_{idx}"), *extra);
+            entry.set_unprotected(format!("KP2A_URL_{idx}"), extra);
         }
     }
 }
@@ -570,30 +616,125 @@ pub(crate) fn entry_has_otp(entry: &EntryRef<'_>) -> bool {
         || is_monica_steam_entry(entry)
 }
 
-/// Apply TOTP update or clear cleanly across ALL KeePass / Monica OTP keys.
-pub(crate) fn apply_totp_update(entry: &mut EntryMut<'_>, totp_str: &str, draft_kind: EntryKind) {
+/// Remove all existing KeePass / Monica OTP keys and apply a `KeePassOtpWritePlan`.
+pub(crate) fn apply_otp_write_plan(
+    entry: &mut EntryMut<'_>,
+    plan: &KeePassOtpWritePlan,
+    override_otp_uri: Option<&str>,
+) {
     let otp_keys_to_remove: Vec<String> = entry
         .fields
         .keys()
-        .filter(|existing| {
-            ALL_OTP_FIELD_KEYS
-                .iter()
-                .any(|otp_key| existing.eq_ignore_ascii_case(otp_key))
-        })
+        .filter(|existing| is_otp_field_key(existing))
         .cloned()
         .collect();
     for key in otp_keys_to_remove {
         entry.fields.remove(&key);
     }
+    for field in &plan.fields {
+        let value = if field.key == "otp" {
+            override_otp_uri.unwrap_or(field.value.as_str())
+        } else {
+            field.value.as_str()
+        };
+        if field.protected {
+            entry.set_protected(field.key, value);
+        } else {
+            entry.set_unprotected(field.key, value);
+        }
+    }
+}
+
+/// Keep `MonicaItemData` in sync if this entry is a Monica `TOTP` item.
+pub(crate) fn sync_monica_totp_item_data(entry: &mut EntryMut<'_>, cfg: &OtpConfig) {
+    let is_monica_totp = entry
+        .as_ref()
+        .get(FIELD_MONICA_ITEM_TYPE)
+        .is_some_and(|t| t.eq_ignore_ascii_case("TOTP"));
+    if is_monica_totp
+        && let Some(raw_json) = entry
+            .as_ref()
+            .get(FIELD_MONICA_ITEM_DATA)
+            .map(ToOwned::to_owned)
+        && let Ok(JsonValue::Object(mut map)) = serde_json::from_str::<JsonValue>(&raw_json)
+    {
+        let secret_val = if cfg.kind == OtpKind::Motp {
+            String::from_utf8_lossy(&cfg.secret).into_owned()
+        } else {
+            encode_base32(&cfg.secret).as_str().to_owned()
+        };
+        map.insert("secret".to_owned(), JsonValue::String(secret_val));
+        map.insert("period".to_owned(), JsonValue::from(cfg.period_sec));
+        map.insert("digits".to_owned(), JsonValue::from(cfg.digits));
+        let alg = match cfg.algorithm {
+            OtpAlgorithm::Sha1 | OtpAlgorithm::Steam => "SHA1",
+            OtpAlgorithm::Sha256 => "SHA256",
+            OtpAlgorithm::Sha512 => "SHA512",
+        };
+        map.insert("algorithm".to_owned(), JsonValue::String(alg.to_owned()));
+        let otp_type = if cfg.algorithm == OtpAlgorithm::Steam {
+            "STEAM"
+        } else {
+            match cfg.kind {
+                OtpKind::Totp => "TOTP",
+                OtpKind::Hotp => "HOTP",
+                OtpKind::Yandex => "YANDEX",
+                OtpKind::Motp => "MOTP",
+            }
+        };
+        map.insert("otpType".to_owned(), JsonValue::String(otp_type.to_owned()));
+        if cfg.kind == OtpKind::Hotp {
+            map.insert("counter".to_owned(), JsonValue::from(cfg.counter));
+        } else {
+            map.remove("counter");
+        }
+        if matches!(cfg.kind, OtpKind::Motp | OtpKind::Yandex) && !cfg.pin.is_empty() {
+            map.insert(
+                "pin".to_owned(),
+                JsonValue::String(cfg.pin.as_str().to_owned()),
+            );
+        } else {
+            map.remove("pin");
+        }
+        if let Ok(serialized) = serde_json::to_string(&JsonValue::Object(map)) {
+            entry.set_protected(FIELD_MONICA_ITEM_DATA, serialized);
+        }
+    }
+}
+
+/// Apply TOTP update or clear cleanly across ALL KeePass / Monica OTP keys.
+pub(crate) fn apply_totp_update(entry: &mut EntryMut<'_>, totp_str: &str, draft_kind: EntryKind) {
+    // Capture any existing mOTP PIN before scrubbing old OTP keys so PIN metadata
+    // is preserved when updating an mOTP entry whose URI omits `pin=`.
+    let existing_motp_pin: Option<String> = entry
+        .as_ref()
+        .get("otp")
+        .and_then(|u| parse_otpauth_uri(u).ok())
+        .filter(|c| c.kind == OtpKind::Motp && !c.pin.is_empty())
+        .map(|c| c.pin.as_str().to_owned())
+        .or_else(|| read_monica_json_str(&entry.as_ref(), &["pin"]));
+
     let trimmed = totp_str.trim();
     if trimmed.is_empty() {
+        let otp_keys_to_remove: Vec<String> = entry
+            .fields
+            .keys()
+            .filter(|existing| is_otp_field_key(existing))
+            .cloned()
+            .collect();
+        for key in otp_keys_to_remove {
+            entry.fields.remove(&key);
+        }
         // If this was a Monica TOTP item, also scrub stale TOTP fields from MonicaItemData
         let is_monica_totp = entry
             .as_ref()
             .get(FIELD_MONICA_ITEM_TYPE)
             .is_some_and(|t| t.eq_ignore_ascii_case("TOTP"));
         if is_monica_totp {
-            if let Some(raw_json) = entry.as_ref().get(FIELD_MONICA_ITEM_DATA).map(ToOwned::to_owned)
+            if let Some(raw_json) = entry
+                .as_ref()
+                .get(FIELD_MONICA_ITEM_DATA)
+                .map(ToOwned::to_owned)
                 && let Ok(JsonValue::Object(mut map)) = serde_json::from_str::<JsonValue>(&raw_json)
             {
                 for k in [
@@ -623,77 +764,31 @@ pub(crate) fn apply_totp_update(entry: &mut EntryMut<'_>, totp_str: &str, draft_
         return;
     }
 
-    entry.set_protected("otp", trimmed);
-    if let Ok(cfg) = parse_otpauth_uri(trimmed) {
-        match cfg.kind {
-            OtpKind::Totp => {
-                let seed_b32 = encode_base32(&cfg.secret);
-                entry.set_protected("TOTP Seed", seed_b32.as_str());
-                entry.set_unprotected("TOTP Settings", format_keepass_totp_settings(&cfg));
-            }
-            OtpKind::Hotp => {
-                let seed_b32 = encode_base32(&cfg.secret);
-                entry.set_unprotected("OTP Type", "HOTP");
-                entry.set_unprotected("HOTP Counter", cfg.counter.to_string());
-                entry.set_protected("HmacOtp-Secret-Base32", seed_b32.as_str());
-                entry.set_unprotected("HmacOtp-Counter", cfg.counter.to_string());
-            }
-            OtpKind::Motp => {
-                entry.set_unprotected("OTP Type", "MOTP");
-            }
-            OtpKind::Yandex => {
-                entry.set_unprotected("OTP Type", "YANDEX");
-            }
-        }
-
-        // Keep MonicaItemData in sync if this is a Monica TOTP entry
-        let is_monica_totp = entry
-            .as_ref()
-            .get(FIELD_MONICA_ITEM_TYPE)
-            .is_some_and(|t| t.eq_ignore_ascii_case("TOTP"));
-        if is_monica_totp
-            && let Some(raw_json) = entry.as_ref().get(FIELD_MONICA_ITEM_DATA).map(ToOwned::to_owned)
-            && let Ok(JsonValue::Object(mut map)) = serde_json::from_str::<JsonValue>(&raw_json)
+    if let Ok(mut cfg) = parse_otpauth_uri(trimmed) {
+        let effective_uri: Zeroizing<String> = if cfg.kind == OtpKind::Motp
+            && cfg.pin.is_empty()
+            && let Some(prev_pin) = existing_motp_pin.filter(|p| !p.trim().is_empty())
         {
-            let secret_val = if cfg.kind == OtpKind::Motp {
-                String::from_utf8_lossy(&cfg.secret).into_owned()
-            } else {
-                encode_base32(&cfg.secret).as_str().to_owned()
-            };
-            map.insert("secret".to_owned(), JsonValue::String(secret_val));
-            map.insert("period".to_owned(), JsonValue::from(cfg.period_sec));
-            map.insert("digits".to_owned(), JsonValue::from(cfg.digits));
-            let alg = match cfg.algorithm {
-                OtpAlgorithm::Sha1 | OtpAlgorithm::Steam => "SHA1",
-                OtpAlgorithm::Sha256 => "SHA256",
-                OtpAlgorithm::Sha512 => "SHA512",
-            };
-            map.insert("algorithm".to_owned(), JsonValue::String(alg.to_owned()));
-            let otp_type = if cfg.algorithm == OtpAlgorithm::Steam {
-                "STEAM"
-            } else {
-                match cfg.kind {
-                    OtpKind::Totp => "TOTP",
-                    OtpKind::Hotp => "HOTP",
-                    OtpKind::Yandex => "YANDEX",
-                    OtpKind::Motp => "MOTP",
-                }
-            };
-            map.insert("otpType".to_owned(), JsonValue::String(otp_type.to_owned()));
-            if cfg.kind == OtpKind::Hotp {
-                map.insert("counter".to_owned(), JsonValue::from(cfg.counter));
-            } else {
-                map.remove("counter");
-            }
-            if matches!(cfg.kind, OtpKind::Motp | OtpKind::Yandex) && !cfg.pin.is_empty() {
-                map.insert("pin".to_owned(), JsonValue::String(cfg.pin.as_str().to_owned()));
-            } else {
-                map.remove("pin");
-            }
-            if let Ok(serialized) = serde_json::to_string(&JsonValue::Object(map)) {
-                entry.set_protected(FIELD_MONICA_ITEM_DATA, serialized);
-            }
+            cfg.pin = Zeroizing::new(prev_pin);
+            let label = entry.as_ref().get_title().unwrap_or("Account").to_owned();
+            format_otpauth_uri(&cfg, &label, None)
+        } else {
+            Zeroizing::new(trimmed.to_owned())
+        };
+        let plan = build_keepass_otp_write_plan(&cfg, Some(effective_uri.as_str()));
+        apply_otp_write_plan(entry, &plan, Some(effective_uri.as_str()));
+        sync_monica_totp_item_data(entry, &cfg);
+    } else {
+        let otp_keys_to_remove: Vec<String> = entry
+            .fields
+            .keys()
+            .filter(|existing| is_otp_field_key(existing))
+            .cloned()
+            .collect();
+        for key in otp_keys_to_remove {
+            entry.fields.remove(&key);
         }
+        entry.set_protected("otp", trimmed);
     }
 }
 
@@ -756,9 +851,10 @@ pub(crate) fn sync_monica_secure_note(entry: &mut EntryMut<'_>, draft: &EntryDra
     if map.contains_key("title") {
         map.insert("title".to_owned(), JsonValue::String(draft.title.clone()));
     }
+    let norm_tags = normalize_entry_tags(&draft.tags);
     map.insert(
         "tags".to_owned(),
-        JsonValue::Array(draft.tags.iter().map(|t| JsonValue::String(t.clone())).collect()),
+        JsonValue::Array(norm_tags.into_iter().map(JsonValue::String).collect()),
     );
     let is_md = match draft.plain_custom_fields.get("VETRA_NOTE_FORMAT") {
         Some(v) if v.eq_ignore_ascii_case("markdown") => true,
@@ -898,14 +994,21 @@ pub(crate) fn augment_detail_custom_fields(
                 .get(MONICA_EXPIRY_YEAR)
                 .map(ToOwned::to_owned)
                 .or_else(|| read_monica_json_str(entry, &["expiryYear"]));
-            if let (Some(m), Some(y)) = (month, year) {
-                let m = m.trim();
-                let y = y.trim();
-                if !m.is_empty() && !y.is_empty() {
+            let combined_expiry = match (month, year) {
+                (Some(m), Some(y)) if !m.trim().is_empty() && !y.trim().is_empty() => {
+                    let m = m.trim();
+                    let y = y.trim();
                     let mm = if m.len() == 1 { format!("0{m}") } else { m.to_owned() };
-                    add_plain(&mut existing, custom_fields, FIELD_CARD_EXPIRY, Some(format!("{mm}/{y}")));
+                    Some(format!("{mm}/{y}"))
                 }
-            }
+                _ => entry
+                    .get(MONICA_CARD_EXPIRY)
+                    .or_else(|| entry.get("Expiration Date"))
+                    .or_else(|| entry.get("Expiry Date"))
+                    .map(ToOwned::to_owned)
+                    .or_else(|| read_monica_json_str(entry, &["expiryDate"])),
+            };
+            add_plain(&mut existing, custom_fields, FIELD_CARD_EXPIRY, combined_expiry);
         }
         EntryKind::IdentityDoc => {
             if let Some(map) = read_monica_json_map(entry) {
@@ -996,13 +1099,20 @@ pub(crate) fn sync_monica_bank_card(entry: &mut EntryMut<'_>, draft: &EntryDraft
     sync_plain_pair(entry, MONICA_CARD_BANK, card_bank.as_deref());
     sync_plain_pair(entry, MONICA_CARD_BILLING_ADDRESS, card_billing.as_deref());
 
-    let (exp_month, exp_year) = card_expiry
-        .as_deref()
-        .and_then(parse_card_expiry)
-        .map(|(m, y)| (Some(m), Some(y)))
-        .unwrap_or((None, None));
+    let (exp_month, exp_year, exp_formatted) = match card_expiry.as_deref().map(str::trim) {
+        Some(raw) if !raw.is_empty() => {
+            if let Some((m, y)) = parse_card_expiry(raw) {
+                let formatted = format!("{m}/{y}");
+                (Some(m), Some(y), Some(formatted))
+            } else {
+                (None, None, Some(raw.to_owned()))
+            }
+        }
+        _ => (None, None, None),
+    };
     sync_plain_pair(entry, MONICA_EXPIRY_MONTH, exp_month.as_deref());
     sync_plain_pair(entry, MONICA_EXPIRY_YEAR, exp_year.as_deref());
+    sync_plain_pair(entry, MONICA_CARD_EXPIRY, exp_formatted.as_deref());
 
     // Sync MonicaItemData JSON if already present on the entry
     if let Some(raw_json) = entry.as_ref().get(FIELD_MONICA_ITEM_DATA).map(ToOwned::to_owned)
@@ -1137,7 +1247,14 @@ fn parse_card_expiry(raw: &str) -> Option<(String, String)> {
     }
     let (m_raw, y_raw) = trimmed
         .split_once('/')
-        .or_else(|| trimmed.split_once('-'))?;
+        .or_else(|| trimmed.split_once('-'))
+        .or_else(|| trimmed.split_once('.'))
+        .or_else(|| {
+            let mut parts = trimmed.split_ascii_whitespace();
+            let first = parts.next()?;
+            let second = parts.next()?;
+            Some((first, second))
+        })?;
     let m: String = m_raw.chars().filter(char::is_ascii_digit).collect();
     let y: String = y_raw.chars().filter(char::is_ascii_digit).collect();
     if m.is_empty() || y.is_empty() {

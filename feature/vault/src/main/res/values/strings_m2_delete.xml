@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="delete_undo_action">Undo</string>
+    <string name="delete_trashed_snackbar">Moved \"%1$s\" to Recycle Bin</string>
+    <string name="delete_permanent_title">Delete permanently?</string>
+    <string name="delete_permanent_message">\"%1$s\" will be permanently removed and cannot be recovered.</string>
+    <string name="delete_permanent_confirm">Delete forever</string>
+    <string name="delete_empty_bin_title">Empty Recycle Bin?</string>
+    <string name="delete_empty_bin_message">Permanently delete all %1$d items in the Recycle Bin? This cannot be undone.</string>
+    <string name="delete_empty_bin_confirm">Empty</string>
+    <string name="delete_attachment_title">Delete attachment?</string>
+    <string name="delete_attachment_message">Remove \"%1$s\" from this entry? This cannot be undone.</string>
+    <string name="delete_batch_title_trash">Move %1$d entries to Recycle Bin?</string>
+    <string name="delete_batch_title_permanent">Permanently delete %1$d entries?</string>
+    <string name="delete_batch_message_trash">Selected entries will be moved to the Recycle Bin.</string>
+    <string name="delete_batch_message_permanent">Selected entries will be permanently deleted and cannot be recovered.</string>
+    <string name="delete_batch_password_hint">Enter master password to confirm</string>
+    <string name="delete_batch_confirm_trash">Move to Recycle Bin</string>
+    <string name="delete_batch_confirm_permanent">Delete forever</string>
+    <string name="delete_batch_password_required">Master password is required to confirm batch deletion.</string>
+    <string name="delete_batch_password_invalid">Incorrect master password.</string>
+    <string name="delete_batch_verification_failed">Master password verification failed.</string>
+    <string name="delete_batch_partial_progress">Processed %1$d of %2$d entries before an error occurred.</string>
+</resources>

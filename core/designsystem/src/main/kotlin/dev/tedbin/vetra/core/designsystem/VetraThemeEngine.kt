@@ -28,6 +28,7 @@ fun VetraTheme(
     darkTheme: Boolean? = null,
     dynamicColor: Boolean? = null,
     visualPolicyOverride: VetraVisualPolicy? = null,
+    oledPureBlack: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -43,24 +44,29 @@ fun VetraTheme(
         false -> if (colorPalette == VetraColorPalette.DYNAMIC_MONET) VetraColorPalette.VETRA_TEAL else colorPalette
         null -> colorPalette
     }
+    val effectiveOledPureBlack = useDarkTheme && (oledPureBlack ?: amoledBlack)
 
     val policy = rememberLiveVetraVisualPolicy(
         userGlassEnabled = glassEnabled,
+        isOledPureBlack = effectiveOledPureBlack,
         visualPolicyOverride = visualPolicyOverride,
     )
 
-    val baseScheme: ColorScheme = when (effectivePalette) {
-        VetraColorPalette.DYNAMIC_MONET -> if (useDarkTheme) {
-            runCatching { dynamicDarkColorScheme(context) }.getOrDefault(VetraTealDarkScheme)
+    val dynamicScheme: ColorScheme? = if (effectivePalette == VetraColorPalette.DYNAMIC_MONET) {
+        if (useDarkTheme) {
+            runCatching { dynamicDarkColorScheme(context) }.getOrNull()
         } else {
-            runCatching { dynamicLightColorScheme(context) }.getOrDefault(VetraTealLightScheme)
+            runCatching { dynamicLightColorScheme(context) }.getOrNull()
         }
-        VetraColorPalette.VETRA_TEAL -> if (useDarkTheme) VetraTealDarkScheme else VetraTealLightScheme
-        VetraColorPalette.OBSIDIAN_INDIGO -> if (useDarkTheme) ObsidianIndigoDarkScheme else ObsidianIndigoLightScheme
-        VetraColorPalette.AMBER_VAULT -> if (useDarkTheme) AmberVaultDarkScheme else AmberVaultLightScheme
-        VetraColorPalette.ROSE_QUARTZ -> if (useDarkTheme) RoseQuartzDarkScheme else RoseQuartzLightScheme
+    } else {
+        null
     }
-    val finalScheme = if (useDarkTheme && amoledBlack) baseScheme.withAmoledBlack() else baseScheme
+    val finalScheme = resolveVetraColorScheme(
+        palette = effectivePalette,
+        isDark = useDarkTheme,
+        oledPureBlack = effectiveOledPureBlack,
+        dynamicScheme = dynamicScheme,
+    )
     val extendedColors = if (useDarkTheme) DarkVetraExtendedColors else LightVetraExtendedColors
 
     val componentActivity = context.findComponentActivity()
@@ -87,6 +93,7 @@ fun VetraTheme(
 
     CompositionLocalProvider(
         LocalVetraVisualPolicy provides policy,
+        LocalVetraOledPureBlack provides effectiveOledPureBlack,
         LocalVetraExtendedColors provides extendedColors,
     ) {
         MaterialTheme(

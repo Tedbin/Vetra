@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -63,9 +62,9 @@ fun Modifier.vetraGlassBackground(glassState: VetraGlassState): Modifier =
     this.hazeSource(glassState.hazeState)
 
 /**
- * Subtle radial ambient backdrop paired with floating LiquidGlass containers
- * (e.g. Unlock hero card and Appearance preview). Callers supply sizing via [modifier]
- * so it works both full-screen and inside bounded preview cards without over-expanding sheets.
+ * Subtle radial ambient backdrop paired with lock-screen ambient LiquidGlass containers
+ * (e.g. Unlock hero card and Appearance preview). Adapts glow intensity down on OLED
+ * pure-black themes so the true `#000000` canvas stays crisp without washout.
  */
 @Composable
 fun VetraAmbientBackdrop(
@@ -74,8 +73,19 @@ fun VetraAmbientBackdrop(
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.background.luminance() < 0.5f
-    val glowPrimary = scheme.primary.copy(alpha = if (isDark) 0.14f else 0.12f)
-    val glowTertiary = scheme.tertiary.copy(alpha = if (isDark) 0.10f else 0.08f)
+    val oledPureBlack = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack
+    val primaryAlpha = when {
+        oledPureBlack -> 0.06f
+        isDark -> 0.14f
+        else -> 0.12f
+    }
+    val tertiaryAlpha = when {
+        oledPureBlack -> 0.04f
+        isDark -> 0.10f
+        else -> 0.08f
+    }
+    val glowPrimary = scheme.primary.copy(alpha = primaryAlpha)
+    val glowTertiary = scheme.tertiary.copy(alpha = tertiaryAlpha)
     Box(
         modifier = modifier
             .background(scheme.background)
@@ -98,8 +108,9 @@ fun VetraAmbientBackdrop(
 }
 
 /**
- * LiquidGlass focus card with dynamic light/dark tint, `0.5.dp` highlight stroke,
- * and deterministic opaque M3E fallback (`surfaceContainerHigh` + `1.dp outlineVariant`).
+ * LiquidGlass focus card converged to lock-screen ambient and floating-chrome roles.
+ * Any caller passing [VetraGlassSurfaceRole.BODY_CONTENT] deterministically renders as
+ * an opaque M3E surface (`surfaceContainerLow`) to avoid scrolling blur overdraw.
  */
 @Composable
 fun VetraGlassCard(
@@ -108,9 +119,11 @@ fun VetraGlassCard(
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(20.dp),
     contentPadding: Dp = 16.dp,
+    role: VetraGlassSurfaceRole = VetraGlassSurfaceRole.LOCK_AMBIENT,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val effectiveGlass = glassEnabled && LocalVetraVisualPolicy.current.isGlassAllowed
+    val policy = LocalVetraVisualPolicy.current
+    val effectiveGlass = glassEnabled && policy.isGlassAllowedFor(role)
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
     if (effectiveGlass) {
@@ -138,6 +151,16 @@ fun VetraGlassCard(
                 .padding(contentPadding),
             content = content,
         )
+    } else if (role == VetraGlassSurfaceRole.BODY_CONTENT) {
+        Surface(
+            modifier = modifier,
+            shape = shape,
+            color = VetraM3eTokens.listCardContainerColor(),
+            border = VetraM3eTokens.cardBorderStroke(),
+            tonalElevation = 0.dp,
+        ) {
+            Box(modifier = Modifier.padding(contentPadding), content = content)
+        }
     } else {
         Surface(
             modifier = modifier,
@@ -167,6 +190,7 @@ fun VetraGlassTopBar(
             .padding(horizontal = 12.dp, vertical = 6.dp),
         shape = RoundedCornerShape(24.dp),
         contentPadding = 10.dp,
+        role = VetraGlassSurfaceRole.FLOATING_CHROME,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -193,6 +217,7 @@ fun VetraGlassBottomBar(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         shape = RoundedCornerShape(28.dp),
         contentPadding = 8.dp,
+        role = VetraGlassSurfaceRole.FLOATING_CHROME,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -215,7 +240,9 @@ fun VetraGlassFab(
     label: String,
     modifier: Modifier = Modifier,
 ) {
-    val effectiveGlass = LocalVetraVisualPolicy.current.isGlassAllowed
+    val effectiveGlass = LocalVetraVisualPolicy.current.isGlassAllowedFor(
+        VetraGlassSurfaceRole.FLOATING_CHROME,
+    )
     val scheme = MaterialTheme.colorScheme
     val shape = CircleShape
     Surface(
@@ -257,7 +284,7 @@ fun VetraGlassFab(
 
 /**
  * Standardized M3E ModalBottomSheet wrapper with rounded `28.dp` top corners,
- * clean edge-to-edge navigation-bar insets, and no top whitespace over-expansion.
+ * elevated modal surface token, and clean edge-to-edge navigation-bar insets.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -271,8 +298,11 @@ fun VetraSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         modifier = modifier.statusBarsPadding(),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(
+            topStart = VetraM3eTokens.ModalSheetTopRadius,
+            topEnd = VetraM3eTokens.ModalSheetTopRadius,
+        ),
+        containerColor = VetraM3eTokens.modalSurfaceContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {

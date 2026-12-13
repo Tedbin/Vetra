@@ -21,6 +21,7 @@ import dev.tedbin.vetra.core.vaultapi.VaultEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Arrays
 import java.util.UUID
@@ -351,6 +352,76 @@ class VetraVaultController(
         }
     }
 
+
+    /**
+     * Verifies the active vault's master password (and bound keyfile if configured) without
+     * unlocking or mutating session state. Always zeroizes input and temporary buffers.
+     */
+    suspend fun verifyActiveMasterPassword(passwordUtf8: ByteArray): Boolean {
+        val pwCopy = passwordUtf8.copyOf()
+        var keyfileBytes: ByteArray? = null
+        return try {
+            val handle = sessionController.session.value?.vaultHandle
+            if (handle == null || handle.isLocked()) return false
+            val prefs = prefsStore.read()
+            val localFile = activeVaultFile(prefs.activeVaultId)
+            val sourceFile = if (localFile.isFile) {
+                localFile
+            } else {
+                readWalStatus(prefs.activeVaultId)?.snapshotPath?.let(::File)?.takeIf { it.isFile }
+                    ?: return false
+            }
+            val keyfileUri = prefs.boundKeyfileUri
+            if (!keyfileUri.isNullOrBlank()) {
+                keyfileBytes = readBoundKeyfileBytesCapped(Uri.parse(keyfileUri)) ?: return false
+            }
+            withContext(writeCoordinator.kdfDispatcher) {
+                writeCoordinator.withKdfLock {
+                    vaultEngine.newCancelToken().use { token ->
+                        vaultEngine.verifyKdbxPasswordFromPath(
+                            ciphertextKdbxPath = sourceFile.absolutePath,
+                            passwordUtf8 = pwCopy,
+                            cancelToken = token,
+                            keyfileBytes = keyfileBytes,
+                        )
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            diagnosticLog.record(DiagnosticCategory.KDF, "Master password verify failed: ${t.javaClass.simpleName}")
+            false
+        } finally {
+            Arrays.fill(pwCopy, 0.toByte())
+            Arrays.fill(passwordUtf8, 0.toByte())
+            if (keyfileBytes != null) Arrays.fill(keyfileBytes, 0.toByte())
+        }
+    }
+
+    private suspend fun readBoundKeyfileBytesCapped(
+        uri: Uri,
+        maxBytes: Int = MAX_VERIFY_KEYFILE_BYTES,
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        val buf = ByteArray(8192)
+        try {
+            appContext.contentResolver.openInputStream(uri)?.use { input ->
+                val out = ByteArrayOutputStream()
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) return@withContext null
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            Arrays.fill(buf, 0.toByte())
+        }
+    }
+
     fun queryDisplayName(uri: Uri): String? = runCatching {
         appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
@@ -366,5 +437,9 @@ class VetraVaultController(
             ?.trim()
             ?.take(128)
         return if (cleaned.isNullOrBlank()) fallback else cleaned
+    }
+
+    private companion object {
+        const val MAX_VERIFY_KEYFILE_BYTES: Int = 10 * 1024 * 1024
     }
 }
