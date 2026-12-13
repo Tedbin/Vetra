@@ -180,7 +180,7 @@ internal fun AuthenticatorPasskeySection(
 
 internal suspend fun importOtpUriIntoVault(
     context: Context,
-    controller: VetraAppController,
+    controller: VetraVaultController,
     handle: VaultHandle,
     chars: CharArray,
     persistMutation: suspend () -> Unit,
@@ -189,28 +189,32 @@ internal suspend fun importOtpUriIntoVault(
     chars.fill('\u0000')
     return when {
         text.startsWith("otpauth-migration://", ignoreCase = true) -> runCatching {
-            val parsed = withContext(Dispatchers.IO) {
-                controller.vaultEngine.parseGoogleAuthMigrationUri(text)
+            val uriBytes = text.toCharArray().toZeroizableUtf8Bytes()
+            val parsed = try {
+                withContext(Dispatchers.IO) {
+                    controller.vaultEngine.parseOtpauthMigrationUri(uriBytes)
+                }
+            } finally {
+                uriBytes.fill(0)
             }
             val rootGroup = withContext(Dispatchers.IO) {
                 handle.listGroups().firstOrNull { !it.isRecycleBin }?.uuid.orEmpty()
             }
             withContext(Dispatchers.IO) {
                 parsed.forEach { acc ->
-                    val title = acc.issuer.ifBlank { acc.name }.ifBlank { "Imported TOTP" }
-                    val totpBytes = acc.otpAuthUri.toCharArray().toZeroizableUtf8Bytes()
+                    val title = acc.issuer.ifBlank { acc.accountName }.ifBlank { "Imported TOTP" }
                     try {
-                        handle.upsertEntry(
+                        handle.createEntry(
                             EntryDraft(
                                 groupUuid = rootGroup,
                                 kind = EntryKind.TotpOnly,
                                 title = title,
-                                username = acc.name,
-                                totpUriUtf8 = totpBytes,
+                                username = acc.accountName,
+                                totpUriUtf8 = acc.otpauthUriUtf8,
                             ),
                         )
                     } finally {
-                        totpBytes.fill(0)
+                        acc.otpauthUriUtf8.fill(0)
                     }
                 }
             }
@@ -225,7 +229,7 @@ internal suspend fun importOtpUriIntoVault(
             val totpBytes = text.toCharArray().toZeroizableUtf8Bytes()
             withContext(Dispatchers.IO) {
                 try {
-                    handle.upsertEntry(
+                    handle.createEntry(
                         EntryDraft(
                             groupUuid = rootGroup,
                             kind = EntryKind.TotpOnly,
