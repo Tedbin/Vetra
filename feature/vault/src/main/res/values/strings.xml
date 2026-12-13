@@ -142,4 +142,12 @@
     <string name="history_urls_field">URLs: %1$s</string>
     <string name="history_notes_field">Notes: %1$s</string>
     <string name="history_has_password_field">Has password: %1$s</string>
+    <string name="qr_mode_camera">Scan QR</string>
+    <string name="qr_mode_manual">Paste URI</string>
+    <string name="qr_camera_permission_rationale">Camera access is used 100% offline to scan 2FA QR codes.</string>
+    <string name="qr_camera_grant">Grant Camera Permission</string>
+    <string name="qr_pick_image">Scan QR from Photo / Screenshot</string>
+    <string name="qr_image_not_found">No QR code detected in the selected image</string>
+    <string name="edit_scan_qr">Scan TOTP QR Code</string>
+    <string name="edit_add_custom_field_toggle">+ Add Custom Field</string>
 </resources>

@@ -1,6 +1,7 @@
 package dev.tedbin.vetra
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -21,12 +22,9 @@ import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.SteamKey
 import dev.tedbin.vetra.core.navigation.VetraRoute
 import dev.tedbin.vetra.core.navigation.WalRecoveryKey
-import dev.tedbin.vetra.core.session.HardwareKeystoreTier
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
-import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 import dev.tedbin.vetra.core.storagesaf.SafSyncResult
 import dev.tedbin.vetra.core.storagesaf.WalRecord
-import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.feature.dedup.DedupEvent
 import dev.tedbin.vetra.feature.dedup.DedupPresenter
 import dev.tedbin.vetra.feature.dedup.DedupScreen
@@ -45,27 +43,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Navigation 3 entries for Authenticator, Security Center, Passkey Manager, Steam Guard,
- * Dedup, Settings, and WAL Recovery.
+ * Navigation 3 entries for Authenticator (TOTP + Steam + Passkey), Security Center,
+ * Passkey Manager, Steam Guard, Dedup, Settings, and WAL Recovery.
  */
 internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     controller: VetraVaultController,
-    unlockedHandle: VaultHandle?,
+    liveState: State<VetraNavLiveState>,
     backStack: MutableList<VetraRoute>,
     glassState: VetraGlassState,
     scope: CoroutineScope,
     diagnosticLog: SanitizedDiagnosticLog,
-    prefs: VetraSecurityPreferences,
-    isScreenRecordingActive: Boolean,
-    selectedKeyfileName: String?,
-    pendingEncryptedMaFileName: String?,
-    steamReloadNonce: Int,
-    hasBiometricSlot: Boolean,
-    biometricCapability: BiometricCapability,
-    hardwareTier: HardwareKeystoreTier,
-    settingsStatusMessage: String?,
-    settingsErrorMessage: String?,
-    settingsFeedbackNonce: Int,
     persistMutation: suspend () -> Unit,
     onCopySensitive: (label: String, secret: String) -> Unit,
     onEnrollBiometric: () -> Unit,
@@ -99,20 +86,23 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     onDismissMaFilePassphrase: () -> Unit,
 ) {
     entry<AuthenticatorKey> {
-        val handle = unlockedHandle ?: return@entry
+        val live = liveState.value
+        val handle = live.unlockedHandle ?: return@entry
         AuthenticatorTabScreen(
             controller = controller,
             handle = handle,
-            isScreenRecordingActive = isScreenRecordingActive,
+            isScreenRecordingActive = live.isScreenRecordingActive,
             persistMutation = persistMutation,
             onCopyCode = onCopySensitive,
             onOpenSteamGuard = { backStack.add(SteamKey) },
             onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
+            onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
         )
     }
 
     entry<SecurityCenterKey> {
-        val handle = unlockedHandle ?: return@entry
+        val live = liveState.value
+        val handle = live.unlockedHandle ?: return@entry
         SecurityCenterTabScreen(
             handle = handle,
             glassState = glassState,
@@ -123,7 +113,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     }
 
     entry<PasskeyManagerKey> {
-        val handle = unlockedHandle ?: return@entry
+        val live = liveState.value
+        val handle = live.unlockedHandle ?: return@entry
         PasskeyManagerScreen(
             handle = handle,
             persistMutation = persistMutation,
@@ -133,16 +124,17 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     }
 
     entry<SteamKey> {
-        val handle = unlockedHandle ?: return@entry
+        val live = liveState.value
+        val handle = live.unlockedHandle ?: return@entry
         val events = remember(handle) { MutableSharedFlow<SteamGuardEvent>(extraBufferCapacity = 16) }
-        LaunchedEffect(steamReloadNonce) {
-            if (steamReloadNonce > 0) events.tryEmit(SteamGuardEvent.RefreshAccounts)
+        LaunchedEffect(live.steamReloadNonce) {
+            if (live.steamReloadNonce > 0) events.tryEmit(SteamGuardEvent.RefreshAccounts)
         }
         val steamState = SteamGuardPresenter(handle = handle, events = events, onPersistMutation = persistMutation)
         SteamGuardScreen(
             state = steamState,
-            isScreenRecordingActive = isScreenRecordingActive,
-            pendingEncryptedMaFileName = pendingEncryptedMaFileName,
+            isScreenRecordingActive = live.isScreenRecordingActive,
+            pendingEncryptedMaFileName = live.pendingEncryptedMaFileName,
             onEvent = { events.tryEmit(it) },
             onCopyCode = { code -> onCopySensitive("Steam Guard", code) },
             onImportMaFileClick = onImportSteamMaFile,
@@ -154,7 +146,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     }
 
     entry<DedupKey> {
-        val handle = unlockedHandle ?: return@entry
+        val live = liveState.value
+        val handle = live.unlockedHandle ?: return@entry
         val events = remember(handle) { MutableSharedFlow<DedupEvent>(extraBufferCapacity = 16) }
         val dedupState = DedupPresenter(handle = handle, events = events, onPersistMutation = persistMutation)
         DedupScreen(
@@ -166,8 +159,10 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     }
 
     entry<SettingsKey> {
+        val live = liveState.value
+        val prefs = live.prefs
         var diagRefreshTick by remember { mutableIntStateOf(0) }
-        val preview = remember(diagRefreshTick) { diagnosticLog.exportText() }
+        val preview = remember(diagRefreshTick, live.settingsFeedbackNonce) { diagnosticLog.exportText() }
         val themeMode = runCatching { VetraThemeMode.valueOf(prefs.themeMode) }
             .getOrDefault(VetraThemeMode.SYSTEM)
         val colorPalette = runCatching { VetraColorPalette.valueOf(prefs.colorPalette) }
@@ -175,18 +170,18 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
 
         SettingsScreen(
             state = SettingsUiState(
-                hardwareKeystoreTier = hardwareTier,
-                biometricHardwareAvailable = biometricCapability.hardwareAvailable,
-                biometricSystemEnrolled = biometricCapability.systemEnrolled,
-                hasBiometricEnrolled = hasBiometricSlot,
-                isReadOnlyLegacyKdbx3 = unlockedHandle?.isReadOnlyLegacyKdbx3() ?: false,
+                hardwareKeystoreTier = live.hardwareTier,
+                biometricHardwareAvailable = live.biometricCapability.hardwareAvailable,
+                biometricSystemEnrolled = live.biometricCapability.systemEnrolled,
+                hasBiometricEnrolled = live.hasBiometricSlot,
+                isReadOnlyLegacyKdbx3 = live.unlockedHandle?.isReadOnlyLegacyKdbx3() ?: false,
                 screenCaptureProtectionEnabled = prefs.screenCaptureProtectionEnabled,
-                isScreenRecordingActive = isScreenRecordingActive,
+                isScreenRecordingActive = live.isScreenRecordingActive,
                 clipboardClearDelaySec = prefs.clipboardClearDelaySec,
                 autoLockBackgroundTimeoutSec = prefs.autoLockBackgroundTimeoutSec,
                 activeVaultName = prefs.boundVaultDisplayName,
                 boundSafUriDisplay = prefs.boundSafUri,
-                selectedRekeyKeyfileName = selectedKeyfileName,
+                selectedRekeyKeyfileName = live.selectedKeyfileName,
                 themeMode = themeMode,
                 amoledBlack = prefs.amoledBlack,
                 colorPalette = colorPalette,
@@ -196,9 +191,9 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 autofillSubdomainMatch = prefs.autofillSubdomainMatch,
                 autofillAutoCopyTotp = prefs.autofillAutoCopyTotp,
                 autofillExcludedPackages = prefs.autofillExcludedPackages,
-                statusMessage = settingsStatusMessage,
-                errorMessage = settingsErrorMessage,
-                feedbackNonce = settingsFeedbackNonce,
+                statusMessage = live.settingsStatusMessage,
+                errorMessage = live.settingsErrorMessage,
+                feedbackNonce = live.settingsFeedbackNonce,
                 diagnosticSizeBytes = diagnosticLog.currentSizeBytes(),
                 diagnosticPreviewText = preview,
             ),
@@ -242,6 +237,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     }
 
     entry<WalRecoveryKey> { key ->
+        val live = liveState.value
+        val prefs = live.prefs
         var walRecord by remember(key.vaultId) { mutableStateOf<WalRecord?>(null) }
         var reloadWalTick by remember { mutableIntStateOf(0) }
         var walSyncBusy by remember { mutableStateOf(false) }
@@ -275,7 +272,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 syncStatus = walRecord?.state,
                 isPrivateSpaceIsolated = walPrivateSpaceIsolated,
                 localSnapshotExists = localSnapshotExists,
-                isVaultUnlocked = unlockedHandle != null && !unlockedHandle.isLocked(),
+                isVaultUnlocked = live.unlockedHandle != null && !live.unlockedHandle.isLocked(),
                 isBusy = walSyncBusy,
                 statusMessage = walStatusMsg,
             ),

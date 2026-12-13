@@ -142,4 +142,12 @@
     <string name="history_urls_field">网址：%1$s</string>
     <string name="history_notes_field">备注：%1$s</string>
     <string name="history_has_password_field">包含密码：%1$s</string>
+    <string name="qr_mode_camera">扫码识别</string>
+    <string name="qr_mode_manual">手动输入</string>
+    <string name="qr_camera_permission_rationale">相机权限仅用于 100% 本地离线扫描二步验证二维码。</string>
+    <string name="qr_camera_grant">授予相机权限</string>
+    <string name="qr_pick_image">从相册选择二维码图片</string>
+    <string name="qr_image_not_found">所选图片中未识别到有效二维码</string>
+    <string name="edit_scan_qr">扫描 TOTP 二维码</string>
+    <string name="edit_add_custom_field_toggle">+ 添加自定义字段</string>
 </resources>

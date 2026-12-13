@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,14 +42,35 @@ import dev.tedbin.vetra.core.navigation.rememberSaveableVetraBackStack
 import dev.tedbin.vetra.core.navigation.sanitizeBackStackForLockState
 import dev.tedbin.vetra.core.navigation.showsTopLevelChrome
 import dev.tedbin.vetra.core.navigation.toTopLevelTabOrNull
+import dev.tedbin.vetra.core.session.HardwareKeystoreTier
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
 import dev.tedbin.vetra.core.session.VaultSessionController
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 
+internal data class VetraNavLiveState(
+    val unlockedHandle: VaultHandle?,
+    val prefs: VetraSecurityPreferences,
+    val isScreenRecordingActive: Boolean,
+    val selectedKeyfileName: String?,
+    val pendingEncryptedMaFileName: String?,
+    val steamReloadNonce: Int,
+    val attachmentReloadNonce: Int,
+    val hasBiometricSlot: Boolean,
+    val biometricCapability: BiometricCapability,
+    val hardwareTier: HardwareKeystoreTier,
+    val settingsStatusMessage: String?,
+    val settingsErrorMessage: String?,
+    val settingsFeedbackNonce: Int,
+    val isUnlocking: Boolean,
+    val unlockError: String?,
+    val twoPaneSelectedEntryUuid: String?,
+)
+
 /**
  * Navigation 3 host wiring Vetra's 4-Tab adaptive architecture, lock-state backstack
- * sanitization, and P0-3 SAF conflict alert banner.
+ * sanitization, reactive [VetraNavLiveState] observation inside cached NavEntries,
+ * and P0-3 SAF conflict alert banner.
  */
 @Composable
 fun VetraNavHost(
@@ -145,6 +167,29 @@ fun VetraNavHost(
         )
     }
 
+    // Wrap all dynamic state in rememberUpdatedState so cached NavDisplay entries
+    // immediately observe mutations without requiring a tab switch.
+    val liveState = rememberUpdatedState(
+        VetraNavLiveState(
+            unlockedHandle = unlockedHandle,
+            prefs = prefs,
+            isScreenRecordingActive = isScreenRecordingActive,
+            selectedKeyfileName = selectedKeyfileName,
+            pendingEncryptedMaFileName = pendingEncryptedMaFileName,
+            steamReloadNonce = steamReloadNonce,
+            attachmentReloadNonce = attachmentReloadNonce,
+            hasBiometricSlot = hasBiometricSlot,
+            biometricCapability = biometricCapability,
+            hardwareTier = hardwareTier,
+            settingsStatusMessage = settingsStatusMessage,
+            settingsErrorMessage = settingsErrorMessage,
+            settingsFeedbackNonce = settingsFeedbackNonce,
+            isUnlocking = isUnlocking,
+            unlockError = unlockError,
+            twoPaneSelectedEntryUuid = twoPaneSelectedEntryUuid,
+        ),
+    )
+
     val currentRoute = backStack.lastOrNull()
     val showChrome = isUnlocked && (currentRoute?.showsTopLevelChrome() == true)
     val isFullBleedScreen = currentRoute is UnlockKey
@@ -214,18 +259,10 @@ fun VetraNavHost(
                 entryProvider = entryProvider {
                     registerVetraVaultRoutes(
                         controller = controller,
-                        unlockedHandle = unlockedHandle,
+                        liveState = liveState,
                         backStack = backStack,
                         glassState = glassState,
                         scope = scope,
-                        prefs = prefs,
-                        isScreenRecordingActive = isScreenRecordingActive,
-                        selectedKeyfileName = selectedKeyfileName,
-                        hasBiometricSlot = hasBiometricSlot,
-                        isUnlocking = isUnlocking,
-                        unlockError = unlockError,
-                        attachmentReloadNonce = attachmentReloadNonce,
-                        twoPaneSelectedEntryUuid = twoPaneSelectedEntryUuid,
                         onSelectTwoPaneEntry = { twoPaneSelectedEntryUuid = it },
                         persistMutation = persistMutation,
                         onUnlockWithPassword = onUnlockWithPassword,
@@ -242,22 +279,11 @@ fun VetraNavHost(
 
                     registerVetraToolsAndSettingsRoutes(
                         controller = controller,
-                        unlockedHandle = unlockedHandle,
+                        liveState = liveState,
                         backStack = backStack,
                         glassState = glassState,
                         scope = scope,
                         diagnosticLog = diagnosticLog,
-                        prefs = prefs,
-                        isScreenRecordingActive = isScreenRecordingActive,
-                        selectedKeyfileName = selectedKeyfileName,
-                        pendingEncryptedMaFileName = pendingEncryptedMaFileName,
-                        steamReloadNonce = steamReloadNonce,
-                        hasBiometricSlot = hasBiometricSlot,
-                        biometricCapability = biometricCapability,
-                        hardwareTier = hardwareTier,
-                        settingsStatusMessage = settingsStatusMessage,
-                        settingsErrorMessage = settingsErrorMessage,
-                        settingsFeedbackNonce = settingsFeedbackNonce,
                         persistMutation = persistMutation,
                         onCopySensitive = onCopySensitive,
                         onEnrollBiometric = onEnrollBiometric,

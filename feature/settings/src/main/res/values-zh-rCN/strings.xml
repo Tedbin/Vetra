@@ -31,7 +31,7 @@
     <string name="settings_favicon_fetch_desc">仅通过 HTTPS 按需拉取并缓存于本地（默认关闭）</string>
 
     <string name="settings_section_security">安全与解锁</string>
-    <string name="settings_biometric_title">生物识别解锁（Class 3 CryptoObject）</string>
+    <string name="settings_biometric_title">生物识别解锁</string>
     <string name="settings_biometric_tier">硬件密钥库等级：%1$s</string>
     <string name="settings_biometric_enrolled">已为 %1$s 绑定</string>
     <string name="settings_biometric_not_enrolled">尚未绑定</string>
@@ -55,7 +55,7 @@
     <string name="settings_anti_surveillance_title">防偷窥与自动锁库</string>
     <string name="settings_screen_recording_active">录屏状态：正在录屏（敏感内容已遮蔽）</string>
     <string name="settings_screen_recording_armed">防录屏护盾：已启用（FLAG_SECURE）</string>
-    <string name="settings_clipboard_delay">剪贴板自动清空（EXTRA_IS_SENSITIVE）</string>
+    <string name="settings_clipboard_delay">剪贴板自动清空</string>
     <string name="settings_autolock_timeout">后台自动锁库超时</string>
     <string name="settings_timeout_immediate">立即锁库</string>
     <string name="settings_timeout_1m">1 分钟</string>
@@ -106,4 +106,5 @@
     <string name="settings_export_kdbx_desc">导出标准 KeePass 2 / KDBX 4.1 备份文件</string>
     <string name="settings_switch_vault_desc">通过系统文件选择器打开或绑定外部 .kdbx 库</string>
     <string name="settings_diagnostics_cleared">已清空诊断日志</string>
+    <string name="settings_biometric_tier_unavailable">不可用</string>
 </resources>

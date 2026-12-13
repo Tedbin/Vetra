@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_back">Back</string>
+    <string name="steam_title">Steam Guard</string>
+    <string name="steam_align_time">Align Steam Time</string>
+    <string name="steam_import_short">Import</string>
+    <string name="steam_import_mafile">Import .maFile</string>
+    <string name="steam_export_mafile">Export .maFile</string>
+    <string name="steam_empty_title">No Steam Guard Accounts</string>
+    <string name="steam_empty_desc">Import a plaintext SDA, encrypted SDA, or Monica .maFile backup to generate Steam Guard codes and approve trades.</string>
+    <string name="steam_remaining_offset">Remaining: %1$ds · Offset: %2$ds</string>
+    <string name="steam_copy_code">Copy Code</string>
+    <string name="steam_confirmations">Confirmations</string>
+    <string name="steam_qr_login">QR Login</string>
+    <string name="steam_tokens">Session Tokens</string>
+    <string name="steam_allow">Allow</string>
+    <string name="steam_reject">Reject</string>
+    <string name="steam_qr_dialog_title">Steam QR Login Approval</string>
+    <string name="steam_qr_dialog_label">Steam QR Challenge URI (https://s.team/q/...)</string>
+    <string name="steam_qr_approve">Sign &amp; Approve</string>
+    <string name="steam_token_dialog_title">Update Steam Session Tokens</string>
+    <string name="steam_access_token">Access Token (optional)</string>
+    <string name="steam_refresh_token">Refresh Token (optional)</string>
+    <string name="steam_passphrase_title">Encrypted .maFile Passphrase</string>
+    <string name="steam_passphrase_desc">Enter passphrase to decrypt %1$s:</string>
+    <string name="steam_passphrase_label">SDA Passphrase</string>
+    <string name="steam_save">Save</string>
+    <string name="steam_cancel">Cancel</string>
+</resources>

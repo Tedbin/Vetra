@@ -1,24 +1,33 @@
 package dev.tedbin.vetra.feature.steam
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,14 +37,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
+import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraOtpCountdownRing
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SteamGuardScreen(
     state: SteamGuardUiState,
@@ -56,44 +71,79 @@ fun SteamGuardScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedButton(onClick = onBackClick) { Text("Back") }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    enabled = !state.isBusy,
-                    onClick = { onEvent(SteamGuardEvent.AlignSteamTime) },
-                ) { Text("Align Time") }
-                Button(onClick = onImportMaFileClick) { Text("Import .maFile") }
+            FilledTonalIconButton(onClick = onBackClick) {
+                Icon(
+                    imageVector = VetraIcons.Back,
+                    contentDescription = stringResource(R.string.steam_back),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Text(
+                text = stringResource(R.string.steam_title),
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            FilledTonalIconButton(
+                enabled = !state.isBusy,
+                onClick = { onEvent(SteamGuardEvent.AlignSteamTime) },
+            ) {
+                Icon(
+                    imageVector = VetraActionIcons.Sync,
+                    contentDescription = stringResource(R.string.steam_align_time),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Button(onClick = onImportMaFileClick) {
+                Text(stringResource(R.string.steam_import_short), maxLines = 1)
             }
         }
 
-        Text(
-            text = "Steam Guard",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { heading() },
-        )
-
-        if (state.statusMessage != null) {
-            Text(state.statusMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        state.statusMessage?.let { msg ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
         }
-        if (state.errorMessage != null) {
-            Text(
-                text = state.errorMessage,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
+        state.errorMessage?.let { err ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = err,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
         }
 
         if (state.accounts.isEmpty()) {
-            Text(
-                text = "No Steam Guard accounts imported yet. Import a plaintext SDA, encrypted SDA, or Monica .maFile.",
-                style = MaterialTheme.typography.bodyMedium,
+            VetraEmptyStateCard(
+                icon = VetraIcons.Authenticator,
+                title = stringResource(R.string.steam_empty_title),
+                subtitle = stringResource(R.string.steam_empty_desc),
+                actionLabel = stringResource(R.string.steam_import_mafile),
+                onActionClick = onImportMaFileClick,
             )
         } else {
             Row(
@@ -112,21 +162,27 @@ fun SteamGuardScreen(
             val selected = state.accounts.firstOrNull { it.entryUuid == state.selectedEntryUuid }
             val otp = selected?.let { state.codeByEntryUuid[it.entryUuid] }
             if (selected != null) {
-                Card(
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 1.dp,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(selected.accountName.ifBlank { selected.steamId }, style = MaterialTheme.typography.titleMedium)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = selected.accountName.ifBlank { selected.steamId },
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
                                 val displayCode = if (isScreenRecordingActive) "•••••" else (otp?.code ?: "-----")
                                 Text(
                                     text = displayCode,
@@ -134,8 +190,13 @@ fun SteamGuardScreen(
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                                 Text(
-                                    text = "Remaining: ${otp?.remainingSec ?: 0}s | Offset: ${state.timeOffsetSec}s",
+                                    text = stringResource(
+                                        R.string.steam_remaining_offset,
+                                        otp?.remainingSec ?: 0,
+                                        state.timeOffsetSec,
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             if (otp != null) {
@@ -145,29 +206,31 @@ fun SteamGuardScreen(
                                 )
                             }
                         }
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (!isScreenRecordingActive && otp != null) {
-                                Button(onClick = { onCopyCode(otp.code) }) { Text("Copy Code") }
+                                Button(onClick = { onCopyCode(otp.code) }) {
+                                    Text(stringResource(R.string.steam_copy_code))
+                                }
                             }
                             OutlinedButton(
                                 enabled = !state.isBusy,
                                 onClick = { onEvent(SteamGuardEvent.RefreshConfirmations) },
-                            ) { Text("Confirmations") }
+                            ) { Text(stringResource(R.string.steam_confirmations)) }
                             OutlinedButton(
                                 enabled = !state.isBusy,
                                 onClick = { showQrLoginDialog = true },
-                            ) { Text("QR Login") }
+                            ) { Text(stringResource(R.string.steam_qr_login)) }
                             OutlinedButton(
                                 enabled = !state.isBusy,
                                 onClick = { showTokenDialog = true },
-                            ) { Text("Tokens") }
+                            ) { Text(stringResource(R.string.steam_tokens)) }
                             OutlinedButton(
                                 enabled = !state.isBusy,
                                 onClick = { onExportMaFileClick(selected.entryUuid) },
-                            ) { Text("Export .maFile") }
+                            ) { Text(stringResource(R.string.steam_export_mafile)) }
                         }
                     }
                 }
@@ -178,9 +241,12 @@ fun SteamGuardScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.confirmations, key = { it.id }) { item ->
-                    Card(
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 1.dp,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
@@ -194,15 +260,16 @@ fun SteamGuardScreen(
                                 Button(
                                     enabled = !state.isBusy,
                                     onClick = { onEvent(SteamGuardEvent.RespondConfirmation(item, allow = true)) },
-                                ) { Text("Allow") }
+                                ) { Text(stringResource(R.string.steam_allow)) }
                                 OutlinedButton(
                                     enabled = !state.isBusy,
                                     onClick = { onEvent(SteamGuardEvent.RespondConfirmation(item, allow = false)) },
-                                ) { Text("Reject") }
+                                ) { Text(stringResource(R.string.steam_reject)) }
                             }
                         }
                     }
                 }
+                item { Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp)) }
             }
         }
     }
@@ -210,15 +277,12 @@ fun SteamGuardScreen(
     if (showQrLoginDialog) {
         val qrState = remember { TextFieldState() }
         AlertDialog(
-            onDismissRequest = {
-                qrState.clearText()
-                showQrLoginDialog = false
-            },
-            title = { Text("Steam QR Login Approval") },
+            onDismissRequest = { qrState.clearText(); showQrLoginDialog = false },
+            title = { Text(stringResource(R.string.steam_qr_dialog_title)) },
             text = {
                 VetraSecurePasswordField(
                     state = qrState,
-                    label = "Steam QR Challenge URI (https://s.team/q/...)",
+                    label = stringResource(R.string.steam_qr_dialog_label),
                     isScreenRecordingActive = isScreenRecordingActive,
                 )
             },
@@ -230,15 +294,12 @@ fun SteamGuardScreen(
                         showQrLoginDialog = false
                         onEvent(SteamGuardEvent.SignQrLoginChallenge(chars))
                     },
-                ) { Text("Sign & Approve") }
+                ) { Text(stringResource(R.string.steam_qr_approve)) }
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        qrState.clearText()
-                        showQrLoginDialog = false
-                    },
-                ) { Text("Cancel") }
+                TextButton(onClick = { qrState.clearText(); showQrLoginDialog = false }) {
+                    Text(stringResource(R.string.steam_cancel))
+                }
             },
         )
     }
@@ -247,22 +308,18 @@ fun SteamGuardScreen(
         val accessState = remember { TextFieldState() }
         val refreshState = remember { TextFieldState() }
         AlertDialog(
-            onDismissRequest = {
-                accessState.clearText()
-                refreshState.clearText()
-                showTokenDialog = false
-            },
-            title = { Text("Update Steam Session Tokens") },
+            onDismissRequest = { accessState.clearText(); refreshState.clearText(); showTokenDialog = false },
+            title = { Text(stringResource(R.string.steam_token_dialog_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     VetraSecurePasswordField(
                         state = accessState,
-                        label = "Access Token (optional)",
+                        label = stringResource(R.string.steam_access_token),
                         isScreenRecordingActive = isScreenRecordingActive,
                     )
                     VetraSecurePasswordField(
                         state = refreshState,
-                        label = "Refresh Token (optional)",
+                        label = stringResource(R.string.steam_refresh_token),
                         isScreenRecordingActive = isScreenRecordingActive,
                     )
                 }
@@ -277,16 +334,12 @@ fun SteamGuardScreen(
                         showTokenDialog = false
                         onEvent(SteamGuardEvent.UpdateSessionTokens(accessChars, refreshChars))
                     },
-                ) { Text("Save") }
+                ) { Text(stringResource(R.string.steam_save)) }
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        accessState.clearText()
-                        refreshState.clearText()
-                        showTokenDialog = false
-                    },
-                ) { Text("Cancel") }
+                TextButton(onClick = { accessState.clearText(); refreshState.clearText(); showTokenDialog = false }) {
+                    Text(stringResource(R.string.steam_cancel))
+                }
             },
         )
     }
@@ -294,20 +347,17 @@ fun SteamGuardScreen(
     if (pendingEncryptedMaFileName != null) {
         val passphraseState = remember(pendingEncryptedMaFileName) { TextFieldState() }
         AlertDialog(
-            onDismissRequest = {
-                passphraseState.clearText()
-                onDismissMaFilePassphrase()
-            },
-            title = { Text("Encrypted .maFile Passphrase") },
+            onDismissRequest = { passphraseState.clearText(); onDismissMaFilePassphrase() },
+            title = { Text(stringResource(R.string.steam_passphrase_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Enter passphrase to decrypt $pendingEncryptedMaFileName:",
+                        text = stringResource(R.string.steam_passphrase_desc, pendingEncryptedMaFileName),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     VetraSecurePasswordField(
                         state = passphraseState,
-                        label = "SDA Passphrase",
+                        label = stringResource(R.string.steam_passphrase_label),
                         isScreenRecordingActive = isScreenRecordingActive,
                     )
                 }
@@ -319,15 +369,12 @@ fun SteamGuardScreen(
                         passphraseState.clearText()
                         onSubmitMaFilePassphrase(chars)
                     },
-                ) { Text("Import") }
+                ) { Text(stringResource(R.string.steam_import_short)) }
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        passphraseState.clearText()
-                        onDismissMaFilePassphrase()
-                    },
-                ) { Text("Cancel") }
+                TextButton(onClick = { passphraseState.clearText(); onDismissMaFilePassphrase() }) {
+                    Text(stringResource(R.string.steam_cancel))
+                }
             },
         )
     }

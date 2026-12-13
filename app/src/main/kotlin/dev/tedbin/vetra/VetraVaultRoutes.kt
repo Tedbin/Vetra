@@ -10,6 +10,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,8 +32,6 @@ import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.UnlockKey
 import dev.tedbin.vetra.core.navigation.VaultListKey
 import dev.tedbin.vetra.core.navigation.VetraRoute
-import dev.tedbin.vetra.core.session.VetraSecurityPreferences
-import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.feature.vault.EntryDetailEvent
 import dev.tedbin.vetra.feature.vault.EntryDetailPresenter
 import dev.tedbin.vetra.feature.vault.EntryDetailScreen
@@ -56,18 +55,10 @@ import kotlinx.coroutines.withContext
  */
 internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
     controller: VetraVaultController,
-    unlockedHandle: VaultHandle?,
+    liveState: State<VetraNavLiveState>,
     backStack: MutableList<VetraRoute>,
     glassState: VetraGlassState,
     scope: CoroutineScope,
-    prefs: VetraSecurityPreferences,
-    isScreenRecordingActive: Boolean,
-    selectedKeyfileName: String?,
-    hasBiometricSlot: Boolean,
-    isUnlocking: Boolean,
-    unlockError: String?,
-    attachmentReloadNonce: Int,
-    twoPaneSelectedEntryUuid: String?,
     onSelectTwoPaneEntry: (String?) -> Unit,
     persistMutation: suspend () -> Unit,
     onUnlockWithPassword: (CharArray) -> Unit,
@@ -82,15 +73,16 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
     onPreviewAttachment: (entryUuid: String, attachmentName: String) -> Unit,
 ) {
     entry<UnlockKey> {
+        val live = liveState.value
         VaultUnlockScreen(
             glassState = glassState,
-            activeVaultName = prefs.boundVaultDisplayName,
-            boundSafUriDisplay = prefs.boundSafUri,
-            selectedKeyfileName = selectedKeyfileName,
-            isUnlocking = isUnlocking,
-            errorMessage = unlockError,
-            hasBiometricSlot = hasBiometricSlot,
-            isScreenRecordingActive = isScreenRecordingActive,
+            activeVaultName = live.prefs.boundVaultDisplayName,
+            boundSafUriDisplay = live.prefs.boundSafUri,
+            selectedKeyfileName = live.selectedKeyfileName,
+            isUnlocking = live.isUnlocking,
+            errorMessage = live.unlockError,
+            hasBiometricSlot = live.hasBiometricSlot,
+            isScreenRecordingActive = live.isScreenRecordingActive,
             onUnlockWithPassword = onUnlockWithPassword,
             onUnlockWithBiometric = onUnlockWithBiometric,
             onPickKeyfile = onPickKeyfile,
@@ -101,7 +93,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
     }
 
     entry<VaultListKey> {
-        val handle = unlockedHandle ?: return@entry
+        val live = liveState.value
+        val handle = live.unlockedHandle ?: return@entry
         val listEvents = remember(handle) { MutableSharedFlow<VaultListEvent>(extraBufferCapacity = 16) }
         val listState = VaultListPresenter(
             handle = handle,
@@ -137,12 +130,12 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                         backStack.clear()
                         backStack.add(SettingsKey)
                     },
-                    isScreenRecordingActive = isScreenRecordingActive,
+                    isScreenRecordingActive = live.isScreenRecordingActive,
                     onCopySensitive = onCopySensitive,
                 )
             },
             detailPane = {
-                val selected = twoPaneSelectedEntryUuid
+                val selected = live.twoPaneSelectedEntryUuid
                 if (selected == null) {
                     Box(
                         modifier = Modifier.fillMaxSize().padding(32.dp),
@@ -175,8 +168,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                     val detailEvents = remember(handle, selected) {
                         MutableSharedFlow<EntryDetailEvent>(extraBufferCapacity = 16)
                     }
-                    LaunchedEffect(attachmentReloadNonce) {
-                        if (attachmentReloadNonce > 0) detailEvents.tryEmit(EntryDetailEvent.Reload)
+                    LaunchedEffect(live.attachmentReloadNonce) {
+                        if (live.attachmentReloadNonce > 0) detailEvents.tryEmit(EntryDetailEvent.Reload)
                     }
                     val detailState = EntryDetailPresenter(
                         entryUuid = selected,
@@ -200,7 +193,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                     }
                     EntryDetailScreen(
                         state = detailState,
-                        isScreenRecordingActive = isScreenRecordingActive,
+                        isScreenRecordingActive = live.isScreenRecordingActive,
                         onEvent = { detailEvents.tryEmit(it) },
                         onEditClick = { uuid ->
                             backStack.add(EntryEditKey(uuid, detailState.detail?.summary?.groupUuid))
@@ -216,12 +209,13 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
     }
 
     entry<EntryDetailKey> { key ->
-        val handle = unlockedHandle ?: return@entry
+        val live = liveState.value
+        val handle = live.unlockedHandle ?: return@entry
         val events = remember(handle, key.entryUuid) {
             MutableSharedFlow<EntryDetailEvent>(extraBufferCapacity = 16)
         }
-        LaunchedEffect(attachmentReloadNonce) {
-            if (attachmentReloadNonce > 0) events.tryEmit(EntryDetailEvent.Reload)
+        LaunchedEffect(live.attachmentReloadNonce) {
+            if (live.attachmentReloadNonce > 0) events.tryEmit(EntryDetailEvent.Reload)
         }
         val detailState = EntryDetailPresenter(
             entryUuid = key.entryUuid,
@@ -236,7 +230,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
         }
         EntryDetailScreen(
             state = detailState,
-            isScreenRecordingActive = isScreenRecordingActive,
+            isScreenRecordingActive = live.isScreenRecordingActive,
             onEvent = { events.tryEmit(it) },
             onEditClick = { uuid ->
                 backStack.add(EntryEditKey(uuid, detailState.detail?.summary?.groupUuid))
@@ -249,7 +243,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
     }
 
     entry<EntryEditKey> { key ->
-        val handle = unlockedHandle ?: return@entry
+        val live = liveState.value
+        val handle = live.unlockedHandle ?: return@entry
         val events = remember(handle, key.entryUuid) {
             MutableSharedFlow<EntryEditEvent>(extraBufferCapacity = 16)
         }
@@ -278,7 +273,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             defaultGroupUuid = key.groupUuid ?: existing?.summary?.groupUuid ?: "",
             availableGroups = groups,
             existingDetail = existing,
-            isScreenRecordingActive = isScreenRecordingActive,
+            isScreenRecordingActive = live.isScreenRecordingActive,
             state = editState,
             onEvent = { events.tryEmit(it) },
             onCancelClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },

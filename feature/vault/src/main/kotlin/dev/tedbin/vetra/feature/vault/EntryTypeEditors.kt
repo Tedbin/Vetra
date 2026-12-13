@@ -3,6 +3,8 @@ package dev.tedbin.vetra.feature.vault
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +16,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import dev.tedbin.vetra.core.designsystem.VetraIcons
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -217,7 +223,7 @@ internal fun EntryIconPickerRow(
                 FilterChip(
                     selected = selectedIconKey == key,
                     onClick = { onSelectIconKey(key) },
-                    label = { Text("${meta.glyph} ${meta.label}") },
+                    label = { Text(meta.glyph) },
                 )
             }
         }
@@ -227,6 +233,7 @@ internal fun EntryIconPickerRow(
 /**
  * Entry expiration quick selector (Never / 30d / 90d / 365d).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EntryExpirySelectorRow(
     expiryDaysOption: Int,
@@ -234,9 +241,10 @@ internal fun EntryExpirySelectorRow(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(stringResource(R.string.edit_expiry_label), style = MaterialTheme.typography.labelMedium)
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             listOf(
                 0 to R.string.edit_expiry_never,
@@ -331,5 +339,35 @@ internal fun CustomFieldsEditorSection(
                 onNewFieldKeyChange("")
             },
         ) { Text(stringResource(R.string.edit_add_custom_field)) }
+    }
+}
+
+@Composable
+internal fun EntryTotpQrInputRow(
+    totpState: TextFieldState,
+    enabled: Boolean,
+    isScreenRecordingActive: Boolean,
+    onOpenScanner: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        VetraSecurePasswordField(
+            state = totpState,
+            label = stringResource(R.string.edit_totp_label),
+            enabled = enabled,
+            isScreenRecordingActive = isScreenRecordingActive,
+            revealLabel = stringResource(R.string.detail_reveal),
+            hideLabel = stringResource(R.string.detail_hide),
+            modifier = Modifier.weight(1f),
+        )
+        FilledTonalIconButton(enabled = enabled, onClick = onOpenScanner) {
+            Icon(
+                imageVector = VetraIcons.QrCode,
+                contentDescription = stringResource(R.string.edit_scan_qr),
+            )
+        }
     }
 }

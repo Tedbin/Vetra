@@ -333,7 +333,7 @@ class MainActivity(
                     isUnlockingState.value = true
                     unlockErrorState.value = null
                     controller.unlockWithBiometricCipher(cipher)
-                        .onFailure { err -> unlockErrorState.value = err.message ?: "Biometric unlock failed" }
+                        .onFailure { err -> unlockErrorState.value = VetraBiometricHelper.friendlyErrorMessage(this@MainActivity, err) }
                     isUnlockingState.value = false
                 }
             },
@@ -371,7 +371,7 @@ class MainActivity(
             handle = handle,
             onSuccess = { tier ->
                 biometricRefreshNonce.intValue += 1
-                postSettingsStatus(getString(R.string.settings_feedback_biometric_enrolled, tier.name))
+                postSettingsStatus(getString(R.string.settings_feedback_biometric_enrolled, VetraBiometricHelper.friendlyTierName(this, tier)))
             },
             onError = { msg -> postSettingsError(msg) },
         )

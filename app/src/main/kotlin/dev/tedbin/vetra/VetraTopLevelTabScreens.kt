@@ -19,6 +19,9 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -40,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraOtpCountdownRing
@@ -52,6 +56,7 @@ import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
+import dev.tedbin.vetra.core.model.PasskeyMatch
 import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.feature.vault.QrScannerSheet
@@ -62,8 +67,9 @@ import kotlinx.coroutines.withContext
 import java.net.URLDecoder
 
 /**
- * Top-level Authenticator tab inspired by Ente Auth / Aegis, backed by live Rust TOTP +
- * Steam Guard batch computation and offline `otpauth://` & `otpauth-migration://` import.
+ * Unified Authenticator & Passkey management tab:
+ * - Segment 0: Live TOTP & Steam Guard codes with offline CameraX/ZXing QR scanning.
+ * - Segment 1: Vault-wide Passkey (`KPEX_PASSKEY_*`) management in the same tab.
  */
 @Composable
 internal fun AuthenticatorTabScreen(
@@ -74,28 +80,35 @@ internal fun AuthenticatorTabScreen(
     onCopyCode: (label: String, code: String) -> Unit,
     onOpenSteamGuard: () -> Unit,
     onOpenEntry: (String) -> Unit,
+    onOpenCredentialProviderSettings: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = rememberVetraHaptics()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val copiedMsg = stringResource(R.string.authenticator_copied)
+    val passkeyDeletedMsg = stringResource(R.string.authenticator_passkey_deleted)
     val extendedColors = LocalVetraExtendedColors.current
 
+    var activeSegment by remember { mutableIntStateOf(0) } // 0 = TOTP/Steam, 1 = Passkeys
     var filter by remember { mutableStateOf("ALL") }
     var entries by remember { mutableStateOf<List<EntrySummary>>(emptyList()) }
+    var passkeys by remember { mutableStateOf<List<PasskeyMatch>>(emptyList()) }
     var otpByUuid by remember { mutableStateOf<Map<String, OtpCodeSnapshot>>(emptyMap()) }
     var reloadNonce by remember { mutableIntStateOf(0) }
+    var isDeletingPasskey by remember { mutableStateOf(false) }
     var showQrSheet by remember { mutableStateOf(false) }
     var qrStatus by remember { mutableStateOf<String?>(null) }
     var qrError by remember { mutableStateOf<String?>(null) }
+    val isReadOnly = remember(handle) { runCatching { handle.isReadOnlyLegacyKdbx3() }.getOrDefault(false) }
 
     LaunchedEffect(handle, reloadNonce) {
-        entries = withContext(Dispatchers.IO) {
-            runCatching {
+        withContext(Dispatchers.IO) {
+            entries = runCatching {
                 handle.listEntries(includeRecycleBin = false)
                     .filter { it.hasTotp || it.kind == EntryKind.SteamGuard }
             }.getOrDefault(emptyList())
+            passkeys = runCatching { handle.listAllPasskeys() }.getOrDefault(emptyList())
         }
     }
 
@@ -143,176 +156,236 @@ internal fun AuthenticatorTabScreen(
                         style = MaterialTheme.typography.headlineMedium,
                         modifier = Modifier.semantics { heading() },
                     )
-                    if (entries.isNotEmpty()) {
-                        VetraStatusPill(text = "${entries.size}")
+                    val totalBadge = if (activeSegment == 0) entries.size else passkeys.size
+                    if (totalBadge > 0) {
+                        VetraStatusPill(text = "$totalBadge")
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalIconButton(
-                        onClick = {
+                    if (activeSegment == 0) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                qrStatus = null
+                                qrError = null
+                                showQrSheet = true
+                            },
+                        ) {
+                            Icon(
+                                imageVector = VetraIcons.QrCode,
+                                contentDescription = stringResource(R.string.authenticator_import_qr),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        FilledTonalIconButton(onClick = onOpenSteamGuard) {
+                            Icon(
+                                imageVector = VetraIcons.Key,
+                                contentDescription = stringResource(R.string.authenticator_open_steam_guard),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    } else {
+                        FilledTonalIconButton(onClick = onOpenCredentialProviderSettings) {
+                            Icon(
+                                imageVector = VetraActionIcons.Tune,
+                                contentDescription = stringResource(R.string.authenticator_passkey_open_settings),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = activeSegment == 0,
+                    onClick = { activeSegment = 0 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                ) {
+                    Text(stringResource(R.string.authenticator_segment_otp, entries.size))
+                }
+                SegmentedButton(
+                    selected = activeSegment == 1,
+                    onClick = { activeSegment = 1 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                ) {
+                    Text(stringResource(R.string.authenticator_segment_passkeys, passkeys.size))
+                }
+            }
+
+            if (activeSegment == 1) {
+                AuthenticatorPasskeySection(
+                    passkeys = passkeys,
+                    isReadOnly = isReadOnly,
+                    isBusy = isDeletingPasskey,
+                    onOpenEntry = onOpenEntry,
+                    onDeletePasskey = { target ->
+                        scope.launch {
+                            isDeletingPasskey = true
+                            runCatching {
+                                withContext(Dispatchers.IO) { handle.deletePasskey(target.entryUuid) }
+                                persistMutation()
+                                reloadNonce += 1
+                                snackbarHostState.showSnackbar(passkeyDeletedMsg)
+                            }.onFailure { err ->
+                                snackbarHostState.showSnackbar(err.message ?: "Delete failed")
+                            }
+                            isDeletingPasskey = false
+                        }
+                    },
+                    onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        Triple("ALL", R.string.authenticator_filter_all, entries.size),
+                        Triple("TOTP", R.string.authenticator_filter_totp, totpCount),
+                        Triple("STEAM", R.string.authenticator_filter_steam, steamCount),
+                    ).forEach { (key, resId, count) ->
+                        FilterChip(
+                            selected = filter == key,
+                            onClick = { filter = key },
+                            label = { Text("${stringResource(resId)} · $count") },
+                        )
+                    }
+                }
+
+                if (filtered.isEmpty()) {
+                    VetraEmptyStateCard(
+                        icon = VetraIcons.Authenticator,
+                        title = stringResource(R.string.authenticator_empty_title),
+                        subtitle = stringResource(R.string.authenticator_empty),
+                        actionLabel = stringResource(R.string.authenticator_import_qr),
+                        onActionClick = {
                             qrStatus = null
                             qrError = null
                             showQrSheet = true
                         },
-                    ) {
-                        Icon(
-                            imageVector = VetraIcons.QrCode,
-                            contentDescription = stringResource(R.string.authenticator_import_qr),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    FilledTonalIconButton(onClick = onOpenSteamGuard) {
-                        Icon(
-                            imageVector = VetraIcons.Key,
-                            contentDescription = stringResource(R.string.authenticator_open_steam_guard),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    Triple("ALL", R.string.authenticator_filter_all, entries.size),
-                    Triple("TOTP", R.string.authenticator_filter_totp, totpCount),
-                    Triple("STEAM", R.string.authenticator_filter_steam, steamCount),
-                ).forEach { (key, resId, count) ->
-                    FilterChip(
-                        selected = filter == key,
-                        onClick = { filter = key },
-                        label = { Text("${stringResource(resId)} · $count") },
                     )
-                }
-            }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        itemsIndexed(filtered, key = { _, item -> item.uuid }) { idx, entry ->
+                            val snap = otpByUuid[entry.uuid]
+                            val code = snap?.code.orEmpty()
+                            val remaining = snap?.remainingSec ?: 30
+                            val isWarning = remaining in 1..5
+                            val isSteam = entry.kind == EntryKind.SteamGuard
+                            val displayCode = if (isScreenRecordingActive) "••••••" else formatOtpCode(code)
+                            val avatarChar = entry.title.firstOrNull()?.uppercaseChar()?.toString() ?: "T"
 
-            if (filtered.isEmpty()) {
-                VetraEmptyStateCard(
-                    icon = VetraIcons.Authenticator,
-                    title = stringResource(R.string.authenticator_empty_title),
-                    subtitle = stringResource(R.string.authenticator_empty),
-                    actionLabel = stringResource(R.string.authenticator_import_qr),
-                    onActionClick = {
-                        qrStatus = null
-                        qrError = null
-                        showQrSheet = true
-                    },
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    itemsIndexed(filtered, key = { _, item -> item.uuid }) { idx, entry ->
-                        val snap = otpByUuid[entry.uuid]
-                        val code = snap?.code.orEmpty()
-                        val remaining = snap?.remainingSec ?: 30
-                        val isWarning = remaining in 1..5
-                        val isSteam = entry.kind == EntryKind.SteamGuard
-                        val displayCode = if (isScreenRecordingActive) "••••••" else formatOtpCode(code)
-                        val avatarChar = entry.title.firstOrNull()?.uppercaseChar()?.toString() ?: "T"
-
-                        VetraSegmentedCard(
-                            index = idx,
-                            count = filtered.size,
-                            onClick = {
-                                if (code.isNotBlank()) {
-                                    haptics.confirm()
-                                    onCopyCode(entry.title, code)
-                                    scope.launch { snackbarHostState.showSnackbar("$copiedMsg · ${entry.title}") }
-                                } else {
-                                    onOpenEntry(entry.uuid)
-                                }
-                            },
-                            contentPadding = 16.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            VetraSegmentedCard(
+                                index = idx,
+                                count = filtered.size,
+                                onClick = {
+                                    if (code.isNotBlank()) {
+                                        haptics.confirm()
+                                        onCopyCode(entry.title, code)
+                                        scope.launch { snackbarHostState.showSnackbar("$copiedMsg · ${entry.title}") }
+                                    } else {
+                                        onOpenEntry(entry.uuid)
+                                    }
+                                },
+                                contentPadding = 16.dp,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (isSteam) {
-                                                MaterialTheme.colorScheme.tertiaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            },
-                                        ),
-                                    contentAlignment = Alignment.Center,
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        text = if (isSteam) "S" else avatarChar,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = if (isSteam) {
-                                            MaterialTheme.colorScheme.onTertiaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        },
-                                    )
-                                }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (isSteam) {
+                                                    MaterialTheme.colorScheme.tertiaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            text = entry.title,
+                                            text = if (isSteam) "S" else avatarChar,
                                             style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
+                                            color = if (isSteam) {
+                                                MaterialTheme.colorScheme.onTertiaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            },
                                         )
-                                        if (isSteam) {
-                                            VetraStatusPill(
-                                                text = "Steam",
-                                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = entry.title,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (isSteam) {
+                                                VetraStatusPill(
+                                                    text = "Steam",
+                                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                )
+                                            }
+                                        }
+                                        if (entry.subtitle.isNotBlank()) {
+                                            Text(
+                                                text = entry.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Text(
+                                            text = displayCode.ifBlank { "••• •••" },
+                                            style = VetraSecretTypography.otpHero,
+                                            color = if (isWarning) extendedColors.warning else MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        VetraOtpCountdownRing(
+                                            remainingSeconds = remaining.coerceAtLeast(0),
+                                            periodSeconds = (snap?.periodSec ?: 30).coerceAtLeast(1),
+                                        )
+                                        FilledTonalIconButton(
+                                            onClick = {
+                                                if (code.isNotBlank()) {
+                                                    haptics.confirm()
+                                                    onCopyCode(entry.title, code)
+                                                    scope.launch { snackbarHostState.showSnackbar("$copiedMsg · ${entry.title}") }
+                                                }
+                                            },
+                                            modifier = Modifier.size(34.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = VetraIcons.Copy,
+                                                contentDescription = copiedMsg,
+                                                modifier = Modifier.size(16.dp),
                                             )
                                         }
                                     }
-                                    if (entry.subtitle.isNotBlank()) {
-                                        Text(
-                                            text = entry.subtitle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = displayCode.ifBlank { "--- ---" },
-                                        style = VetraSecretTypography.otpHero,
-                                        color = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    if (snap != null) {
-                                        VetraOtpCountdownRing(
-                                            remainingSeconds = snap.remainingSec.coerceAtLeast(0),
-                                            periodSeconds = snap.periodSec.coerceAtLeast(1),
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = VetraIcons.Copy,
-                                        contentDescription = copiedMsg,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp),
-                                    )
                                 }
                             }
                         }
+                        item { Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp)) }
                     }
-                    item { Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp)) }
                 }
             }
         }
@@ -331,63 +404,19 @@ internal fun AuthenticatorTabScreen(
             isScreenRecordingActive = isScreenRecordingActive,
             statusMessage = qrStatus,
             errorMessage = qrError,
-            onSubmitUri = { uriChars ->
+            onSubmitUri = { chars ->
                 scope.launch {
-                    val uriBytes = uriChars.toZeroizableUtf8Bytes()
-                    uriChars.fill('\u0000')
-                    try {
-                        val imported = withContext(Dispatchers.IO) {
-                            val rootGroupUuid = handle.listGroups().firstOrNull { !it.isRecycleBin }?.uuid.orEmpty()
-                            val prefix = String(uriBytes.copyOf(minOf(uriBytes.size, 32)), Charsets.UTF_8)
-                            when {
-                                prefix.startsWith("otpauth-migration://", ignoreCase = true) -> {
-                                    val accounts = controller.vaultEngine.parseOtpauthMigrationUri(uriBytes)
-                                    var count = 0
-                                    try {
-                                        accounts.forEach { acc ->
-                                            val label = acc.issuer.ifBlank { acc.accountName.ifBlank { "Imported TOTP" } }
-                                            handle.createEntry(
-                                                EntryDraft(
-                                                    groupUuid = rootGroupUuid,
-                                                    kind = EntryKind.TotpOnly,
-                                                    title = label,
-                                                    username = acc.accountName,
-                                                    totpUriUtf8 = acc.otpauthUriUtf8,
-                                                ),
-                                            )
-                                            count += 1
-                                        }
-                                    } finally {
-                                        accounts.forEach { it.otpauthUriUtf8.fill(0) }
-                                    }
-                                    count
-                                }
-                                prefix.startsWith("otpauth://", ignoreCase = true) -> {
-                                    val (parsedTitle, parsedUser) = parseOtpauthLabelFromNonSecretPath(uriBytes)
-                                    handle.createEntry(
-                                        EntryDraft(
-                                            groupUuid = rootGroupUuid,
-                                            kind = EntryKind.TotpOnly,
-                                            title = parsedTitle,
-                                            username = parsedUser,
-                                            totpUriUtf8 = uriBytes,
-                                        ),
-                                    )
-                                    1
-                                }
-                                else -> throw IllegalArgumentException("Unsupported URI scheme. Expected otpauth:// or otpauth-migration://")
-                            }
-                        }
-                        persistMutation()
+                    qrError = null
+                    qrStatus = null
+                    val result = importOtpUriIntoVault(context, controller, handle, chars, persistMutation)
+                    result.onSuccess { count ->
                         reloadNonce += 1
-                        qrStatus = context.getString(R.string.authenticator_qr_imported, imported)
-                        qrError = null
+                        val msg = context.getString(R.string.authenticator_import_success, count)
+                        qrStatus = msg
                         showQrSheet = false
-                        snackbarHostState.showSnackbar(qrStatus!!)
-                    } catch (t: Throwable) {
-                        qrError = t.message ?: context.getString(R.string.authenticator_qr_error)
-                    } finally {
-                        uriBytes.fill(0)
+                        snackbarHostState.showSnackbar(msg)
+                    }.onFailure { err ->
+                        qrError = err.message ?: context.getString(R.string.authenticator_unsupported_uri)
                     }
                 }
             },
@@ -396,17 +425,3 @@ internal fun AuthenticatorTabScreen(
     }
 }
 
-private fun parseOtpauthLabelFromNonSecretPath(uriBytes: ByteArray): Pair<String, String> {
-    val qIdx = uriBytes.indexOf('?'.code.toByte()).let { if (it < 0) uriBytes.size else it }
-    val pathPart = String(uriBytes, 0, qIdx, Charsets.UTF_8)
-    val rawLabel = pathPart.substringAfter("://", "").substringAfter('/', "")
-    val decoded = runCatching { URLDecoder.decode(rawLabel, "UTF-8") }.getOrDefault(rawLabel).trim()
-    if (decoded.isEmpty()) return "Imported TOTP" to ""
-    return if (':' in decoded) {
-        val issuer = decoded.substringBefore(':').trim()
-        val account = decoded.substringAfter(':').trim()
-        issuer.ifBlank { account.ifBlank { "Imported TOTP" } } to account
-    } else {
-        decoded to ""
-    }
-}

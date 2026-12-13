@@ -3,6 +3,8 @@ package dev.tedbin.vetra.feature.settings
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +38,7 @@ import dev.tedbin.vetra.core.session.HardwareKeystoreTier
 import dev.tedbin.vetra.core.session.contentEqualsConstantTime
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsSecuritySection(
     state: SettingsUiState,
@@ -95,8 +98,13 @@ internal fun SettingsSecuritySection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    val tierLabel = when (state.hardwareKeystoreTier) {
+                        HardwareKeystoreTier.STRONG_BOX -> "StrongBox"
+                        HardwareKeystoreTier.TEE -> "TEE"
+                        HardwareKeystoreTier.UNAVAILABLE -> stringResource(R.string.settings_biometric_tier_unavailable)
+                    }
                     VetraStatusPill(
-                        text = state.hardwareKeystoreTier.name,
+                        text = tierLabel,
                         containerColor = tierColor,
                         contentColor = tierContentColor,
                     )
@@ -199,9 +207,10 @@ internal fun SettingsSecuritySection(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     listOf(
                         0 to stringResource(R.string.settings_timeout_immediate),

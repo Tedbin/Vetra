@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
@@ -77,6 +78,8 @@ fun EntryEditScreen(
         mutableStateOf(existingDetail?.plainField("VETRA_NOTE_FORMAT").equals("markdown", ignoreCase = true))
     }
     var clearExistingTotp by remember(formKey) { mutableStateOf(false) }
+    var showTotpQrSheet by remember { mutableStateOf(false) }
+    var showCustomFieldsEditor by remember(formKey) { mutableStateOf(existingDetail?.customFields?.isNotEmpty() == true) }
 
     var cardHolder by remember(formKey) { mutableStateOf(existingDetail?.plainField("CardHolder").orEmpty()) }
     var cardExpiry by remember(formKey) { mutableStateOf(existingDetail?.plainField("CardExpiry").orEmpty()) }
@@ -353,13 +356,11 @@ fun EntryEditScreen(
                         enabled = !state.isSaving,
                         isScreenRecordingActive = isScreenRecordingActive,
                     )
-                    VetraSecurePasswordField(
-                        state = totpState,
-                        label = stringResource(R.string.edit_totp_label),
+                    EntryTotpQrInputRow(
+                        totpState = totpState,
                         enabled = !state.isSaving && !clearExistingTotp,
                         isScreenRecordingActive = isScreenRecordingActive,
-                        revealLabel = stringResource(R.string.detail_reveal),
-                        hideLabel = stringResource(R.string.detail_hide),
+                        onOpenScanner = { showTotpQrSheet = true },
                     )
                     if (existingDetail?.summary?.hasTotp == true) {
                         FilterChip(
@@ -400,34 +401,48 @@ fun EntryEditScreen(
             EntryExpirySelectorRow(expiryDaysOption = expiryDaysOption, onSelectExpiryDays = { expiryDaysOption = it })
         }
 
-        VaultSectionCard {
-            CustomFieldsEditorSection(
-                customFields = customFields,
-                pendingProtectedFields = pendingProtectedFields,
-                newFieldKey = newFieldKey,
-                onNewFieldKeyChange = { newFieldKey = it },
-                newFieldValue = newFieldValue,
-                onNewFieldValueChange = { newFieldValue = it },
-                newFieldProtected = newFieldProtected,
-                onNewFieldProtectedToggle = { newFieldProtected = !newFieldProtected },
-                newProtectedFieldState = newProtectedFieldState,
-                isScreenRecordingActive = isScreenRecordingActive,
-            )
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (showCustomFieldsEditor || customFields.isNotEmpty() || pendingProtectedFields.isNotEmpty()) {
+            VaultSectionCard {
+                CustomFieldsEditorSection(
+                    customFields = customFields,
+                    pendingProtectedFields = pendingProtectedFields,
+                    newFieldKey = newFieldKey,
+                    onNewFieldKeyChange = { newFieldKey = it },
+                    newFieldValue = newFieldValue,
+                    onNewFieldValueChange = { newFieldValue = it },
+                    newFieldProtected = newFieldProtected,
+                    onNewFieldProtectedToggle = { newFieldProtected = !newFieldProtected },
+                    newProtectedFieldState = newProtectedFieldState,
+                    isScreenRecordingActive = isScreenRecordingActive,
+                )
+            }
+        } else {
             OutlinedButton(
-                enabled = !state.isSaving,
-                onClick = { clearAllSecretStates(); onCancelClick() },
-                modifier = Modifier.weight(1f),
-            ) { Text(stringResource(R.string.edit_cancel)) }
-            Button(
-                enabled = !state.isSaving && !isLoadingExisting,
-                onClick = ::submitSave,
-                modifier = Modifier.weight(1f),
-            ) { Text(stringResource(R.string.edit_save)) }
+                onClick = { showCustomFieldsEditor = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.edit_add_custom_field_toggle))
+            }
         }
 
         Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp))
+    }
+
+    if (showTotpQrSheet) {
+        QrScannerSheet(
+            isScreenRecordingActive = isScreenRecordingActive,
+            statusMessage = null,
+            errorMessage = null,
+            onSubmitUri = { chars ->
+                val text = String(chars).trim()
+                chars.fill('\u0000')
+                if (text.isNotEmpty()) {
+                    totpState.setTextAndPlaceCursorAtEnd(text)
+                    clearExistingTotp = false
+                }
+                showTotpQrSheet = false
+            },
+            onDismiss = { showTotpQrSheet = false },
+        )
     }
 }
