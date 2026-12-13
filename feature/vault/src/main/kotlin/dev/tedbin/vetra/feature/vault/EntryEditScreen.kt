@@ -11,18 +11,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,11 +35,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.GroupSummary
@@ -65,6 +64,7 @@ fun EntryEditScreen(
     onExternalPickerLaunchFailed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberVetraHaptics()
     val isLoadingExisting = existingEntryUuid != null && existingDetail == null
     val formKey = "${existingEntryUuid.orEmpty()}:${existingDetail != null}"
     var selectedKind by remember(formKey) { mutableStateOf(existingDetail?.summary?.kind ?: EntryKind.Login) }
@@ -82,7 +82,23 @@ fun EntryEditScreen(
     }
     var clearExistingTotp by remember(formKey) { mutableStateOf(false) }
     var showTotpQrSheet by remember { mutableStateOf(false) }
-    var showCustomFieldsEditor by remember(formKey) { mutableStateOf(existingDetail?.customFields?.isNotEmpty() == true) }
+    var showGeneratorSheet by remember { mutableStateOf(false) }
+
+    // Progressive disclosure states
+    var orgSectionExpanded by remember(formKey) {
+        mutableStateOf(
+            selectedKind == EntryKind.SecureNote ||
+                initialUrl.isNotBlank() ||
+                initialNotes.isNotBlank() ||
+                existingDetail?.summary?.tags?.isNotEmpty() == true,
+        )
+    }
+    var advancedSectionExpanded by remember(formKey) {
+        mutableStateOf(
+            existingDetail?.customFields?.isNotEmpty() == true ||
+                existingDetail?.summary?.expires == true,
+        )
+    }
 
     var cardHolder by remember(formKey) { mutableStateOf(existingDetail?.plainField("CardHolder").orEmpty()) }
     var cardExpiry by remember(formKey) { mutableStateOf(existingDetail?.plainField("CardExpiry").orEmpty()) }
@@ -136,6 +152,7 @@ fun EntryEditScreen(
     }
 
     fun submitSave() {
+        haptics.confirm()
         val pwChars = if (passwordState.text.isNotEmpty()) passwordState.text.toZeroizableCharArray() else null
         val totpChars = when {
             clearExistingTotp -> CharArray(0)
@@ -212,7 +229,7 @@ fun EntryEditScreen(
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         EntryEditTopBar(
             isEditing = existingEntryUuid != null,
@@ -251,27 +268,26 @@ fun EntryEditScreen(
                 val favLabel = stringResource(R.string.detail_toggle_favorite)
                 FilterChip(
                     selected = isFavorite,
-                    onClick = { isFavorite = !isFavorite },
-                    label = { Text(if (isFavorite) "★" else "☆") },
+                    onClick = {
+                        haptics.segmentTick()
+                        isFavorite = !isFavorite
+                    },
+                    label = {
+                        Icon(
+                            imageVector = if (isFavorite) VetraIcons.Star else VetraExtraIcons.StarOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
                     modifier = Modifier.semantics { contentDescription = favLabel },
                 )
             }
 
-            val selectableGroups = availableGroups.filter { !it.isRecycleBin }
-            if (selectableGroups.size > 1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    selectableGroups.forEach { group ->
-                        FilterChip(
-                            selected = selectedGroupUuid == group.uuid,
-                            onClick = { selectedGroupUuid = group.uuid },
-                            label = { Text(group.name) },
-                        )
-                    }
-                }
-            }
+            EntryEditGroupSelectorRow(
+                availableGroups = availableGroups,
+                selectedGroupUuid = selectedGroupUuid,
+                onSelectGroup = { selectedGroupUuid = it },
+            )
 
             OutlinedTextField(
                 value = title,
@@ -319,9 +335,19 @@ fun EntryEditScreen(
                     enabled = !state.isSaving,
                     isScreenRecordingActive = isScreenRecordingActive,
                 )
-                EntryKind.SecureNote -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !noteMarkdown, onClick = { noteMarkdown = false }, label = { Text(stringResource(R.string.note_format_plain)) })
-                    FilterChip(selected = noteMarkdown, onClick = { noteMarkdown = true }, label = { Text(stringResource(R.string.note_format_markdown)) })
+                EntryKind.SecureNote -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !noteMarkdown, onClick = { noteMarkdown = false }, label = { Text(stringResource(R.string.note_format_plain)) })
+                        FilterChip(selected = noteMarkdown, onClick = { noteMarkdown = true }, label = { Text(stringResource(R.string.note_format_markdown)) })
+                    }
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text(stringResource(R.string.detail_notes)) },
+                        minLines = 5,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 else -> {
                     OutlinedTextField(
@@ -341,13 +367,22 @@ fun EntryEditScreen(
                         },
                         enabled = !state.isSaving,
                         isScreenRecordingActive = isScreenRecordingActive,
+                        showStrengthMeter = true,
                         revealLabel = stringResource(R.string.detail_reveal),
                         hideLabel = stringResource(R.string.detail_hide),
-                    )
-                    PasswordGeneratorPanel(
-                        targetState = passwordState,
-                        enabled = !state.isSaving,
-                        isScreenRecordingActive = isScreenRecordingActive,
+                        trailingAction = {
+                            IconButton(
+                                enabled = !state.isSaving,
+                                onClick = { showGeneratorSheet = true },
+                            ) {
+                                Icon(
+                                    imageVector = VetraExtraIcons.AutoAwesome,
+                                    contentDescription = stringResource(R.string.gen_sheet_title),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        },
                     )
                     EntryTotpQrInputRow(
                         totpState = totpState,
@@ -362,82 +397,54 @@ fun EntryEditScreen(
                             label = { Text(stringResource(R.string.edit_clear_totp)) },
                         )
                     }
-                    OutlinedTextField(
-                        value = urlsMultiline,
-                        onValueChange = { urlsMultiline = it },
-                        label = { Text(stringResource(R.string.detail_urls)) },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
         }
 
-        VaultSectionCard {
-            OutlinedTextField(
-                value = tagsCsv,
-                onValueChange = { tagsCsv = it },
-                label = { Text(stringResource(R.string.detail_tags)) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                label = { Text(stringResource(R.string.detail_notes)) },
-                minLines = if (selectedKind == EntryKind.SecureNote) 5 else 2,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            EntryIconPickerRow(selectedIconKey = selectedIconKey, onSelectIconKey = { selectedIconKey = it })
-            EntryExpirySelectorRow(expiryDaysOption = expiryDaysOption, onSelectExpiryDays = { expiryDaysOption = it })
-        }
+        EntryEditOrganizationSection(
+            selectedKind = selectedKind,
+            expanded = orgSectionExpanded,
+            onToggle = { orgSectionExpanded = !orgSectionExpanded },
+            urlsMultiline = urlsMultiline,
+            onUrlsChange = { urlsMultiline = it },
+            tagsCsv = tagsCsv,
+            onTagsChange = { tagsCsv = it },
+            notes = notes,
+            onNotesChange = { notes = it },
+        )
 
-        if (showCustomFieldsEditor || customFields.isNotEmpty() || pendingProtectedFields.isNotEmpty()) {
-            VaultSectionCard {
-                CustomFieldsEditorSection(
-                    customFields = customFields,
-                    pendingProtectedFields = pendingProtectedFields,
-                    newFieldKey = newFieldKey,
-                    onNewFieldKeyChange = { newFieldKey = it },
-                    newFieldValue = newFieldValue,
-                    onNewFieldValueChange = { newFieldValue = it },
-                    newFieldProtected = newFieldProtected,
-                    onNewFieldProtectedToggle = { newFieldProtected = !newFieldProtected },
-                    newProtectedFieldState = newProtectedFieldState,
-                    isScreenRecordingActive = isScreenRecordingActive,
-                )
-            }
-        } else {
-            OutlinedButton(
-                onClick = { showCustomFieldsEditor = true },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.edit_add_custom_field_toggle))
-            }
-        }
+        EntryEditAdvancedSection(
+            expanded = advancedSectionExpanded,
+            onToggle = { advancedSectionExpanded = !advancedSectionExpanded },
+            selectedIconKey = selectedIconKey,
+            onSelectIconKey = { selectedIconKey = it },
+            expiryDaysOption = expiryDaysOption,
+            onSelectExpiryDays = { expiryDaysOption = it },
+            customFields = customFields,
+            pendingProtectedFields = pendingProtectedFields,
+            newFieldKey = newFieldKey,
+            onNewFieldKeyChange = { newFieldKey = it },
+            newFieldValue = newFieldValue,
+            onNewFieldValueChange = { newFieldValue = it },
+            newFieldProtected = newFieldProtected,
+            onNewFieldProtectedToggle = { newFieldProtected = !newFieldProtected },
+            newProtectedFieldState = newProtectedFieldState,
+            isScreenRecordingActive = isScreenRecordingActive,
+        )
 
         Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp))
     }
 
-    if (showTotpQrSheet) {
-        QrScannerSheet(
-            isScreenRecordingActive = isScreenRecordingActive,
-            statusMessage = null,
-            errorMessage = null,
-            onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
-            onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
-            onSubmitUri = { chars ->
-                val text = String(chars).trim()
-                chars.fill('\u0000')
-                if (text.isNotEmpty()) {
-                    totpState.setTextAndPlaceCursorAtEnd(text)
-                    clearExistingTotp = false
-                }
-                showTotpQrSheet = false
-            },
-            onDismiss = { showTotpQrSheet = false },
-        )
-    }
+    EntryEditSheets(
+        showGeneratorSheet = showGeneratorSheet,
+        showTotpQrSheet = showTotpQrSheet,
+        passwordState = passwordState,
+        totpState = totpState,
+        isScreenRecordingActive = isScreenRecordingActive,
+        onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
+        onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
+        onTotpScanned = { clearExistingTotp = false },
+        onDismissGenerator = { showGeneratorSheet = false },
+        onDismissTotpQr = { showTotpQrSheet = false },
+    )
 }

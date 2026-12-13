@@ -26,4 +26,9 @@
     <string name="steam_passphrase_label">SDA 解密口令</string>
     <string name="steam_save">保存</string>
     <string name="steam_cancel">取消</string>
+    <string name="steam_confirmations_section">待处理确认 (%1$d)</string>
+    <string name="steam_confirmations_empty">当前没有待处理的交易或市场确认。</string>
+    <string name="steam_guard_badge">Steam 手机令牌</string>
+    <string name="steam_header_badge">STEAM 令牌手机验证器</string>
+    <string name="steam_confirmation_badge">待确认</string>
 </resources>

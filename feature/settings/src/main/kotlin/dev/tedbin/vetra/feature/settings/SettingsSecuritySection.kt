@@ -6,10 +6,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -17,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
@@ -32,7 +39,9 @@ import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSectionHeader
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
+import dev.tedbin.vetra.core.designsystem.VetraSettingsActionRow
 import dev.tedbin.vetra.core.designsystem.VetraSettingsToggleRow
+import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.HardwareKeystoreTier
@@ -52,13 +61,7 @@ internal fun SettingsSecuritySection(
     onClipboardDelayChanged: (Int) -> Unit,
     onAutoLockTimeoutChanged: (Int) -> Unit,
 ) {
-    var showRekeyForm by remember { mutableStateOf(false) }
-    var selectedKdfPreset by remember { mutableStateOf(KdfPreset.Argon2idBalanced) }
-    var rekeyValidationError by remember { mutableStateOf<String?>(null) }
-    val newPasswordState = remember { TextFieldState() }
-    val confirmPasswordState = remember { TextFieldState() }
-    val emptyPwError = stringResource(R.string.settings_rekey_empty_error)
-    val mismatchPwError = stringResource(R.string.settings_rekey_mismatch_error)
+    var showRekeySheet by remember { mutableStateOf(false) }
 
     val canTapEnroll = !state.isBusy && state.biometricHardwareAvailable
     val tierColor = when (state.hardwareKeystoreTier) {
@@ -114,10 +117,7 @@ internal fun SettingsSecuritySection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Button(
-                        enabled = canTapEnroll,
-                        onClick = onEnrollBiometric,
-                    ) {
+                    Button(enabled = canTapEnroll, onClick = onEnrollBiometric) {
                         Text(
                             stringResource(
                                 when {
@@ -232,139 +232,170 @@ internal fun SettingsSecuritySection(
             }
         }
 
-        // 4. Master key & password change
-        VetraSegmentedCard(index = 3, count = 4) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VetraIconBadge(icon = VetraIcons.Key)
-                    Text(
-                        text = stringResource(R.string.settings_master_key_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                OutlinedButton(
-                    enabled = !state.isBusy && !state.isReadOnlyLegacyKdbx3,
-                    onClick = {
-                        showRekeyForm = !showRekeyForm
-                        rekeyValidationError = null
-                        if (!showRekeyForm) {
-                            newPasswordState.clearText()
-                            confirmPasswordState.clearText()
-                        }
-                    },
-                ) {
-                    Text(
-                        stringResource(
-                            if (showRekeyForm) R.string.settings_cancel else R.string.settings_change_master_pw,
-                        ),
-                    )
-                }
-                if (state.isReadOnlyLegacyKdbx3) {
-                    Text(
-                        text = stringResource(R.string.settings_kdbx3_readonly_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (showRekeyForm && !state.isReadOnlyLegacyKdbx3) {
-                    VetraSecurePasswordField(
-                        state = newPasswordState,
-                        label = stringResource(R.string.settings_new_master_pw),
-                        enabled = !state.isBusy,
-                        isScreenRecordingActive = state.isScreenRecordingActive,
-                        showStrengthMeter = true,
-                        revealLabel = stringResource(R.string.settings_password_show),
-                        hideLabel = stringResource(R.string.settings_password_hide),
-                    )
-                    VetraSecurePasswordField(
-                        state = confirmPasswordState,
-                        label = stringResource(R.string.settings_confirm_master_pw),
-                        enabled = !state.isBusy,
-                        isScreenRecordingActive = state.isScreenRecordingActive,
-                        revealLabel = stringResource(R.string.settings_password_show),
-                        hideLabel = stringResource(R.string.settings_password_hide),
-                    )
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        KdfPreset.entries.forEach { preset ->
-                            FilterChip(
-                                selected = selectedKdfPreset == preset,
-                                onClick = { selectedKdfPreset = preset },
-                                label = {
-                                    Text(
-                                        stringResource(
-                                            when (preset) {
-                                                KdfPreset.Argon2idBalanced -> R.string.settings_kdf_balanced
-                                                KdfPreset.Argon2idHigh -> R.string.settings_kdf_high
-                                                KdfPreset.Argon2dCompat -> R.string.settings_kdf_compat
-                                            },
-                                        ),
-                                    )
-                                },
-                            )
-                        }
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(enabled = !state.isBusy, onClick = onPickRekeyKeyfile) {
+        // 4. Master key & Argon2 KDF sheet trigger
+        VetraSegmentedCard(
+            index = 3,
+            count = 4,
+            onClick = if (!state.isBusy && !state.isReadOnlyLegacyKdbx3) {
+                { showRekeySheet = true }
+            } else {
+                null
+            },
+        ) {
+            VetraSettingsActionRow(
+                icon = VetraIcons.Key,
+                title = stringResource(R.string.settings_master_key_title),
+                subtitle = if (state.isReadOnlyLegacyKdbx3) {
+                    stringResource(R.string.settings_kdbx3_readonly_hint)
+                } else {
+                    stringResource(R.string.settings_master_key_sheet_desc)
+                },
+            )
+        }
+    }
+
+    if (showRekeySheet && !state.isReadOnlyLegacyKdbx3) {
+        MasterKeyRekeySheet(
+            state = state,
+            onPickRekeyKeyfile = onPickRekeyKeyfile,
+            onClearRekeyKeyfile = onClearRekeyKeyfile,
+            onRekeyMasterPassword = { chars, preset ->
+                showRekeySheet = false
+                onRekeyMasterPassword(chars, preset)
+            },
+            onDismiss = { showRekeySheet = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MasterKeyRekeySheet(
+    state: SettingsUiState,
+    onPickRekeyKeyfile: () -> Unit,
+    onClearRekeyKeyfile: () -> Unit,
+    onRekeyMasterPassword: (newPasswordChars: CharArray, kdfPreset: KdfPreset) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedKdfPreset by remember { mutableStateOf(KdfPreset.Argon2idBalanced) }
+    var rekeyValidationError by remember { mutableStateOf<String?>(null) }
+    val newPasswordState = remember { TextFieldState() }
+    val confirmPasswordState = remember { TextFieldState() }
+    val emptyPwError = stringResource(R.string.settings_rekey_empty_error)
+    val mismatchPwError = stringResource(R.string.settings_rekey_mismatch_error)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            newPasswordState.clearText()
+            confirmPasswordState.clearText()
+        }
+    }
+
+    VetraSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_master_key_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
+            VetraSecurePasswordField(
+                state = newPasswordState,
+                label = stringResource(R.string.settings_new_master_pw),
+                enabled = !state.isBusy,
+                isScreenRecordingActive = state.isScreenRecordingActive,
+                showStrengthMeter = true,
+                revealLabel = stringResource(R.string.settings_password_show),
+                hideLabel = stringResource(R.string.settings_password_hide),
+            )
+            VetraSecurePasswordField(
+                state = confirmPasswordState,
+                label = stringResource(R.string.settings_confirm_master_pw),
+                enabled = !state.isBusy,
+                isScreenRecordingActive = state.isScreenRecordingActive,
+                revealLabel = stringResource(R.string.settings_password_show),
+                hideLabel = stringResource(R.string.settings_password_hide),
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                KdfPreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = selectedKdfPreset == preset,
+                        onClick = { selectedKdfPreset = preset },
+                        label = {
                             Text(
-                                text = state.selectedRekeyKeyfileName?.let {
-                                    stringResource(R.string.settings_keyfile_selected, it)
-                                } ?: stringResource(R.string.settings_attach_keyfile),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                stringResource(
+                                    when (preset) {
+                                        KdfPreset.Argon2idBalanced -> R.string.settings_kdf_balanced
+                                        KdfPreset.Argon2idHigh -> R.string.settings_kdf_high
+                                        KdfPreset.Argon2dCompat -> R.string.settings_kdf_compat
+                                    },
+                                ),
                             )
-                        }
-                        if (state.selectedRekeyKeyfileName != null) {
-                            OutlinedButton(enabled = !state.isBusy, onClick = onClearRekeyKeyfile) {
-                                Text(stringResource(R.string.settings_clear))
-                            }
-                        }
-                    }
-                    Text(
-                        text = if (state.selectedRekeyKeyfileName == null) {
-                            stringResource(R.string.settings_rekey_no_keyfile_hint)
-                        } else {
-                            stringResource(R.string.settings_rekey_with_keyfile_hint, state.selectedRekeyKeyfileName)
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    rekeyValidationError?.let { err ->
-                        Text(text = err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Button(
-                        enabled = !state.isBusy,
-                        onClick = {
-                            val pwSeq = newPasswordState.text
-                            val confirmSeq = confirmPasswordState.text
-                            when {
-                                pwSeq.isEmpty() -> rekeyValidationError = emptyPwError
-                                !pwSeq.contentEqualsConstantTime(confirmSeq) -> rekeyValidationError = mismatchPwError
-                                else -> {
-                                    val chars = pwSeq.toZeroizableCharArray()
-                                    newPasswordState.clearText()
-                                    confirmPasswordState.clearText()
-                                    rekeyValidationError = null
-                                    showRekeyForm = false
-                                    onRekeyMasterPassword(chars, selectedKdfPreset)
-                                }
-                            }
-                        },
-                    ) {
-                        Text(stringResource(R.string.settings_apply_master_key))
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(enabled = !state.isBusy, onClick = onPickRekeyKeyfile) {
+                    Text(
+                        text = state.selectedRekeyKeyfileName?.let {
+                            stringResource(R.string.settings_keyfile_selected, it)
+                        } ?: stringResource(R.string.settings_attach_keyfile),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (state.selectedRekeyKeyfileName != null) {
+                    OutlinedButton(enabled = !state.isBusy, onClick = onClearRekeyKeyfile) {
+                        Text(stringResource(R.string.settings_clear))
                     }
                 }
             }
+            Text(
+                text = if (state.selectedRekeyKeyfileName == null) {
+                    stringResource(R.string.settings_rekey_no_keyfile_hint)
+                } else {
+                    stringResource(R.string.settings_rekey_with_keyfile_hint, state.selectedRekeyKeyfileName)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            rekeyValidationError?.let { err ->
+                Text(text = err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Button(
+                enabled = !state.isBusy,
+                onClick = {
+                    val pwSeq = newPasswordState.text
+                    val confirmSeq = confirmPasswordState.text
+                    when {
+                        pwSeq.isEmpty() -> rekeyValidationError = emptyPwError
+                        !pwSeq.contentEqualsConstantTime(confirmSeq) -> rekeyValidationError = mismatchPwError
+                        else -> {
+                            val chars = pwSeq.toZeroizableCharArray()
+                            newPasswordState.clearText()
+                            confirmPasswordState.clearText()
+                            rekeyValidationError = null
+                            onRekeyMasterPassword(chars, selectedKdfPreset)
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.settings_apply_master_key))
+            }
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }

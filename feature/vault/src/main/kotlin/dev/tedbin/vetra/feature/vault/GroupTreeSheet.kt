@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,9 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSheet
-import dev.tedbin.vetra.core.iconloader.KeePassBuiltinIcons
 import dev.tedbin.vetra.core.model.GroupSummary
 
 /**
@@ -127,8 +128,6 @@ fun GroupTreeSheet(
 
             orderedTree.forEach { (group, depth) ->
                 val isSelected = selectedGroupUuid == group.uuid
-                val glyph = KeePassBuiltinIcons.findByIconKey(group.iconKey)?.glyph
-                    ?: if (group.isRecycleBin) "🗑" else "📁"
                 Surface(
                     color = if (isSelected) {
                         MaterialTheme.colorScheme.secondaryContainer
@@ -153,10 +152,19 @@ fun GroupTreeSheet(
                     ) {
                         Row(
                             modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(glyph, style = MaterialTheme.typography.bodyLarge)
+                            Icon(
+                                imageVector = if (group.isRecycleBin) VetraActionIcons.Delete else VetraIcons.Folder,
+                                contentDescription = null,
+                                tint = if (group.isRecycleBin) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(20.dp),
+                            )
                             Text(
                                 text = "${group.name} (${group.entryCount})",
                                 style = MaterialTheme.typography.bodyLarge,
@@ -185,17 +193,10 @@ fun GroupTreeSheet(
     }
 
     if (showCreateDialog) {
-        AlertDialog(
+        VetraDialog(
             onDismissRequest = { showCreateDialog = false },
-            title = { Text(stringResource(R.string.group_new_group)) },
-            text = {
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { nameInput = it },
-                    label = { Text(stringResource(R.string.group_name_label)) },
-                    singleLine = true,
-                )
-            },
+            title = stringResource(R.string.group_new_group),
+            icon = VetraIcons.Folder,
             confirmButton = {
                 Button(
                     enabled = nameInput.isNotBlank(),
@@ -212,21 +213,22 @@ fun GroupTreeSheet(
                     Text(stringResource(R.string.group_cancel))
                 }
             },
-        )
+        ) {
+            OutlinedTextField(
+                value = nameInput,
+                onValueChange = { nameInput = it },
+                label = { Text(stringResource(R.string.group_name_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 
     renamingGroup?.let { target ->
-        AlertDialog(
+        VetraDialog(
             onDismissRequest = { renamingGroup = null },
-            title = { Text(stringResource(R.string.group_rename)) },
-            text = {
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { nameInput = it },
-                    label = { Text(stringResource(R.string.group_name_label)) },
-                    singleLine = true,
-                )
-            },
+            title = stringResource(R.string.group_rename),
+            icon = VetraIcons.Folder,
             confirmButton = {
                 Button(
                     enabled = nameInput.isNotBlank(),
@@ -243,6 +245,14 @@ fun GroupTreeSheet(
                     Text(stringResource(R.string.group_cancel))
                 }
             },
-        )
+        ) {
+            OutlinedTextField(
+                value = nameInput,
+                onValueChange = { nameInput = it },
+                label = { Text(stringResource(R.string.group_name_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }

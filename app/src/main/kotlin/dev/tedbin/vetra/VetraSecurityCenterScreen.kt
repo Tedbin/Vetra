@@ -1,5 +1,8 @@
 package dev.tedbin.vetra
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,17 +35,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassCard
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
+import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.VaultHealthReport
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
@@ -51,7 +56,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Top-level Security Center tab powered by zero-plaintext Rust `auditVaultHealth`
- * and `listAllPasskeys`, styled with M3E segmented drill-down cards.
+ * and `listAllPasskeys`, featuring a spring-animated score ring, 2-column risk overview grid,
+ * horizontal stacked password health distribution bar, and drill-down segmented cards.
  */
 @Composable
 internal fun SecurityCenterTabScreen(
@@ -61,6 +67,8 @@ internal fun SecurityCenterTabScreen(
     onOpenPasskeyManager: () -> Unit,
     onOpenEntry: (String) -> Unit,
 ) {
+    val reducedMotion = isVetraReducedMotionEnabled
+    val extendedColors = LocalVetraExtendedColors.current
     var report by remember(handle) { mutableStateOf<VaultHealthReport?>(null) }
     var passkeyCount by remember(handle) { mutableStateOf(0) }
     var entryMap by remember(handle) { mutableStateOf<Map<String, EntrySummary>>(emptyMap()) }
@@ -79,24 +87,28 @@ internal fun SecurityCenterTabScreen(
     }
 
     val score = report?.score ?: 100
+    val animatedScoreFraction by animateFloatAsState(
+        targetValue = if (report != null) score.coerceIn(0, 100) / 100f else 0f,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 240f),
+        label = "security_score_ring",
+    )
     val ringColor = when {
-        score >= 80 -> MaterialTheme.colorScheme.primary
-        score >= 55 -> MaterialTheme.colorScheme.tertiary
+        score >= 80 -> extendedColors.strengthStrong
+        score >= 55 -> extendedColors.strengthFair
         else -> MaterialTheme.colorScheme.error
     }
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = stringResource(R.string.security_center_title),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.semantics { heading() },
+        VetraSimpleGlassTopBar(
+            glassState = glassState,
+            title = stringResource(R.string.security_center_title),
         )
 
         VetraGlassCard(glassState = glassState, modifier = Modifier.fillMaxWidth()) {
@@ -106,7 +118,7 @@ internal fun SecurityCenterTabScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    modifier = Modifier.size(82.dp),
+                    modifier = Modifier.size(86.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -121,14 +133,14 @@ internal fun SecurityCenterTabScreen(
                         drawArc(
                             color = ringColor,
                             startAngle = -90f,
-                            sweepAngle = 360f * (score.coerceIn(0, 100) / 100f),
+                            sweepAngle = 360f * animatedScoreFraction,
                             useCenter = false,
                             style = stroke,
                         )
                     }
                     Text(
                         text = "$score",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                         color = ringColor,
                     )
                 }
@@ -158,9 +170,71 @@ internal fun SecurityCenterTabScreen(
 
         val r = report
         if (r != null) {
+            val reusedUuids = remember(r) { r.reusedPasswordGroups.flatten().distinct() }
+            val weakCount = r.weakPasswordUuids.size
+            val reusedCount = reusedUuids.size
+            val oldCount = r.oldPasswordUuids.size
+            val no2faCount = r.missing2faUuids.size
+
+            // 2-column risk overview stat grid
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SecurityStatTile(
+                        label = stringResource(R.string.security_risk_weak),
+                        count = weakCount,
+                        accentColor = extendedColors.strengthWeak,
+                        onClick = { if (weakCount > 0) expandedMetricIndex = 0 },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SecurityStatTile(
+                        label = stringResource(R.string.security_risk_reused),
+                        count = reusedCount,
+                        accentColor = extendedColors.strengthFair,
+                        onClick = { if (reusedCount > 0) expandedMetricIndex = 1 },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SecurityStatTile(
+                        label = stringResource(R.string.security_risk_old),
+                        count = oldCount,
+                        accentColor = MaterialTheme.colorScheme.tertiary,
+                        onClick = { if (oldCount > 0) expandedMetricIndex = 2 },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SecurityStatTile(
+                        label = stringResource(R.string.security_risk_no_2fa),
+                        count = no2faCount,
+                        accentColor = MaterialTheme.colorScheme.secondary,
+                        onClick = { if (no2faCount > 0) expandedMetricIndex = 5 },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            // Horizontal stacked password strength distribution bar
+            if (r.totalLoginEntries > 0) {
+                val weakSet = r.weakPasswordUuids.toSet()
+                val reusedOnly = reusedUuids.count { it !in weakSet }
+                val oldOnly = r.oldPasswordUuids.count { it !in weakSet && it !in reusedUuids }
+                val healthyCount = (r.totalLoginEntries - weakSet.size - reusedOnly - oldOnly).coerceAtLeast(0)
+                PasswordDistributionCard(
+                    healthyCount = healthyCount,
+                    oldCount = oldOnly,
+                    reusedCount = reusedOnly,
+                    weakCount = weakSet.size,
+                )
+            }
+
             val metrics = listOf(
                 R.string.security_metric_weak to r.weakPasswordUuids,
-                R.string.security_metric_reused to r.reusedPasswordGroups.flatten().distinct(),
+                R.string.security_metric_reused to reusedUuids,
                 R.string.security_metric_old to r.oldPasswordUuids,
                 R.string.security_metric_expiring to (r.expiredUuids + r.expiringSoonUuids).distinct(),
                 R.string.security_metric_http to r.insecureHttpUuids,
@@ -287,3 +361,4 @@ internal fun SecurityCenterTabScreen(
         Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp))
     }
 }
+

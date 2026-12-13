@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -18,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraDialog
+import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.GroupSummary
@@ -186,20 +187,10 @@ internal fun EntryDetailDialogs(
     onDismissMoveGroup: () -> Unit,
 ) {
     previewingHistory?.let { hist ->
-        AlertDialog(
+        VetraDialog(
             onDismissRequest = onDismissHistory,
-            title = { Text(formatEpochTimestamp(hist.timestampEpochSec)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.history_title_field, hist.title), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.history_username_field, hist.username), style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.history_urls_field, hist.urls.joinToString()), style = MaterialTheme.typography.bodySmall)
-                    if (hist.notes.isNotBlank()) {
-                        Text(stringResource(R.string.history_notes_field, hist.notes.take(180)), style = MaterialTheme.typography.bodySmall)
-                    }
-                    Text(stringResource(R.string.history_has_password_field, hist.hasPassword.toString()), style = MaterialTheme.typography.labelSmall)
-                }
-            },
+            title = formatEpochTimestamp(hist.timestampEpochSec),
+            icon = VetraExtraIcons.History,
             confirmButton = {
                 if (!isReadOnly) {
                     Button(
@@ -213,29 +204,37 @@ internal fun EntryDetailDialogs(
             dismissButton = {
                 TextButton(onClick = onDismissHistory) { Text(stringResource(R.string.edit_cancel)) }
             },
-        )
+        ) {
+            Text(stringResource(R.string.history_title_field, hist.title), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.history_username_field, hist.username), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.history_urls_field, hist.urls.joinToString()), style = MaterialTheme.typography.bodySmall)
+            if (hist.notes.isNotBlank()) {
+                Text(stringResource(R.string.history_notes_field, hist.notes.take(180)), style = MaterialTheme.typography.bodySmall)
+            }
+            Text(stringResource(R.string.history_has_password_field, hist.hasPassword.toString()), style = MaterialTheme.typography.labelSmall)
+        }
     }
 
     if (showMoveGroupDialog) {
-        AlertDialog(
+        VetraDialog(
             onDismissRequest = onDismissMoveGroup,
-            title = { Text(stringResource(R.string.detail_move_group)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    groups.filter { !it.isRecycleBin }.forEach { group ->
-                        OutlinedButton(
-                            onClick = {
-                                onMoveToGroup(group.uuid)
-                                onDismissMoveGroup()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(group.name) }
-                    }
-                }
-            },
+            title = stringResource(R.string.detail_move_group),
+            icon = VetraExtraIcons.MoveFolder,
             confirmButton = {
                 TextButton(onClick = onDismissMoveGroup) { Text(stringResource(R.string.edit_cancel)) }
             },
-        )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                groups.filter { !it.isRecycleBin }.forEach { group ->
+                    OutlinedButton(
+                        onClick = {
+                            onMoveToGroup(group.uuid)
+                            onDismissMoveGroup()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(group.name) }
+                }
+            }
+        }
     }
 }

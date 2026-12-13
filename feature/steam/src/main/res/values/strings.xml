@@ -26,4 +26,9 @@
     <string name="steam_passphrase_label">SDA Passphrase</string>
     <string name="steam_save">Save</string>
     <string name="steam_cancel">Cancel</string>
+    <string name="steam_confirmations_section">Pending Confirmations (%1$d)</string>
+    <string name="steam_confirmations_empty">No pending trade or market confirmations.</string>
+    <string name="steam_guard_badge">Steam Guard Mobile</string>
+    <string name="steam_header_badge">STEAM GUARD MOBILE AUTHENTICATOR</string>
+    <string name="steam_confirmation_badge">Pending</string>
 </resources>

@@ -1,5 +1,6 @@
 package dev.tedbin.vetra
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,27 +11,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-import java.net.URLDecoder
-import dev.tedbin.vetra.core.vaultapi.VaultHandle
-import dev.tedbin.vetra.core.model.EntryKind
-import dev.tedbin.vetra.core.model.EntryDraft
-import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
-import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,12 +31,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
-import dev.tedbin.vetra.core.designsystem.VetraIconBadge
+import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
-import dev.tedbin.vetra.core.designsystem.VetraStatusPill
+import dev.tedbin.vetra.core.model.EntryDraft
+import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.PasskeyMatch
+import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
+import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.URLDecoder
 import java.text.DateFormat
 import java.util.Date
 
@@ -91,10 +88,12 @@ internal fun AuthenticatorPasskeySection(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        VetraIconBadge(
-                            icon = VetraIcons.Key,
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        VetraEntryAvatar(
+                            title = item.entryTitle.ifBlank { item.rpId },
+                            urls = listOf("https://${item.rpId}"),
+                            fallbackIcon = VetraIcons.Key,
+                            size = 44.dp,
+                            cornerRadius = 14.dp,
                         )
                         Column(
                             modifier = Modifier.weight(1f),
@@ -149,18 +148,11 @@ internal fun AuthenticatorPasskeySection(
     }
 
     pendingDelete?.let { target ->
-        AlertDialog(
+        VetraDialog(
             onDismissRequest = { if (!isBusy) pendingDelete = null },
-            title = { Text(stringResource(R.string.authenticator_passkey_delete_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.authenticator_passkey_delete_body,
-                        target.rpId,
-                        target.userName.ifBlank { target.entryTitle },
-                    ),
-                )
-            },
+            title = stringResource(R.string.authenticator_passkey_delete_title),
+            icon = VetraActionIcons.Delete,
+            isDestructive = true,
             confirmButton = {
                 TextButton(
                     enabled = !isBusy,
@@ -180,7 +172,17 @@ internal fun AuthenticatorPasskeySection(
                     Text(stringResource(R.string.biometric_prompt_cancel))
                 }
             },
-        )
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.authenticator_passkey_delete_body,
+                    target.rpId,
+                    target.userName.ifBlank { target.entryTitle },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -272,7 +274,6 @@ private fun startsWithIgnoreCase(chars: CharArray, prefix: String): Boolean {
 }
 
 private fun parseOtpLabelFromChars(chars: CharArray): Pair<String, String> {
-    // Only extract the non-secret path label before '?' (never touching query secret=...)
     var qIdx = chars.indexOf('?')
     if (qIdx < 0) qIdx = chars.size
     val header = String(chars, 0, qIdx)
@@ -289,61 +290,12 @@ private fun parseOtpLabelFromChars(chars: CharArray): Pair<String, String> {
 }
 
 @Composable
-internal fun AuthenticatorHeaderAndSegments(
+internal fun AuthenticatorSegmentSelector(
     activeSegment: Int,
     otpCount: Int,
     passkeyCount: Int,
     onSelectSegment: (Int) -> Unit,
-    onOpenSteamGuard: () -> Unit,
-    onOpenCredentialProviderSettings: () -> Unit,
-    onOpenQrScanner: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.authenticator_title),
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.semantics { heading() },
-            )
-            val totalBadge = if (activeSegment == 0) otpCount else passkeyCount
-            if (totalBadge > 0) {
-                VetraStatusPill(text = "$totalBadge")
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (activeSegment == 0) {
-                FilledTonalIconButton(onClick = onOpenQrScanner) {
-                    Icon(
-                        imageVector = VetraIcons.QrCode,
-                        contentDescription = stringResource(R.string.authenticator_import_qr),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                FilledTonalIconButton(onClick = onOpenSteamGuard) {
-                    Icon(
-                        imageVector = VetraIcons.Key,
-                        contentDescription = stringResource(R.string.authenticator_open_steam_guard),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            } else {
-                FilledTonalIconButton(onClick = onOpenCredentialProviderSettings) {
-                    Icon(
-                        imageVector = VetraActionIcons.Tune,
-                        contentDescription = stringResource(R.string.authenticator_passkey_open_settings),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-        }
-    }
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         SegmentedButton(
             selected = activeSegment == 0,

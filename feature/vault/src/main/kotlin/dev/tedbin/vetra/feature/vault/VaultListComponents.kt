@@ -1,7 +1,15 @@
 package dev.tedbin.vetra.feature.vault
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
@@ -23,29 +32,39 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
+import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
+import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.designsystem.formatOtpCode
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.designsystem.segmentedItemShape
-import dev.tedbin.vetra.core.iconloader.KeePassBuiltinIcons
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
+import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 
 @Composable
 internal fun VaultSectionCard(
@@ -88,6 +107,23 @@ internal fun VaultBannerCard(
     }
 }
 
+internal fun entryKindFallbackIcon(kind: EntryKind): ImageVector? = when (kind) {
+    EntryKind.BankCard -> VetraActionIcons.CreditCard
+    EntryKind.IdentityDoc -> VetraActionIcons.Badge
+    EntryKind.SecureNote -> VetraActionIcons.Description
+    else -> null
+}
+
+internal fun entryKindLabelRes(kind: EntryKind): Int = when (kind) {
+    EntryKind.Login -> R.string.vault_kind_login
+    EntryKind.TotpOnly -> R.string.vault_kind_totp
+    EntryKind.Passkey -> R.string.vault_kind_passkey
+    EntryKind.SteamGuard -> R.string.vault_kind_steam
+    EntryKind.BankCard -> R.string.vault_kind_card
+    EntryKind.IdentityDoc -> R.string.vault_kind_identity
+    EntryKind.SecureNote -> R.string.vault_kind_note
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EntryDetailHeroCard(
@@ -100,30 +136,19 @@ internal fun EntryDetailHeroCard(
     onRestoreClick: () -> Unit,
     onMoveGroupClick: () -> Unit,
 ) {
-    val iconGlyph = remember(detail.summary.iconKey, detail.summary.title) {
-        detail.summary.iconKey?.toIntOrNull()?.let { KeePassBuiltinIcons.findById(it)?.glyph }
-            ?: detail.summary.title.firstOrNull()?.uppercaseChar()?.toString()
-            ?: "K"
-    }
     VaultSectionCard {
         Row(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(52.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    when (detail.summary.kind) {
-                        EntryKind.BankCard -> Icon(VetraActionIcons.CreditCard, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                        EntryKind.IdentityDoc -> Icon(VetraActionIcons.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                        EntryKind.SecureNote -> Icon(VetraActionIcons.Description, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                        else -> Text(text = iconGlyph, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                }
-            }
+            VetraEntryAvatar(
+                title = detail.summary.title,
+                urls = detail.summary.urls,
+                iconKey = detail.summary.iconKey,
+                fallbackIcon = entryKindFallbackIcon(detail.summary.kind),
+                size = 54.dp,
+                cornerRadius = 16.dp,
+            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = detail.summary.title,
@@ -138,17 +163,7 @@ internal fun EntryDetailHeroCard(
                 ) {
                     VetraStatusPill(text = groupName)
                     VetraStatusPill(
-                        text = stringResource(
-                            when (detail.summary.kind) {
-                                EntryKind.Login -> R.string.vault_kind_login
-                                EntryKind.TotpOnly -> R.string.vault_kind_totp
-                                EntryKind.Passkey -> R.string.vault_kind_passkey
-                                EntryKind.SteamGuard -> R.string.vault_kind_steam
-                                EntryKind.BankCard -> R.string.vault_kind_card
-                                EntryKind.IdentityDoc -> R.string.vault_kind_identity
-                                EntryKind.SecureNote -> R.string.vault_kind_note
-                            },
-                        ),
+                        text = stringResource(entryKindLabelRes(detail.summary.kind)),
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
@@ -195,149 +210,229 @@ internal fun VaultEntryRow(
     entry: EntrySummary,
     index: Int,
     totalCount: Int,
-    otpCode: String?,
+    otpSnapshot: OtpCodeSnapshot?,
+    nextOtpCode: String?,
+    density: VaultListDensity,
     isScreenRecordingActive: Boolean,
     isSelected: Boolean,
+    isMultiSelectActive: Boolean = false,
     isRecycleBin: Boolean,
     isReadOnly: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onQuickCopy: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onSwipeDelete: () -> Unit,
     onRestoreClick: () -> Unit,
 ) {
+    val haptics = rememberVetraHaptics()
     val shape = segmentedItemShape(index = index, count = totalCount)
-    val iconGlyph = remember(entry.iconKey, entry.title) {
-        entry.iconKey?.toIntOrNull()?.let { KeePassBuiltinIcons.findById(it)?.glyph }
-            ?: entry.title.firstOrNull()?.uppercaseChar()?.toString()
-            ?: "K"
-    }
-    val avatarBg = when (entry.kind) {
-        EntryKind.BankCard -> MaterialTheme.colorScheme.secondaryContainer
-        EntryKind.IdentityDoc, EntryKind.SecureNote -> MaterialTheme.colorScheme.tertiaryContainer
-        else -> MaterialTheme.colorScheme.primaryContainer
-    }
-    val avatarFg = when (entry.kind) {
-        EntryKind.BankCard -> MaterialTheme.colorScheme.onSecondaryContainer
-        EntryKind.IdentityDoc, EntryKind.SecureNote -> MaterialTheme.colorScheme.onTertiaryContainer
-        else -> MaterialTheme.colorScheme.onPrimaryContainer
+    val canSwipe = !isReadOnly && !isRecycleBin && !isMultiSelectActive
+    val isCompact = density == VaultListDensity.COMPACT
+    val dismissState = rememberSwipeToDismissBoxState()
+
+    LaunchedEffect(dismissState.currentValue) {
+        when (dismissState.currentValue) {
+            SwipeToDismissBoxValue.StartToEnd -> {
+                haptics.confirm()
+                onToggleFavorite()
+                dismissState.snapTo(SwipeToDismissBoxValue.Settled)
+            }
+            SwipeToDismissBoxValue.EndToStart -> {
+                haptics.reject()
+                onSwipeDelete()
+                dismissState.snapTo(SwipeToDismissBoxValue.Settled)
+            }
+            SwipeToDismissBoxValue.Settled -> Unit
+        }
     }
 
-    Surface(
-        shape = shape,
-        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val rowCard: @Composable () -> Unit = {
+        Surface(
+            shape = shape,
+            color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 1.dp,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = avatarBg,
-                modifier = Modifier.size(44.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = if (isCompact) 8.dp else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    when (entry.kind) {
-                        EntryKind.BankCard -> Icon(VetraActionIcons.CreditCard, contentDescription = null, tint = avatarFg, modifier = Modifier.size(22.dp))
-                        EntryKind.IdentityDoc -> Icon(VetraActionIcons.Badge, contentDescription = null, tint = avatarFg, modifier = Modifier.size(22.dp))
-                        EntryKind.SecureNote -> Icon(VetraActionIcons.Description, contentDescription = null, tint = avatarFg, modifier = Modifier.size(22.dp))
-                        else -> Text(text = iconGlyph, style = MaterialTheme.typography.titleMedium, color = avatarFg)
+                VetraEntryAvatar(
+                    title = entry.title,
+                    urls = entry.urls,
+                    iconKey = entry.iconKey,
+                    fallbackIcon = entryKindFallbackIcon(entry.kind),
+                    size = if (isCompact) 38.dp else 44.dp,
+                    cornerRadius = if (isCompact) 11.dp else 14.dp,
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 2.dp else 3.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = entry.title,
+                            style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (entry.isFavorite) {
+                            Icon(
+                                imageVector = VetraIcons.Star,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                    if (entry.subtitle.isNotBlank()) {
+                        Text(
+                            text = entry.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (otpSnapshot != null || entry.hasPasskey || entry.hasAttachments) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (otpSnapshot != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(7.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (isScreenRecordingActive) "••••••" else formatOtpCode(otpSnapshot.code),
+                                                style = VetraSecretTypography.otpInline,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            )
+                                            if (otpSnapshot.remainingSec <= 5 && nextOtpCode != null && !isScreenRecordingActive) {
+                                                Text(
+                                                    text = stringResource(R.string.vault_otp_next_preview, formatOtpCode(nextOtpCode)),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                                                )
+                                            }
+                                        }
+                                        VetraOtpLinearProgress(
+                                            remainingSeconds = otpSnapshot.remainingSec,
+                                            periodSeconds = otpSnapshot.periodSec,
+                                            modifier = Modifier.width(64.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            if (entry.hasPasskey) {
+                                VetraStatusPill(text = stringResource(R.string.vault_kind_passkey))
+                            }
+                            if (entry.hasAttachments) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                ) {
+                                    Icon(
+                                        imageVector = VetraExtraIcons.Attachment,
+                                        contentDescription = stringResource(R.string.detail_attachments_title),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp).size(14.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = entry.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (entry.isFavorite) {
+                if (isRecycleBin && !isReadOnly) {
+                    OutlinedButton(onClick = onRestoreClick) { Text(stringResource(R.string.vault_restore)) }
+                } else if (entry.kind == EntryKind.Login) {
+                    FilledTonalIconButton(onClick = onQuickCopy) {
                         Icon(
-                            imageVector = VetraIcons.Star,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp),
+                            imageVector = VetraIcons.Copy,
+                            contentDescription = stringResource(R.string.vault_copy_password),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
-                if (entry.subtitle.isNotBlank()) {
-                    Text(
-                        text = entry.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (otpCode != null || entry.hasPasskey || entry.hasAttachments) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (otpCode != null) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                            ) {
-                                Text(
-                                    text = if (isScreenRecordingActive) "••••••" else formatOtpCode(otpCode),
-                                    style = VetraSecretTypography.otpInline,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                        if (entry.hasPasskey) VetraStatusPill(text = stringResource(R.string.vault_kind_passkey))
-                        if (entry.hasAttachments) VetraStatusPill(text = "📎")
-                    }
-                }
-            }
-            if (isRecycleBin && !isReadOnly) {
-                OutlinedButton(onClick = onRestoreClick) { Text(stringResource(R.string.vault_restore)) }
-            } else if (entry.kind == EntryKind.Login) {
-                FilledTonalIconButton(onClick = onQuickCopy) {
-                    Icon(
-                        imageVector = VetraIcons.Copy,
-                        contentDescription = stringResource(R.string.vault_copy_password),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
             }
         }
+    }
+
+    if (!canSwipe) {
+        rowCard()
+    } else {
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = true,
+            enableDismissFromEndToStart = true,
+            backgroundContent = {
+                val direction = dismissState.dismissDirection
+                val isStartToEnd = direction == SwipeToDismissBoxValue.StartToEnd
+                val bgColor = when (direction) {
+                    SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer
+                    SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.errorContainer
+                    SwipeToDismissBoxValue.Settled -> Color.Transparent
+                }
+                val fgColor = if (isStartToEnd) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onErrorContainer
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(shape)
+                        .background(bgColor)
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = if (isStartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
+                ) {
+                    if (direction != SwipeToDismissBoxValue.Settled) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = if (isStartToEnd) VetraIcons.Star else VetraActionIcons.Delete,
+                                contentDescription = stringResource(
+                                    if (isStartToEnd) R.string.vault_swipe_favorite else R.string.vault_swipe_trash,
+                                ),
+                                tint = fgColor,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (isStartToEnd) R.string.vault_swipe_favorite else R.string.vault_swipe_trash,
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = fgColor,
+                            )
+                        }
+                    }
+                }
+            },
+            content = { rowCard() },
+        )
     }
 }
 
-@Composable
-fun VaultAdaptivePaneLayout(
-    hasDetail: Boolean,
-    listPane: @Composable (isTwoPane: Boolean) -> Unit,
-    detailPane: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isTwoPane = maxWidth >= 840.dp
-        if (isTwoPane) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.weight(0.42f).fillMaxHeight()) { listPane(true) }
-                VerticalDivider(modifier = Modifier.fillMaxHeight().padding(vertical = 8.dp))
-                Box(modifier = Modifier.weight(0.58f).fillMaxHeight()) { detailPane() }
-            }
-        } else if (hasDetail) {
-            detailPane()
-        } else {
-            listPane(false)
-        }
-    }
-}

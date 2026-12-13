@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -25,11 +24,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraDialog
+import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
+import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.model.PasskeyMatch
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.Dispatchers
@@ -114,27 +118,41 @@ fun PasskeyManagerScreen(
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = item.entryTitle.ifBlank { item.rpId },
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Text(
-                                text = "${item.rpId} · ${item.userName.ifBlank { item.userDisplayName }}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (item.createdAtEpochSec > 0L) {
-                                val formatted = remember(item.createdAtEpochSec) {
-                                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                                        .format(Date(item.createdAtEpochSec * 1000L))
-                                }
-                                Text(
-                                    text = stringResource(R.string.passkey_manager_created, formatted),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VetraEntryAvatar(
+                                    title = item.entryTitle.ifBlank { item.rpId },
+                                    urls = listOf("https://${item.rpId}"),
+                                    fallbackIcon = VetraIcons.Key,
+                                    size = 42.dp,
+                                    cornerRadius = 12.dp,
                                 )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = item.entryTitle.ifBlank { item.rpId },
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    Text(
+                                        text = "${item.rpId} · ${item.userName.ifBlank { item.userDisplayName }}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (item.createdAtEpochSec > 0L) {
+                                        val formatted = remember(item.createdAtEpochSec) {
+                                            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                                                .format(Date(item.createdAtEpochSec * 1000L))
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.passkey_manager_created, formatted),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { onOpenEntry(item.entryUuid) }) {
@@ -161,18 +179,11 @@ fun PasskeyManagerScreen(
     }
 
     pendingDelete?.let { target ->
-        AlertDialog(
+        VetraDialog(
             onDismissRequest = { if (!isBusy) pendingDelete = null },
-            title = { Text(stringResource(R.string.passkey_manager_delete_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.passkey_manager_delete_body,
-                        target.rpId,
-                        target.userName.ifBlank { target.entryTitle },
-                    ),
-                )
-            },
+            title = stringResource(R.string.passkey_manager_delete_title),
+            icon = VetraActionIcons.Delete,
+            isDestructive = true,
             confirmButton = {
                 TextButton(
                     enabled = !isBusy,
@@ -204,6 +215,14 @@ fun PasskeyManagerScreen(
                     Text(stringResource(R.string.passkey_manager_cancel))
                 }
             },
-        )
+        ) {
+            Text(
+                stringResource(
+                    R.string.passkey_manager_delete_body,
+                    target.rpId,
+                    target.userName.ifBlank { target.entryTitle },
+                ),
+            )
+        }
     }
 }

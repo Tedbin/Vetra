@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.tedbin.vetra.core.model.EntryDetail
+import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.HistoryEntryDetail
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import kotlin.math.log2
 
 @Immutable
 data class EntryDetailUiState(
@@ -26,9 +28,11 @@ data class EntryDetailUiState(
     val isInRecycleBin: Boolean = false,
     val isReadOnlyLegacyKdbx3: Boolean = false,
     val revealedPassword: String? = null,
+    val passwordStrengthTier: Int? = null,
     val revealedProtectedFields: Map<String, String> = emptyMap(),
     val previewingHistory: HistoryEntryDetail? = null,
     val otpSnapshot: OtpCodeSnapshot? = null,
+    val nextOtpSnapshot: OtpCodeSnapshot? = null,
     val isDeleted: Boolean = false,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
@@ -38,6 +42,9 @@ data class EntryDetailUiState(
 sealed interface EntryDetailEvent {
     data object Reload : EntryDetailEvent
     data object ToggleRevealPassword : EntryDetailEvent
+    data class QuickCopyPassword(
+        val onSecretReady: (label: String, secret: String) -> Unit,
+    ) : EntryDetailEvent
     data class ToggleRevealProtectedField(val fieldName: String) : EntryDetailEvent
     data class QuickCopyProtectedField(
         val fieldName: String,
@@ -68,9 +75,11 @@ fun EntryDetailPresenter(
     var detail by remember(entryUuid, handle) { mutableStateOf<EntryDetail?>(null) }
     var groups by remember(entryUuid, handle) { mutableStateOf<List<GroupSummary>>(emptyList()) }
     var revealedPassword by remember(entryUuid, handle) { mutableStateOf<String?>(null) }
+    var passwordStrengthTier by remember(entryUuid, handle) { mutableStateOf<Int?>(null) }
     var revealedProtectedFields by remember(entryUuid, handle) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var previewingHistory by remember(entryUuid, handle) { mutableStateOf<HistoryEntryDetail?>(null) }
     var otpSnapshot by remember(entryUuid, handle) { mutableStateOf<OtpCodeSnapshot?>(null) }
+    var nextOtpSnapshot by remember(entryUuid, handle) { mutableStateOf<OtpCodeSnapshot?>(null) }
     var isDeleted by remember(entryUuid, handle) { mutableStateOf(false) }
     var isBusy by remember(entryUuid, handle) { mutableStateOf(false) }
     var statusMessage by remember(entryUuid, handle) { mutableStateOf<String?>(null) }
@@ -92,17 +101,41 @@ fun EntryDetailPresenter(
             detail = null
             groups = emptyList()
             revealedPassword = null
+            passwordStrengthTier = null
             revealedProtectedFields = emptyMap()
             previewingHistory = null
             otpSnapshot = null
+            nextOtpSnapshot = null
             return@LaunchedEffect
         }
         runCatching {
-            val (loadedDetail, loadedGroups) = withContext(ioDispatcher) {
-                handle.getEntryDetail(entryUuid) to handle.listGroups()
+            val (loadedDetail, loadedGroups, tier) = withContext(ioDispatcher) {
+                val d = handle.getEntryDetail(entryUuid)
+                val g = handle.listGroups()
+                val supportsPassword = d.summary.kind != EntryKind.BankCard &&
+                    d.summary.kind != EntryKind.IdentityDoc &&
+                    d.summary.kind != EntryKind.SecureNote
+                val computedTier = if (supportsPassword) {
+                    val raw = runCatching {
+                        handle.revealSecretUtf8(entryUuid, SecretFieldKey.Password)
+                    }.getOrNull()
+                    if (raw != null) {
+                        try {
+                            if (raw.isEmpty()) null else computePasswordStrengthTier(raw)
+                        } finally {
+                            raw.fill(0)
+                        }
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+                Triple(d, g, computedTier)
             }
             detail = loadedDetail
             groups = loadedGroups
+            passwordStrengthTier = tier
             errorMessage = null
         }.onFailure { err ->
             errorMessage = err.message ?: "Unable to load entry"
@@ -112,12 +145,22 @@ fun EntryDetailPresenter(
     LaunchedEffect(entryUuid, handle, detail, otpNowSec, otpSteamOffset) {
         if (handle.isLocked() || detail?.summary?.hasTotp != true) {
             otpSnapshot = null
+            nextOtpSnapshot = null
             return@LaunchedEffect
         }
         runCatching {
-            otpSnapshot = withContext(ioDispatcher) {
-                handle.computeOtpBatch(listOf(entryUuid), otpNowSec, otpSteamOffset).firstOrNull()
+            val (current, next) = withContext(ioDispatcher) {
+                val cur = handle.computeOtpBatch(listOf(entryUuid), otpNowSec, otpSteamOffset).firstOrNull()
+                val nxt = if (cur != null && cur.remainingSec in 1..5) {
+                    handle.computeOtpBatch(listOf(entryUuid), otpNowSec + cur.periodSec.coerceAtLeast(1), otpSteamOffset)
+                        .firstOrNull()
+                } else {
+                    null
+                }
+                cur to nxt
             }
+            otpSnapshot = current
+            nextOtpSnapshot = next
         }
     }
 
@@ -140,6 +183,23 @@ fun EntryDetailPresenter(
                             } finally {
                                 raw.fill(0)
                             }
+                        }
+                    }
+                }
+                is EntryDetailEvent.QuickCopyPassword -> {
+                    if (handle.isLocked()) return@collect
+                    val raw = runCatching {
+                        withContext(ioDispatcher) {
+                            handle.revealSecretUtf8(entryUuid, SecretFieldKey.Password)
+                        }
+                    }.getOrNull()
+                    if (raw != null) {
+                        try {
+                            if (raw.isNotEmpty()) {
+                                event.onSecretReady("Password", raw.decodeToString())
+                            }
+                        } finally {
+                            raw.fill(0)
                         }
                     }
                 }
@@ -309,12 +369,49 @@ fun EntryDetailPresenter(
         isInRecycleBin = isInRecycleBin,
         isReadOnlyLegacyKdbx3 = handle.isReadOnlyLegacyKdbx3(),
         revealedPassword = revealedPassword,
+        passwordStrengthTier = passwordStrengthTier,
         revealedProtectedFields = revealedProtectedFields,
         previewingHistory = previewingHistory,
         otpSnapshot = otpSnapshot,
+        nextOtpSnapshot = nextOtpSnapshot,
         isDeleted = isDeleted,
         isBusy = isBusy,
         statusMessage = statusMessage,
         errorMessage = errorMessage,
     )
+}
+
+/**
+ * Computes password strength tier (0 = Weak, 1 = Fair, 2 = Good, 3 = Strong) directly from UTF-8 bytes
+ * so plaintext is never retained in UI state.
+ */
+private fun computePasswordStrengthTier(utf8Bytes: ByteArray): Int {
+    if (utf8Bytes.isEmpty()) return 0
+    var hasLower = false
+    var hasUpper = false
+    var hasDigit = false
+    var hasSymbol = false
+    var charCount = 0
+    for (b in utf8Bytes) {
+        val v = b.toInt() and 0xFF
+        if ((v and 0xC0) != 0x80) charCount += 1
+        when (v) {
+            in 'a'.code..'z'.code -> hasLower = true
+            in 'A'.code..'Z'.code -> hasUpper = true
+            in '0'.code..'9'.code -> hasDigit = true
+            else -> if (v >= 0x20) hasSymbol = true
+        }
+    }
+    var pool = 0
+    if (hasLower) pool += 26
+    if (hasUpper) pool += 26
+    if (hasDigit) pool += 10
+    if (hasSymbol) pool += 32
+    val entropyBits = if (pool > 0) charCount * log2(pool.toDouble()) else 0.0
+    return when {
+        charCount < 8 || entropyBits < 40.0 -> 0
+        entropyBits < 60.0 -> 1
+        entropyBits < 82.0 -> 2
+        else -> 3
+    }
 }

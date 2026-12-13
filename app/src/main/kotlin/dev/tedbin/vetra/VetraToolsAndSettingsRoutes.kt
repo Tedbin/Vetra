@@ -53,6 +53,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     glassState: VetraGlassState,
     scope: CoroutineScope,
     diagnosticLog: SanitizedDiagnosticLog,
+    authQrTriggerNonce: Int = 0,
+    onConsumeAuthQrTrigger: () -> Unit = {},
     persistMutation: suspend () -> Unit,
     onCopySensitive: (label: String, secret: String) -> Unit,
     onEnrollBiometric: () -> Unit,
@@ -93,6 +95,9 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
         AuthenticatorTabScreen(
             controller = controller,
             handle = handle,
+            glassState = glassState,
+            externalQrTriggerNonce = authQrTriggerNonce,
+            onConsumeQrTrigger = onConsumeAuthQrTrigger,
             isScreenRecordingActive = live.isScreenRecordingActive,
             persistMutation = persistMutation,
             onCopyCode = onCopySensitive,
@@ -237,6 +242,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             } else {
                 null
             },
+            glassState = glassState,
         )
     }
 

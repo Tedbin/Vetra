@@ -92,4 +92,20 @@
     <string name="error_rekey_failed">Failed to change master password</string>
     <string name="error_high_memory_retry">%1$s. Tap Unlock again to proceed.</string>
     <string name="error_delete_failed">Delete failed</string>
+    <string name="authenticator_search_hint">Search codes or passkeys…</string>
+    <string name="authenticator_search_action">Search</string>
+    <string name="authenticator_clear_search">Clear search</string>
+    <string name="authenticator_fab_scan_qr">Scan QR Code</string>
+    <string name="authenticator_fab_manual_totp">Manual TOTP</string>
+    <string name="authenticator_fab_import_steam">Import Steam Guard</string>
+    <string name="authenticator_next_code">Next: %1$s</string>
+    <string name="security_distribution_title">Password Health Distribution</string>
+    <string name="security_dist_strong">Healthy</string>
+    <string name="security_dist_reused">Reused</string>
+    <string name="security_dist_weak">Weak</string>
+    <string name="security_dist_old">Aging</string>
+    <string name="security_risk_weak">Weak</string>
+    <string name="security_risk_reused">Reused</string>
+    <string name="security_risk_old">Old</string>
+    <string name="security_risk_no_2fa">No 2FA</string>
 </resources>

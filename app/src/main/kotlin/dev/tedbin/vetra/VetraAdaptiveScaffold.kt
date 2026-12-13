@@ -1,12 +1,16 @@
 package dev.tedbin.vetra
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +37,8 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +50,9 @@ import dev.tedbin.vetra.core.designsystem.VetraGlassBottomBar
 import dev.tedbin.vetra.core.designsystem.VetraGlassFab
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.designsystem.vetraGlassBackground
 import dev.tedbin.vetra.core.navigation.VetraTopLevelTab
 
@@ -63,9 +73,17 @@ fun VetraAdaptiveScaffold(
     onSelectTab: (VetraTopLevelTab) -> Unit,
     onFabClick: (() -> Unit)?,
     onLockVault: () -> Unit,
+    fabExpanded: Boolean = true,
+    fabOverlayDismissible: Boolean = false,
+    onDismissFabOverlay: () -> Unit = {},
+    fabContent: (@Composable () -> Unit)? = null,
     banner: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
+    val haptics = rememberVetraHaptics()
+    val reducedMotion = isVetraReducedMotionEnabled
+    val microDur = if (reducedMotion) 0 else VetraMotionTokens.FAST_MICRO_MS
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -99,19 +117,40 @@ fun VetraAdaptiveScaffold(
                 }
 
                 AnimatedVisibility(
-                    visible = showChrome && fabLabel != null && onFabClick != null,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    visible = showChrome && fabOverlayDismissible,
+                    enter = fadeIn(tween(microDur)),
+                    exit = fadeOut(tween(microDur)),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.28f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismissFabOverlay,
+                            ),
+                    )
+                }
+
+                val hasFab = fabContent != null || (fabLabel != null && onFabClick != null)
+                AnimatedVisibility(
+                    visible = showChrome && hasFab,
+                    enter = fadeIn(tween(microDur)) + slideInVertically(tween(microDur)) { it / 2 },
+                    exit = fadeOut(tween(microDur)) + slideOutVertically(tween(microDur)) { it / 2 },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
                         .padding(end = 16.dp, bottom = 92.dp),
                 ) {
-                    if (fabLabel != null && onFabClick != null) {
+                    if (fabContent != null) {
+                        fabContent()
+                    } else if (fabLabel != null && onFabClick != null) {
                         VetraGlassFab(
                             glassState = glassState,
                             onClick = onFabClick,
-                            expanded = true,
+                            expanded = fabExpanded,
                             icon = { Icon(VetraIcons.Add, contentDescription = fabLabel) },
                             label = fabLabel,
                         )
@@ -120,32 +159,52 @@ fun VetraAdaptiveScaffold(
 
                 AnimatedVisibility(
                     visible = showChrome,
-                    enter = fadeIn() + slideInVertically { it },
-                    exit = fadeOut() + slideOutVertically { it },
+                    enter = fadeIn(tween(microDur)) + slideInVertically(tween(microDur)) { it },
+                    exit = fadeOut(tween(microDur)) + slideOutVertically(tween(microDur)) { it },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding(),
                 ) {
                     VetraGlassBottomBar(glassState = glassState) {
+                        val animDur = if (reducedMotion) 0 else VetraMotionTokens.TAB_CROSSFADE_MS
                         VetraTopLevelTab.entries.forEach { tab ->
                             val selected = activeTab == tab
                             val label = tabLabel(tab)
-                            val tint = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Surface(
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                            val tint by animateColorAsState(
+                                targetValue = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                animationSpec = tween(animDur),
+                                label = "tab_tint_${tab.name}",
+                            )
+                            val indicatorColor by animateColorAsState(
+                                targetValue = if (selected) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.88f)
                                 } else {
                                     MaterialTheme.colorScheme.surface.copy(alpha = 0f)
                                 },
+                                animationSpec = tween(animDur),
+                                label = "tab_indicator_${tab.name}",
+                            )
+                            val indicatorHorizontalPad by animateDpAsState(
+                                targetValue = if (selected) 2.dp else 6.dp,
+                                animationSpec = tween(animDur),
+                                label = "tab_pad_${tab.name}",
+                            )
+                            Surface(
+                                color = indicatorColor,
                                 shape = RoundedCornerShape(20.dp),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = indicatorHorizontalPad)
                                     .clip(RoundedCornerShape(20.dp))
-                                    .clickable { onSelectTab(tab) },
+                                    .clickable {
+                                        if (!selected) haptics.tabSwitch()
+                                        onSelectTab(tab)
+                                    },
                             ) {
                                 Column(
                                     modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
@@ -172,66 +231,100 @@ fun VetraAdaptiveScaffold(
                 }
             }
         } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .vetraGlassBackground(glassState)
-                    .then(
-                        if (isFullBleedScreen) {
-                            Modifier
-                        } else {
-                            Modifier
-                                .statusBarsPadding()
-                                .displayCutoutPadding()
-                                .navigationBarsPadding()
-                        },
-                    ),
-            ) {
-                if (showChrome) {
-                    NavigationRail(
-                        header = {
-                            if (fabLabel != null && onFabClick != null) {
-                                FloatingActionButton(onClick = onFabClick) {
-                                    Icon(VetraIcons.Add, contentDescription = fabLabel)
+            Box(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .vetraGlassBackground(glassState)
+                        .then(
+                            if (isFullBleedScreen) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .statusBarsPadding()
+                                    .displayCutoutPadding()
+                                    .navigationBarsPadding()
+                            },
+                        ),
+                ) {
+                    if (showChrome) {
+                        NavigationRail(
+                            header = {
+                                if (fabContent == null && fabLabel != null && onFabClick != null) {
+                                    FloatingActionButton(onClick = onFabClick) {
+                                        Icon(VetraIcons.Add, contentDescription = fabLabel)
+                                    }
                                 }
+                            },
+                            modifier = Modifier.fillMaxHeight(),
+                        ) {
+                            VetraTopLevelTab.entries.forEach { tab ->
+                                val label = tabLabel(tab)
+                                val selected = activeTab == tab
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = {
+                                        if (!selected) haptics.tabSwitch()
+                                        onSelectTab(tab)
+                                    },
+                                    icon = { Icon(tabIcon(tab), contentDescription = label) },
+                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
                             }
-                        },
-                        modifier = Modifier.fillMaxHeight(),
-                    ) {
-                        VetraTopLevelTab.entries.forEach { tab ->
-                            val label = tabLabel(tab)
-                            NavigationRailItem(
-                                selected = activeTab == tab,
-                                onClick = { onSelectTab(tab) },
-                                icon = { Icon(tabIcon(tab), contentDescription = label) },
-                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            IconButton(onClick = onLockVault) {
+                                Icon(
+                                    imageVector = VetraIcons.Vault,
+                                    contentDescription = stringResource(R.string.nav_action_lock),
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.weight(1f))
-                        IconButton(onClick = onLockVault) {
-                            Icon(
-                                imageVector = VetraIcons.Vault,
-                                contentDescription = stringResource(R.string.nav_action_lock),
-                            )
+                    }
+
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        banner()
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentAlignment = if (isMedium && showChrome) Alignment.TopCenter else Alignment.TopStart,
+                        ) {
+                            Box(
+                                modifier = if (isMedium && showChrome) {
+                                    Modifier.widthIn(max = 720.dp).fillMaxSize()
+                                } else {
+                                    Modifier.fillMaxSize()
+                                },
+                            ) {
+                                content()
+                            }
                         }
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    banner()
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentAlignment = if (isMedium && showChrome) Alignment.TopCenter else Alignment.TopStart,
+                if (showChrome && fabContent != null) {
+                    AnimatedVisibility(
+                        visible = fabOverlayDismissible,
+                        enter = fadeIn(tween(microDur)),
+                        exit = fadeOut(tween(microDur)),
+                        modifier = Modifier.fillMaxSize(),
                     ) {
                         Box(
-                            modifier = if (isMedium && showChrome) {
-                                Modifier.widthIn(max = 720.dp).fillMaxSize()
-                            } else {
-                                Modifier.fillMaxSize()
-                            },
-                        ) {
-                            content()
-                        }
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.28f))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onDismissFabOverlay,
+                                ),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 24.dp, bottom = 24.dp),
+                    ) {
+                        fabContent()
                     }
                 }
             }

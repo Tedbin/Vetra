@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Size
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -14,25 +15,45 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as ComposeSize
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -44,14 +65,15 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * 100% offline CameraX + ZXing QR code viewfinder.
- * Zero Google Play Services or network libraries; decodes `otpauth://`,
- * `otpauth-migration://`, and Steam QR links directly in memory.
+ * 100% offline CameraX + ZXing QR code viewfinder with translucent scrim cutout,
+ * animated scan laser line (respecting reduced motion), and floating torch toggle.
  */
 @Composable
 internal fun OfflineQrCameraPreview(
@@ -60,29 +82,49 @@ internal fun OfflineQrCameraPreview(
     onQrDecoded: (CharArray) -> Unit,
     onCameraError: (String) -> Unit,
 ) {
-    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val reducedMotion = isVetraReducedMotionEnabled
     val latestIsPaused by rememberUpdatedState(isPaused)
     val latestOnQrDecoded by rememberUpdatedState(onQrDecoded)
     val latestOnCameraError by rememberUpdatedState(onCameraError)
     val disposed = remember { AtomicBoolean(false) }
     val boundProvider = remember { AtomicReference<ProcessCameraProvider?>(null) }
+    val boundCamera = remember { AtomicReference<Camera?>(null) }
     val lastEmit = remember { AtomicReference<Pair<Int, Long>?>(null) }
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
     val reader = remember { createQrReader() }
+    var hasFlash by remember { mutableStateOf(false) }
+    var torchEnabled by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose {
             disposed.set(true)
+            runCatching { boundCamera.getAndSet(null)?.cameraControl?.enableTorch(false) }
             runCatching { boundProvider.getAndSet(null)?.unbindAll() }
             analyzerExecutor.shutdown()
         }
     }
 
+    val laserFraction = if (reducedMotion || isPaused) {
+        0.5f
+    } else {
+        val transition = rememberInfiniteTransition(label = "qr_scan_laser")
+        val animated by transition.animateFloat(
+            initialValue = 0.08f,
+            targetValue = 0.92f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1_800, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "qr_laser_y",
+        )
+        animated
+    }
+
     val frameColor = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(Color.Black),
     ) {
         AndroidView(
@@ -141,12 +183,14 @@ internal fun OfflineQrCameraPreview(
                                     }
                                 }
                             cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(
+                            val cam = cameraProvider.bindToLifecycle(
                                 lifecycleOwner,
                                 CameraSelector.DEFAULT_BACK_CAMERA,
                                 preview,
                                 analysis,
                             )
+                            boundCamera.set(cam)
+                            hasFlash = cam.cameraInfo.hasFlashUnit()
                         }.onFailure { err ->
                             if (!disposed.get()) {
                                 latestOnCameraError(err.message ?: ctx.getString(R.string.qr_camera_unavailable))
@@ -159,17 +203,72 @@ internal fun OfflineQrCameraPreview(
             },
         )
 
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // Translucent scrim with clear rounded viewfinder cutout & animated laser line
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
+        ) {
             val side = minOf(size.width, size.height) * 0.68f
             val left = (size.width - side) / 2f
             val top = (size.height - side) / 2f
+            val cornerPx = 20.dp.toPx()
+
+            drawRect(color = Color.Black.copy(alpha = 0.56f))
             drawRoundRect(
-                color = frameColor,
+                color = Color.Transparent,
                 topLeft = Offset(left, top),
                 size = ComposeSize(side, side),
-                cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
-                style = Stroke(width = 3.dp.toPx()),
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                blendMode = BlendMode.Clear,
             )
+            drawRoundRect(
+                color = frameColor.copy(alpha = 0.9f),
+                topLeft = Offset(left, top),
+                size = ComposeSize(side, side),
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                style = Stroke(width = 2.5.dp.toPx()),
+            )
+
+            // Animated horizontal scan laser line inside cutout
+            val laserY = top + side * laserFraction
+            val inset = 14.dp.toPx()
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, frameColor, Color.Transparent),
+                    startX = left + inset,
+                    endX = left + side - inset,
+                ),
+                start = Offset(left + inset, laserY),
+                end = Offset(left + side - inset, laserY),
+                strokeWidth = 2.5.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
+
+        if (hasFlash) {
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.52f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+            ) {
+                IconButton(
+                    onClick = {
+                        val next = !torchEnabled
+                        torchEnabled = next
+                        runCatching { boundCamera.get()?.cameraControl?.enableTorch(next) }
+                    },
+                ) {
+                    Icon(
+                        imageVector = if (torchEnabled) VetraExtraIcons.FlashOn else VetraExtraIcons.FlashOff,
+                        contentDescription = stringResource(R.string.qr_torch_toggle),
+                        tint = if (torchEnabled) MaterialTheme.colorScheme.primary else Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
         }
     }
 }

@@ -43,14 +43,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.VetraSheet
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 100% offline QR / OTP URI import sheet supporting live CameraX scanning,
- * gallery QR image decoding, and secure manual URI paste.
+ * 100% offline QR / OTP URI import sheet supporting immersive CameraX scanning,
+ * gallery QR image decoding, batch migration preview, and secure manual URI paste.
  */
 @Composable
 fun QrScannerSheet(
@@ -65,9 +66,11 @@ fun QrScannerSheet(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptics = rememberVetraHaptics()
     val scope = rememberCoroutineScope()
     val uriState = remember { TextFieldState() }
     var useCameraMode by remember { mutableStateOf(true) }
+    var pendingMigrationChars by remember { mutableStateOf<CharArray?>(null) }
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
@@ -77,8 +80,28 @@ fun QrScannerSheet(
     val emptyErrorText = stringResource(R.string.qr_error_empty)
     val imageDecodeErrorText = stringResource(R.string.qr_image_not_found)
 
+    fun clearPendingMigration() {
+        pendingMigrationChars?.fill('\u0000')
+        pendingMigrationChars = null
+    }
+
+    fun handleDecodedUri(chars: CharArray) {
+        val prefix = String(chars, 0, minOf(chars.size, 24)).trimStart()
+        if (prefix.startsWith("otpauth-migration://", ignoreCase = true)) {
+            clearPendingMigration()
+            pendingMigrationChars = chars
+            haptics.confirm()
+        } else {
+            haptics.confirm()
+            onSubmitUri(chars)
+        }
+    }
+
     DisposableEffect(Unit) {
-        onDispose { uriState.clearText() }
+        onDispose {
+            uriState.clearText()
+            clearPendingMigration()
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -111,7 +134,7 @@ fun QrScannerSheet(
                 localError = imageDecodeErrorText
             } else {
                 localError = null
-                onSubmitUri(decoded)
+                handleDecodedUri(decoded)
             }
         }
     }
@@ -124,6 +147,7 @@ fun QrScannerSheet(
 
     VetraSheet(onDismissRequest = {
         uriState.clearText()
+        clearPendingMigration()
         onDismiss()
     }) {
         Column(
@@ -146,106 +170,150 @@ fun QrScannerSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = useCameraMode,
-                    onClick = { useCameraMode = true; localError = null },
-                    label = { Text(stringResource(R.string.qr_mode_camera)) },
-                )
-                FilterChip(
-                    selected = !useCameraMode,
-                    onClick = { useCameraMode = false; localError = null },
-                    label = { Text(stringResource(R.string.qr_mode_manual)) },
-                )
-            }
-
-            if (useCameraMode) {
-                if (hasCameraPermission) {
-                    OfflineQrCameraPreview(
-                        modifier = Modifier.fillMaxWidth().height(240.dp),
-                        isPaused = isBusy,
-                        onQrDecoded = { chars ->
-                            if (isBusy) {
-                                chars.fill('\u0000')
-                            } else {
-                                localError = null
-                                onSubmitUri(chars)
-                            }
-                        },
-                        onCameraError = { err -> localError = err },
-                    )
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth(),
+            // Batch preview confirmation for Google Authenticator otpauth-migration://
+            val pending = pendingMigrationChars
+            if (pending != null) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                        Text(
+                            text = stringResource(R.string.qr_batch_preview_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            text = stringResource(R.string.qr_batch_preview_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(
-                                text = stringResource(R.string.qr_camera_permission_rationale),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
-                                Text(stringResource(R.string.qr_camera_grant))
-                            }
+                            OutlinedButton(
+                                onClick = { clearPendingMigration() },
+                                modifier = Modifier.weight(1f),
+                            ) { Text(stringResource(R.string.edit_cancel)) }
+                            Button(
+                                enabled = !isBusy,
+                                onClick = {
+                                    val copy = pending.copyOf()
+                                    clearPendingMigration()
+                                    onSubmitUri(copy)
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text(stringResource(R.string.qr_import_action)) }
                         }
                     }
                 }
-                OutlinedButton(
-                    enabled = !isBusy,
-                    onClick = {
-                        onBeforeLaunchExternalPicker()
-                        runCatching { imagePickerLauncher.launch("image/*") }
-                            .onFailure { onExternalPickerLaunchFailed() }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.qr_pick_image))
-                }
             } else {
-                VetraSecurePasswordField(
-                    state = uriState,
-                    label = stringResource(R.string.qr_uri_label),
-                    enabled = !isBusy,
-                    isScreenRecordingActive = isScreenRecordingActive,
-                    revealLabel = stringResource(R.string.detail_reveal),
-                    hideLabel = stringResource(R.string.detail_hide),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = useCameraMode,
+                        onClick = { useCameraMode = true; localError = null },
+                        label = { Text(stringResource(R.string.qr_mode_camera)) },
+                    )
+                    FilterChip(
+                        selected = !useCameraMode,
+                        onClick = { useCameraMode = false; localError = null },
+                        label = { Text(stringResource(R.string.qr_mode_manual)) },
+                    )
+                }
+
+                if (useCameraMode) {
+                    if (hasCameraPermission) {
+                        OfflineQrCameraPreview(
+                            modifier = Modifier.fillMaxWidth().height(340.dp),
+                            isPaused = isBusy,
+                            onQrDecoded = { chars ->
+                                if (isBusy) {
+                                    chars.fill('\u0000')
+                                } else {
+                                    localError = null
+                                    handleDecodedUri(chars)
+                                }
+                            },
+                            onCameraError = { err -> localError = err },
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.qr_camera_permission_rationale),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
+                                    Text(stringResource(R.string.qr_camera_grant))
+                                }
+                            }
+                        }
+                    }
                     OutlinedButton(
                         enabled = !isBusy,
                         onClick = {
-                            uriState.clearText()
-                            onDismiss()
+                            onBeforeLaunchExternalPicker()
+                            runCatching { imagePickerLauncher.launch("image/*") }
+                                .onFailure { onExternalPickerLaunchFailed() }
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(stringResource(R.string.edit_cancel))
+                        Text(stringResource(R.string.qr_pick_image))
                     }
-                    Button(
+                } else {
+                    VetraSecurePasswordField(
+                        state = uriState,
+                        label = stringResource(R.string.qr_uri_label),
                         enabled = !isBusy,
-                        onClick = {
-                            val seq = uriState.text
-                            if (seq.isBlank()) {
-                                localError = emptyErrorText
-                                return@Button
-                            }
-                            localError = null
-                            val chars = seq.toZeroizableCharArray()
-                            uriState.clearText()
-                            onSubmitUri(chars)
-                        },
-                        modifier = Modifier.weight(1f),
+                        isScreenRecordingActive = isScreenRecordingActive,
+                        revealLabel = stringResource(R.string.detail_reveal),
+                        hideLabel = stringResource(R.string.detail_hide),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(stringResource(R.string.qr_import_action))
+                        OutlinedButton(
+                            enabled = !isBusy,
+                            onClick = {
+                                uriState.clearText()
+                                onDismiss()
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.edit_cancel))
+                        }
+                        Button(
+                            enabled = !isBusy,
+                            onClick = {
+                                val seq = uriState.text
+                                if (seq.isBlank()) {
+                                    localError = emptyErrorText
+                                    return@Button
+                                }
+                                localError = null
+                                val chars = seq.toZeroizableCharArray()
+                                uriState.clearText()
+                                handleDecodedUri(chars)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.qr_import_action))
+                        }
                     }
                 }
             }

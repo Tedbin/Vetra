@@ -114,4 +114,15 @@
     <string name="settings_kdf_high">Argon2id 高强度</string>
     <string name="settings_kdf_compat">Argon2d 兼容</string>
     <string name="settings_csv_format_generic">通用 CSV</string>
+    <string name="settings_rekey_sheet_desc">更新 KDBX 主密码、Argon2 密钥派生参数或附加密钥文件。</string>
+    <string name="settings_autofill_rules_sheet_title">自动填充规则与排除项</string>
+    <string name="settings_autofill_rules_summary">子域名匹配、TOTP 自动复制及 %1$d 个排除应用</string>
+    <string name="settings_csv_sheet_title">从 CSV 导入</string>
+    <string name="settings_csv_sheet_desc">选择来源密码管理器格式，将条目安全导入当前密码库。</string>
+    <string name="settings_diagnostics_sheet_title">脱敏诊断日志</string>
+    <string name="settings_autofill_rules_title">自动填充规则与排除项</string>
+    <string name="settings_autofill_rules_sheet_desc">子域名匹配、自动复制 TOTP 与排除的应用</string>
+    <string name="settings_csv_import_title">从 CSV 导入</string>
+    <string name="settings_csv_import_sheet_desc">从 Bitwarden、1Password、Chrome 或 KeePass 导入密码</string>
+    <string name="settings_master_key_sheet_desc">更新主密码、密钥文件与 Argon2id 密钥派生参数</string>
 </resources>

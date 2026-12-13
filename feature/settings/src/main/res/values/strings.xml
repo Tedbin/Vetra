@@ -114,4 +114,15 @@
     <string name="settings_kdf_high">Argon2id High</string>
     <string name="settings_kdf_compat">Argon2d Compat</string>
     <string name="settings_csv_format_generic">Generic</string>
+    <string name="settings_rekey_sheet_desc">Update your KDBX master password, Argon2 KDF parameters, or attached keyfile.</string>
+    <string name="settings_autofill_rules_sheet_title">Autofill Rules &amp; Exclusions</string>
+    <string name="settings_autofill_rules_summary">Subdomain matching, TOTP copy &amp; %1$d excluded apps</string>
+    <string name="settings_csv_sheet_title">Import from CSV</string>
+    <string name="settings_csv_sheet_desc">Choose the source password manager format to import entries into your vault.</string>
+    <string name="settings_diagnostics_sheet_title">Sanitized Diagnostics</string>
+    <string name="settings_autofill_rules_title">Autofill Rules &amp; Exclusions</string>
+    <string name="settings_autofill_rules_sheet_desc">Subdomain matching, TOTP auto-copy &amp; excluded apps</string>
+    <string name="settings_csv_import_title">Import from CSV</string>
+    <string name="settings_csv_import_sheet_desc">Import passwords from Bitwarden, 1Password, Chrome or KeePass</string>
+    <string name="settings_master_key_sheet_desc">Update master password, keyfile &amp; Argon2id KDF parameters</string>
 </resources>

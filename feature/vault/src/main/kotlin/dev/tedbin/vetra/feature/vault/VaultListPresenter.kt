@@ -23,11 +23,14 @@ import kotlinx.coroutines.withContext
 data class VaultListUiState(
     val groups: List<GroupSummary> = emptyList(),
     val entries: List<EntrySummary> = emptyList(),
+    val availableTags: List<String> = emptyList(),
     val selectedGroupUuid: String? = null,
     val selectedKind: EntryKind? = null,
+    val selectedTag: String? = null,
     val favoritesOnly: Boolean = false,
     val searchQuery: String = "",
     val otpByEntryUuid: Map<String, OtpCodeSnapshot> = emptyMap(),
+    val nextOtpByEntryUuid: Map<String, OtpCodeSnapshot> = emptyMap(),
     val isReadOnlyLegacyKdbx3: Boolean = false,
     val isLegacyKdbx3: Boolean = false,
     val isLoading: Boolean = false,
@@ -45,6 +48,7 @@ sealed interface VaultListEvent {
     data class SearchQueryChanged(val query: String) : VaultListEvent
     data class SelectGroup(val groupUuid: String?) : VaultListEvent
     data class SelectKind(val kind: EntryKind?) : VaultListEvent
+    data class SelectTag(val tag: String?) : VaultListEvent
     data class ToggleFavoritesOnly(val enabled: Boolean) : VaultListEvent
     data class RefreshOtps(val nowEpochSec: Long, val steamOffsetSec: Long = 0L) : VaultListEvent
     data class CreateGroup(val name: String, val parentUuid: String? = null, val iconKey: String? = null) : VaultListEvent
@@ -54,6 +58,7 @@ sealed interface VaultListEvent {
     data object EmptyRecycleBin : VaultListEvent
     data class RestoreEntry(val entryUuid: String) : VaultListEvent
     data class ToggleFavorite(val entryUuid: String) : VaultListEvent
+    data class BatchSetFavorite(val entryUuids: List<String>, val favorite: Boolean) : VaultListEvent
     data class BatchMoveEntries(val entryUuids: List<String>, val targetGroupUuid: String) : VaultListEvent
     data class BatchDeleteEntries(val entryUuids: List<String>, val permanent: Boolean) : VaultListEvent
     data class BatchAddTag(val entryUuids: List<String>, val tag: String) : VaultListEvent
@@ -75,11 +80,14 @@ fun VaultListPresenter(
 ): VaultListUiState {
     var groups by remember(handle) { mutableStateOf<List<GroupSummary>>(emptyList()) }
     var entries by remember(handle) { mutableStateOf<List<EntrySummary>>(emptyList()) }
+    var availableTags by remember(handle) { mutableStateOf<List<String>>(emptyList()) }
     var selectedGroupUuid by remember(handle) { mutableStateOf<String?>(null) }
     var selectedKind by remember(handle) { mutableStateOf<EntryKind?>(null) }
+    var selectedTag by remember(handle) { mutableStateOf<String?>(null) }
     var favoritesOnly by remember(handle) { mutableStateOf(false) }
     var searchQuery by remember(handle) { mutableStateOf("") }
     var otpByEntryUuid by remember(handle) { mutableStateOf<Map<String, OtpCodeSnapshot>>(emptyMap()) }
+    var nextOtpByEntryUuid by remember(handle) { mutableStateOf<Map<String, OtpCodeSnapshot>>(emptyMap()) }
     var isBusy by remember(handle) { mutableStateOf(false) }
     var statusMessage by remember(handle) { mutableStateOf<String?>(null) }
     var errorMessage by remember(handle) { mutableStateOf<String?>(null) }
@@ -102,6 +110,7 @@ fun VaultListPresenter(
                 is VaultListEvent.SearchQueryChanged -> searchQuery = event.query
                 is VaultListEvent.SelectGroup -> selectedGroupUuid = event.groupUuid
                 is VaultListEvent.SelectKind -> selectedKind = event.kind
+                is VaultListEvent.SelectTag -> selectedTag = event.tag
                 is VaultListEvent.ToggleFavoritesOnly -> favoritesOnly = event.enabled
                 is VaultListEvent.RefreshOtps -> {
                     otpNowSec = event.nowEpochSec
@@ -194,6 +203,21 @@ fun VaultListPresenter(
                     }.onFailure { err -> errorMessage = err.message ?: "Failed to toggle favorite" }
                     isBusy = false
                 }
+                is VaultListEvent.BatchSetFavorite -> {
+                    if (handle.isLocked() || event.entryUuids.isEmpty()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) {
+                            event.entryUuids.forEach { uuid ->
+                                handle.setEntryFavorite(uuid, event.favorite)
+                            }
+                        }
+                        onPersistMutation()
+                        errorMessage = null
+                        refreshTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Batch favorite failed" }
+                    isBusy = false
+                }
                 is VaultListEvent.BatchMoveEntries -> {
                     if (handle.isLocked() || event.entryUuids.isEmpty()) return@collect
                     isBusy = true
@@ -256,28 +280,39 @@ fun VaultListPresenter(
         }
     }
 
-    LaunchedEffect(handle, selectedGroupUuid, selectedKind, favoritesOnly, searchQuery, refreshTick) {
+    LaunchedEffect(handle, selectedGroupUuid, selectedKind, selectedTag, favoritesOnly, searchQuery, refreshTick) {
         if (handle.isLocked()) {
             groups = emptyList()
             entries = emptyList()
+            availableTags = emptyList()
             otpByEntryUuid = emptyMap()
+            nextOtpByEntryUuid = emptyMap()
             return@LaunchedEffect
         }
         runCatching {
-            val (loadedGroups, loadedEntries) = withContext(ioDispatcher) {
+            val (loadedGroups, loadedEntries, allTags) = withContext(ioDispatcher) {
                 val g = handle.listGroups()
                 val includeRecycleBin = selectedGroupUuid != null &&
                     g.any { it.uuid == selectedGroupUuid && it.isRecycleBin }
-                val e = handle.listEntries(
+                val base = handle.listEntries(
                     groupUuid = selectedGroupUuid,
                     kindFilter = selectedKind,
                     query = searchQuery.takeIf { it.isNotBlank() },
                     includeRecycleBin = includeRecycleBin,
                 )
-                g to if (favoritesOnly) e.filter { it.isFavorite } else e
+                val tags = base.flatMap { it.tags }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+                val filtered = base.filter { entry ->
+                    (!favoritesOnly || entry.isFavorite) &&
+                        (selectedTag == null || entry.tags.any { it.equals(selectedTag, ignoreCase = true) })
+                }
+                Triple(g, filtered, tags)
             }
             groups = loadedGroups
             entries = loadedEntries
+            availableTags = allTags
+            if (selectedTag != null && allTags.none { it.equals(selectedTag, ignoreCase = true) }) {
+                selectedTag = null
+            }
             errorMessage = null
         }.onFailure { err ->
             errorMessage = err.message ?: "Failed to query vault"
@@ -287,29 +322,43 @@ fun VaultListPresenter(
     LaunchedEffect(handle, entries, otpNowSec, otpSteamOffset) {
         if (handle.isLocked()) {
             otpByEntryUuid = emptyMap()
+            nextOtpByEntryUuid = emptyMap()
             return@LaunchedEffect
         }
         val totpIds = entries.filter { it.hasTotp }.map { it.uuid }
         if (totpIds.isEmpty()) {
             otpByEntryUuid = emptyMap()
+            nextOtpByEntryUuid = emptyMap()
             return@LaunchedEffect
         }
         runCatching {
-            val batch = withContext(ioDispatcher) {
-                handle.computeOtpBatch(totpIds, otpNowSec, otpSteamOffset)
+            val (currentMap, nextMap) = withContext(ioDispatcher) {
+                val batch = handle.computeOtpBatch(totpIds, otpNowSec, otpSteamOffset)
+                val map = batch.associateBy { it.entryUuid }
+                val expiringIds = batch.filter { it.remainingSec in 1..5 }.map { it.entryUuid }
+                val nextBatch = if (expiringIds.isNotEmpty()) {
+                    handle.computeOtpBatch(expiringIds, otpNowSec + 6L, otpSteamOffset).associateBy { it.entryUuid }
+                } else {
+                    emptyMap()
+                }
+                map to nextBatch
             }
-            otpByEntryUuid = batch.associateBy { it.entryUuid }
+            otpByEntryUuid = currentMap
+            nextOtpByEntryUuid = nextMap
         }
     }
 
     return VaultListUiState(
         groups = groups,
         entries = entries,
+        availableTags = availableTags,
         selectedGroupUuid = selectedGroupUuid,
         selectedKind = selectedKind,
+        selectedTag = selectedTag,
         favoritesOnly = favoritesOnly,
         searchQuery = searchQuery,
         otpByEntryUuid = otpByEntryUuid,
+        nextOtpByEntryUuid = nextOtpByEntryUuid,
         isReadOnlyLegacyKdbx3 = handle.isReadOnlyLegacyKdbx3(),
         isLegacyKdbx3 = handle.isLegacyKdbx3(),
         isBusy = isBusy,

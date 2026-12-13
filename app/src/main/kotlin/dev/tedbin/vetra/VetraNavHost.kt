@@ -10,14 +10,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -27,14 +27,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
+import dev.tedbin.vetra.core.designsystem.LocalVetraCustomIconLoader
+import dev.tedbin.vetra.core.designsystem.LocalVetraFaviconEnabled
+import dev.tedbin.vetra.core.designsystem.clearVetraAvatarCache
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.navigation.AuthenticatorKey
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
 import dev.tedbin.vetra.core.navigation.EntryEditKey
+import dev.tedbin.vetra.core.navigation.SteamKey
 import dev.tedbin.vetra.core.navigation.UnlockKey
 import dev.tedbin.vetra.core.navigation.VaultListKey
 import dev.tedbin.vetra.core.navigation.VetraOverlayHost
@@ -49,6 +55,8 @@ import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
 import dev.tedbin.vetra.core.session.VaultSessionController
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class VetraNavLiveState(
     val unlockedHandle: VaultHandle?,
@@ -71,7 +79,7 @@ internal data class VetraNavLiveState(
 
 /**
  * Navigation 3 host wiring Vetra's 4-Tab adaptive architecture, lock-state backstack
- * sanitization, reactive [VetraNavLiveState] observation inside cached NavEntries,
+ * sanitization, M3 Shared Axis X / crossfade transitions, avatar CompositionLocals,
  * and P0-3 SAF conflict alert banner.
  */
 @Composable
@@ -129,6 +137,8 @@ fun VetraNavHost(
     unlockError: String?,
 ) {
     val context = LocalContext.current
+    val haptics = rememberVetraHaptics()
+    val reducedMotion = isVetraReducedMotionEnabled
     val activeSession by sessionController.session.collectAsState()
     val activeConflict by controller.activeConflict.collectAsState()
     val unlockedHandle: VaultHandle? = activeSession?.vaultHandle
@@ -138,20 +148,35 @@ fun VetraNavHost(
     val glassState = rememberVetraGlassState()
     val scope = rememberCoroutineScope()
     var twoPaneSelectedEntryUuid by remember { mutableStateOf<String?>(null) }
+    var vaultFabExpanded by remember { mutableStateOf(true) }
+    var lastTransitionWasTabSwitch by remember { mutableStateOf(false) }
+    var authFabMenuExpanded by remember { mutableStateOf(false) }
+    var authQrTriggerNonce by remember { mutableIntStateOf(0) }
 
     val persistMutation: suspend () -> Unit = remember(controller) {
         { controller.persistActiveVault().getOrThrow() }
+    }
+    val customIconLoader: ((String) -> ByteArray?)? = remember(unlockedHandle) {
+        unlockedHandle?.takeIf { !it.isLocked() }?.let { handle ->
+            { uuid: String -> runCatching { handle.getCustomIconBytes(uuid) }.getOrNull() }
+        }
     }
 
     LaunchedEffect(isUnlocked) {
         sanitizeBackStackForLockState(backStack, isVaultUnlocked = isUnlocked)
         if (!isUnlocked) {
+            clearVetraAvatarCache()
             twoPaneSelectedEntryUuid = null
+            authFabMenuExpanded = false
         } else if (backStack.lastOrNull() is UnlockKey) {
             val targetUuid = (backStack.lastOrNull() as? UnlockKey)?.pendingTargetUuid
+            lastTransitionWasTabSwitch = true
             backStack.clear()
             backStack.add(VaultListKey)
-            if (targetUuid != null) backStack.add(EntryDetailKey(targetUuid))
+            if (targetUuid != null) {
+                lastTransitionWasTabSwitch = false
+                backStack.add(EntryDetailKey(targetUuid))
+            }
         }
     }
 
@@ -174,8 +199,6 @@ fun VetraNavHost(
         hardwareTier = tier
     }
 
-    // Wrap all dynamic state in rememberUpdatedState so cached NavDisplay entries
-    // immediately observe mutations without requiring a tab switch.
     val liveState = rememberUpdatedState(
         VetraNavLiveState(
             unlockedHandle = unlockedHandle,
@@ -198,6 +221,12 @@ fun VetraNavHost(
     )
 
     val currentRoute = backStack.lastOrNull()
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != AuthenticatorKey) authFabMenuExpanded = false
+        if (currentRoute == VaultListKey) vaultFabExpanded = true
+        if (backStack.size > 1) lastTransitionWasTabSwitch = false
+    }
+
     val showChrome = isUnlocked && (currentRoute?.showsTopLevelChrome() == true)
     val isFullBleedScreen = currentRoute is UnlockKey
     val activeTab = currentRoute?.toTopLevelTabOrNull()
@@ -208,127 +237,198 @@ fun VetraNavHost(
         else -> null
     }
     val onFabClick: (() -> Unit)? = when (currentRoute) {
-        VaultListKey -> { { backStack.add(EntryEditKey(entryUuid = null, groupUuid = null)) } }
-        AuthenticatorKey -> { { backStack.add(EntryEditKey(entryUuid = null, groupUuid = null)) } }
+        VaultListKey -> {
+            {
+                lastTransitionWasTabSwitch = false
+                backStack.add(EntryEditKey(entryUuid = null, groupUuid = null))
+            }
+        }
         else -> null
     }
 
-    VetraOverlayHost {
-        VetraAdaptiveScaffold(
-            showChrome = showChrome,
-            isFullBleedScreen = isFullBleedScreen,
-            activeTab = activeTab,
-            glassState = glassState,
-            fabLabel = fabLabel,
-            onSelectTab = { tab: VetraTopLevelTab ->
-                if (backStack.lastOrNull() != tab.rootRoute) {
-                    backStack.clear()
-                    backStack.add(tab.rootRoute)
-                }
-            },
-            onFabClick = onFabClick,
-            onLockVault = onLockVault,
-            banner = {
-                if (isUnlocked && activeConflict != null && currentRoute !is WalRecoveryKey) {
-                    val conflict = activeConflict
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Row(
+    CompositionLocalProvider(
+        LocalVetraFaviconEnabled provides prefs.faviconFetchEnabled,
+        LocalVetraCustomIconLoader provides customIconLoader,
+    ) {
+        VetraOverlayHost {
+            VetraAdaptiveScaffold(
+                showChrome = showChrome,
+                isFullBleedScreen = isFullBleedScreen,
+                activeTab = activeTab,
+                glassState = glassState,
+                fabLabel = fabLabel,
+                fabExpanded = if (currentRoute == VaultListKey) vaultFabExpanded else true,
+                fabOverlayDismissible = currentRoute == AuthenticatorKey && authFabMenuExpanded,
+                onDismissFabOverlay = { authFabMenuExpanded = false },
+                fabContent = if (currentRoute == AuthenticatorKey) {
+                    {
+                        AuthenticatorExpandableFab(
+                            glassState = glassState,
+                            expanded = authFabMenuExpanded,
+                            reducedMotion = reducedMotion,
+                            onToggle = {
+                                haptics.confirm()
+                                authFabMenuExpanded = !authFabMenuExpanded
+                            },
+                            onScanQr = {
+                                authFabMenuExpanded = false
+                                authQrTriggerNonce += 1
+                            },
+                            onManualTotp = {
+                                authFabMenuExpanded = false
+                                lastTransitionWasTabSwitch = false
+                                backStack.add(EntryEditKey(entryUuid = null, groupUuid = null))
+                            },
+                            onImportSteam = {
+                                authFabMenuExpanded = false
+                                lastTransitionWasTabSwitch = false
+                                backStack.add(SteamKey)
+                            },
+                        )
+                    }
+                } else {
+                    null
+                },
+                onSelectTab = { tab: VetraTopLevelTab ->
+                    if (backStack.lastOrNull() != tab.rootRoute) {
+                        lastTransitionWasTabSwitch = true
+                        backStack.clear()
+                        backStack.add(tab.rootRoute)
+                    }
+                },
+                onFabClick = onFabClick,
+                onLockVault = {
+                    clearVetraAvatarCache()
+                    onLockVault()
+                },
+                banner = {
+                    if (isUnlocked && activeConflict != null && currentRoute !is WalRecoveryKey) {
+                        val conflict = activeConflict
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text(
-                                text = conflict?.reason ?: stringResource(R.string.conflict_banner_default),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = { backStack.add(WalRecoveryKey(prefs.activeVaultId)) },
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(stringResource(R.string.nav_action_resolve))
+                                Text(
+                                    text = conflict?.reason ?: stringResource(R.string.conflict_banner_default),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        lastTransitionWasTabSwitch = false
+                                        backStack.add(WalRecoveryKey(prefs.activeVaultId))
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.nav_action_resolve))
+                                }
                             }
                         }
                     }
-                }
-            },
-        ) {
-            NavDisplay(
-                backStack = backStack,
-                onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
-                entryProvider = entryProvider {
-                    registerVetraVaultRoutes(
-                        controller = controller,
-                        liveState = liveState,
-                        backStack = backStack,
-                        glassState = glassState,
-                        scope = scope,
-                        onSelectTwoPaneEntry = { twoPaneSelectedEntryUuid = it },
-                        persistMutation = persistMutation,
-                        onUnlockWithPassword = onUnlockWithPassword,
-                        onUnlockWithBiometric = onUnlockWithBiometric,
-                        onCreateNewVault = onCreateNewVault,
-                        onPickKeyfile = onPickKeyfile,
-                        onClearKeyfile = onClearKeyfile,
-                        onPickExternalKdbx = onPickExternalKdbx,
-                        onLockVault = onLockVault,
-                        onCopySensitive = onCopySensitive,
-                        onAddAttachment = onAddAttachment,
-                        onPreviewAttachment = onPreviewAttachment,
-                onBeforeLaunchExternalPicker = { (context.applicationContext as? VetraApplication)?.suppressNextBackgroundLockOnce() },
-                onExternalPickerLaunchFailed = { (context.applicationContext as? VetraApplication)?.clearBackgroundLockSuppression() },
-                    )
-
-                    registerVetraToolsAndSettingsRoutes(
-                        controller = controller,
-                        liveState = liveState,
-                        backStack = backStack,
-                        glassState = glassState,
-                        scope = scope,
-                        diagnosticLog = diagnosticLog,
-                        persistMutation = persistMutation,
-                        onCopySensitive = onCopySensitive,
-                        onEnrollBiometric = onEnrollBiometric,
-                        onDisableBiometric = onDisableBiometric,
-                        onRekeyMasterPassword = onRekeyMasterPassword,
-                        onScreenCaptureProtectionChanged = onScreenCaptureProtectionChanged,
-                        onPickKeyfile = onPickKeyfile,
-                        onClearKeyfile = onClearKeyfile,
-                        onPickExternalKdbx = onPickExternalKdbx,
-                        onClipboardDelayChanged = onClipboardDelayChanged,
-                        onAutoLockTimeoutChanged = onAutoLockTimeoutChanged,
-                        onThemeModeChanged = onThemeModeChanged,
-                        onAmoledBlackChanged = onAmoledBlackChanged,
-                        onColorPaletteChanged = onColorPaletteChanged,
-                        onGlassEffectChanged = onGlassEffectChanged,
-                        onLanguageTagChanged = onLanguageTagChanged,
-                        onFaviconFetchChanged = onFaviconFetchChanged,
-                        onAutofillSubdomainMatchChanged = onAutofillSubdomainMatchChanged,
-                        onAutofillAutoCopyTotpChanged = onAutofillAutoCopyTotpChanged,
-                        onAddExcludedAutofillPackage = onAddExcludedAutofillPackage,
-                        onRemoveExcludedAutofillPackage = onRemoveExcludedAutofillPackage,
-                        onOpenAutofillSettings = onOpenAutofillSettings,
-                        onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
-                onBeforeLaunchExternalPicker = { (context.applicationContext as? VetraApplication)?.suppressNextBackgroundLockOnce() },
-                onExternalPickerLaunchFailed = { (context.applicationContext as? VetraApplication)?.clearBackgroundLockSuppression() },
-                        onImportCsv = onImportCsv,
-                        onExportStandardKdbx = onExportStandardKdbx,
-                        onExportLocalSnapshot = onExportLocalSnapshot,
-                        onExportDiagnosticLog = onExportDiagnosticLog,
-                        onImportSteamMaFile = onImportSteamMaFile,
-                        onExportSteamMaFile = onExportSteamMaFile,
-                        onSubmitMaFilePassphrase = onSubmitMaFilePassphrase,
-                        onDismissMaFilePassphrase = onDismissMaFilePassphrase,
-                    )
                 },
-            )
+            ) {
+                NavDisplay(
+                    backStack = backStack,
+                    onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                    transitionSpec = {
+                        vetraForwardTransition(
+                            reducedMotion = reducedMotion,
+                            isTabSwitch = lastTransitionWasTabSwitch && backStack.size == 1,
+                        )
+                    },
+                    popTransitionSpec = { vetraPopTransition(reducedMotion = reducedMotion) },
+                    predictivePopTransitionSpec = { _ -> vetraPopTransition(reducedMotion = reducedMotion) },
+                    entryProvider = entryProvider {
+                        registerVetraVaultRoutes(
+                            controller = controller,
+                            liveState = liveState,
+                            backStack = backStack,
+                            glassState = glassState,
+                            scope = scope,
+                            onSelectTwoPaneEntry = { twoPaneSelectedEntryUuid = it },
+                            onVaultFabExpandedChange = { vaultFabExpanded = it },
+                            persistMutation = persistMutation,
+                            onUnlockWithPassword = onUnlockWithPassword,
+                            onUnlockWithBiometric = onUnlockWithBiometric,
+                            onCreateNewVault = onCreateNewVault,
+                            onPickKeyfile = onPickKeyfile,
+                            onClearKeyfile = onClearKeyfile,
+                            onPickExternalKdbx = onPickExternalKdbx,
+                            onLockVault = {
+                    clearVetraAvatarCache()
+                    onLockVault()
+                },
+                            onCopySensitive = onCopySensitive,
+                            onAddAttachment = onAddAttachment,
+                            onPreviewAttachment = onPreviewAttachment,
+                            onBeforeLaunchExternalPicker = {
+                                (context.applicationContext as? VetraApplication)?.suppressNextBackgroundLockOnce()
+                            },
+                            onExternalPickerLaunchFailed = {
+                                (context.applicationContext as? VetraApplication)?.clearBackgroundLockSuppression()
+                            },
+                        )
+
+                        registerVetraToolsAndSettingsRoutes(
+                            controller = controller,
+                            liveState = liveState,
+                            backStack = backStack,
+                            glassState = glassState,
+                            scope = scope,
+                            diagnosticLog = diagnosticLog,
+                            authQrTriggerNonce = authQrTriggerNonce,
+                            onConsumeAuthQrTrigger = { authQrTriggerNonce = 0 },
+                            persistMutation = persistMutation,
+                            onCopySensitive = onCopySensitive,
+                            onEnrollBiometric = onEnrollBiometric,
+                            onDisableBiometric = onDisableBiometric,
+                            onRekeyMasterPassword = onRekeyMasterPassword,
+                            onScreenCaptureProtectionChanged = onScreenCaptureProtectionChanged,
+                            onPickKeyfile = onPickKeyfile,
+                            onClearKeyfile = onClearKeyfile,
+                            onPickExternalKdbx = onPickExternalKdbx,
+                            onClipboardDelayChanged = onClipboardDelayChanged,
+                            onAutoLockTimeoutChanged = onAutoLockTimeoutChanged,
+                            onThemeModeChanged = onThemeModeChanged,
+                            onAmoledBlackChanged = onAmoledBlackChanged,
+                            onColorPaletteChanged = onColorPaletteChanged,
+                            onGlassEffectChanged = onGlassEffectChanged,
+                            onLanguageTagChanged = onLanguageTagChanged,
+                            onFaviconFetchChanged = onFaviconFetchChanged,
+                            onAutofillSubdomainMatchChanged = onAutofillSubdomainMatchChanged,
+                            onAutofillAutoCopyTotpChanged = onAutofillAutoCopyTotpChanged,
+                            onAddExcludedAutofillPackage = onAddExcludedAutofillPackage,
+                            onRemoveExcludedAutofillPackage = onRemoveExcludedAutofillPackage,
+                            onOpenAutofillSettings = onOpenAutofillSettings,
+                            onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
+                            onBeforeLaunchExternalPicker = {
+                                (context.applicationContext as? VetraApplication)?.suppressNextBackgroundLockOnce()
+                            },
+                            onExternalPickerLaunchFailed = {
+                                (context.applicationContext as? VetraApplication)?.clearBackgroundLockSuppression()
+                            },
+                            onImportCsv = onImportCsv,
+                            onExportStandardKdbx = onExportStandardKdbx,
+                            onExportLocalSnapshot = onExportLocalSnapshot,
+                            onExportDiagnosticLog = onExportDiagnosticLog,
+                            onImportSteamMaFile = onImportSteamMaFile,
+                            onExportSteamMaFile = onExportSteamMaFile,
+                            onSubmitMaFilePassphrase = onSubmitMaFilePassphrase,
+                            onDismissMaFilePassphrase = onDismissMaFilePassphrase,
+                        )
+                    },
+                )
+            }
         }
     }
 }
+

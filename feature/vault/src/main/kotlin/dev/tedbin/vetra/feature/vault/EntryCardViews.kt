@@ -1,5 +1,7 @@
 package dev.tedbin.vetra.feature.vault
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,25 +14,36 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.model.EntryDetail
 import java.text.DateFormat
@@ -55,9 +68,50 @@ internal fun EntryDetail.plainField(key: String): String =
 internal fun EntryDetail.hasProtectedField(key: String): Boolean =
     customFields.any { it.key == key && it.isProtected }
 
+private enum class CardNetworkBrand(
+    val displayName: String,
+    val startColor: Color,
+    val endColor: Color,
+) {
+    VISA("VISA", Color(0xFF14286E), Color(0xFF2855A8)),
+    MASTERCARD("MASTERCARD", Color(0xFF231F20), Color(0xFF8C3A14)),
+    AMEX("AMEX", Color(0xFF0E4D5C), Color(0xFF1E7E8C)),
+    UNIONPAY("UNIONPAY", Color(0xFF7A1C24), Color(0xFF114B7A)),
+    DISCOVER("DISCOVER", Color(0xFF2B2D38), Color(0xFF9E531A)),
+    JCB("JCB", Color(0xFF12453B), Color(0xFF1C3F78)),
+    GENERIC("CARD", Color(0xFF26334D), Color(0xFF3E4C6E)),
+}
+
+private fun detectCardBrand(explicitBrand: String, numberDigits: String): CardNetworkBrand {
+    val combined = explicitBrand.lowercase(Locale.ROOT)
+    return when {
+        "visa" in combined -> CardNetworkBrand.VISA
+        "master" in combined -> CardNetworkBrand.MASTERCARD
+        "amex" in combined || "american express" in combined -> CardNetworkBrand.AMEX
+        "unionpay" in combined || "银联" in combined -> CardNetworkBrand.UNIONPAY
+        "discover" in combined -> CardNetworkBrand.DISCOVER
+        "jcb" in combined -> CardNetworkBrand.JCB
+        numberDigits.startsWith("4") -> CardNetworkBrand.VISA
+        numberDigits.startsWith("34") || numberDigits.startsWith("37") -> CardNetworkBrand.AMEX
+        numberDigits.startsWith("62") -> CardNetworkBrand.UNIONPAY
+        numberDigits.startsWith("35") -> CardNetworkBrand.JCB
+        numberDigits.startsWith("6011") || numberDigits.startsWith("65") -> CardNetworkBrand.DISCOVER
+        numberDigits.take(2).toIntOrNull() in 51..55 -> CardNetworkBrand.MASTERCARD
+        numberDigits.take(4).toIntOrNull() in 2221..2720 -> CardNetworkBrand.MASTERCARD
+        else -> CardNetworkBrand.GENERIC
+    }
+}
+
+private fun formatGroupedCardNumber(digits: String, brand: CardNetworkBrand): String {
+    if (brand == CardNetworkBrand.AMEX && digits.length == 15) {
+        return "${digits.substring(0, 4)} ${digits.substring(4, 10)} ${digits.substring(10)}"
+    }
+    return digits.chunked(4).joinToString(" ")
+}
+
 /**
- * Google Wallet–inspired 1.586:1 physical aspect-ratio bank card face with tap-to-reveal
- * masked number and anti-peep quick-copy rows for CVV, PIN, and billing address.
+ * Physical 1.586:1 bank card face with BIN brand detection, brand gradient, Canvas EMV chip,
+ * tap-to-reveal grouped number, and compact 1-tap copy rows for sensitive fields.
  */
 @Composable
 internal fun BankCardWalletView(
@@ -68,24 +122,27 @@ internal fun BankCardWalletView(
     onQuickCopyProtected: (String) -> Unit,
     onCopyPlain: (label: String, value: String) -> Unit,
 ) {
-    val brand = detail.plainField("CardBrand").ifBlank { "BANK CARD" }
+    val explicitBrand = detail.plainField("CardBrand")
     val bank = detail.plainField("CardBank")
     val holder = detail.plainField("CardHolder")
     val expiry = detail.plainField("CardExpiry")
     val billing = detail.plainField("CardBillingAddress")
 
     val revealedNumber = if (isScreenRecordingActive) null else revealedProtectedFields["CardNumber"]
-    val maskedNumber = if (revealedNumber != null) {
-        revealedNumber.replace(" ", "").chunked(4).joinToString(" ")
+    val digitsOnly = remember(revealedNumber) { revealedNumber?.filter { it.isDigit() }.orEmpty() }
+    val networkBrand = remember(explicitBrand, digitsOnly) { detectCardBrand(explicitBrand, digitsOnly) }
+    val maskedNumber = if (revealedNumber != null && digitsOnly.isNotEmpty()) {
+        formatGroupedCardNumber(digitsOnly, networkBrand)
+    } else if (revealedNumber != null) {
+        revealedNumber
+    } else if (networkBrand == CardNetworkBrand.AMEX) {
+        "•••• •••••• •••••"
     } else {
         "•••• •••• •••• ••••"
     }
 
     val gradient = Brush.linearGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.tertiary,
-        ),
+        colors = listOf(networkBrand.startColor, networkBrand.endColor),
     )
 
     Box(
@@ -113,27 +170,41 @@ internal fun BankCardWalletView(
                 Text(
                     text = bank.ifBlank { detail.summary.title },
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
                 )
-                Text(
-                    text = brand.uppercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f),
-                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.White.copy(alpha = 0.16f),
+                ) {
+                    Text(
+                        text = explicitBrand.ifBlank { networkBrand.displayName }.uppercase(Locale.ROOT),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = maskedNumber,
-                    style = VetraSecretTypography.cardNumberMono,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
-                if (revealedNumber == null && !isScreenRecordingActive) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                EmvChipGraphic()
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = stringResource(R.string.card_tap_reveal),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f),
+                        text = maskedNumber,
+                        style = VetraSecretTypography.cardNumberMono,
+                        color = Color.White,
                     )
+                    if (revealedNumber == null && !isScreenRecordingActive) {
+                        Text(
+                            text = stringResource(R.string.card_tap_reveal),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                        )
+                    }
                 }
             }
 
@@ -145,248 +216,168 @@ internal fun BankCardWalletView(
                     Text(
                         text = stringResource(R.string.card_holder),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f),
+                        color = Color.White.copy(alpha = 0.72f),
                     )
                     Text(
                         text = holder.ifBlank { "-" },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White,
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = stringResource(R.string.card_expiry),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f),
+                        color = Color.White.copy(alpha = 0.72f),
                     )
                     Text(
                         text = expiry.ifBlank { "--/--" },
                         style = VetraSecretTypography.otpInline,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = Color.White,
                     )
                 }
             }
         }
     }
 
-    // Anti-peep quick-copy card for CardNumber, CVV, PIN, Billing Address
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (detail.hasProtectedField("CardNumber")) {
-                    OutlinedButton(onClick = { onQuickCopyProtected("CardNumber") }) {
-                        Text(stringResource(R.string.card_number))
-                    }
+    // Compact 1-tap copy rows for card fields.
+    val hasNumber = detail.hasProtectedField("CardNumber")
+    val hasCvv = detail.hasProtectedField("CardCvv")
+    val hasPin = detail.hasProtectedField("CardPin")
+    val revealedCvv = if (isScreenRecordingActive) null else revealedProtectedFields["CardCvv"]
+    val revealedPin = if (isScreenRecordingActive) null else revealedProtectedFields["CardPin"]
+
+    if (hasNumber || hasCvv || hasPin || billing.isNotBlank()) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 1.dp,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column {
+                var needsDivider = false
+                if (hasNumber) {
+                    BankCardCopyRow(
+                        label = stringResource(R.string.card_number),
+                        value = maskedNumber,
+                        canReveal = !isScreenRecordingActive,
+                        isRevealed = revealedNumber != null,
+                        onToggleReveal = { onToggleRevealField("CardNumber") },
+                        onCopy = { onQuickCopyProtected("CardNumber") },
+                    )
+                    needsDivider = true
                 }
-                if (detail.hasProtectedField("CardCvv")) {
-                    OutlinedButton(onClick = { onQuickCopyProtected("CardCvv") }) {
-                        Text(stringResource(R.string.card_cvv))
-                    }
+                if (hasCvv) {
+                    if (needsDivider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    BankCardCopyRow(
+                        label = stringResource(R.string.card_cvv),
+                        value = revealedCvv ?: "•••",
+                        canReveal = !isScreenRecordingActive,
+                        isRevealed = revealedCvv != null,
+                        onToggleReveal = { onToggleRevealField("CardCvv") },
+                        onCopy = { onQuickCopyProtected("CardCvv") },
+                    )
+                    needsDivider = true
                 }
-                if (detail.hasProtectedField("CardPin")) {
-                    OutlinedButton(onClick = { onQuickCopyProtected("CardPin") }) {
-                        Text(stringResource(R.string.card_pin))
-                    }
+                if (hasPin) {
+                    if (needsDivider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    BankCardCopyRow(
+                        label = stringResource(R.string.card_pin),
+                        value = revealedPin ?: "••••",
+                        canReveal = !isScreenRecordingActive,
+                        isRevealed = revealedPin != null,
+                        onToggleReveal = { onToggleRevealField("CardPin") },
+                        onCopy = { onQuickCopyProtected("CardPin") },
+                    )
+                    needsDivider = true
                 }
-            }
-            if (billing.isNotBlank()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.card_billing), style = MaterialTheme.typography.labelMedium)
-                        Text(billing, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    OutlinedButton(onClick = { onCopyPlain("Billing", billing) }) {
-                        Text(stringResource(R.string.detail_copy))
-                    }
+                if (billing.isNotBlank()) {
+                    if (needsDivider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    BankCardCopyRow(
+                        label = stringResource(R.string.card_billing),
+                        value = billing,
+                        canReveal = false,
+                        isRevealed = true,
+                        onToggleReveal = {},
+                        onCopy = { onCopyPlain("Billing", billing) },
+                    )
                 }
             }
         }
     }
 }
 
-/**
- * Structured ribbon card for IdentityDoc entries (ID Card / Passport / Driver License).
- */
 @Composable
-internal fun IdentityDocCardView(
-    detail: EntryDetail,
-    revealedProtectedFields: Map<String, String>,
-    isScreenRecordingActive: Boolean,
-    onToggleRevealField: (String) -> Unit,
-    onQuickCopyProtected: (String) -> Unit,
-) {
-    val docType = detail.plainField("DocType").ifBlank { detail.summary.title }
-    val fullName = detail.plainField("DocFullName")
-    val country = detail.plainField("DocIssuingCountry")
-    val authority = detail.plainField("DocIssuingAuthority")
-    val issueDate = detail.plainField("DocIssueDate")
-    val birthDate = detail.plainField("DocBirthDate")
-    val revealedDocNum = if (isScreenRecordingActive) null else revealedProtectedFields["DocNumber"]
+private fun EmvChipGraphic(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(width = 40.dp, height = 30.dp)) {
+        val goldBrush = Brush.linearGradient(
+            colors = listOf(Color(0xFFF3D58D), Color(0xFFD1A44B)),
+        )
+        drawRoundRect(
+            brush = goldBrush,
+            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+        )
+        val lineColor = Color(0xFF7B5B1C).copy(alpha = 0.55f)
+        val stroke = 1.dp.toPx()
+        drawLine(lineColor, Offset(size.width * 0.34f, 0f), Offset(size.width * 0.34f, size.height), stroke)
+        drawLine(lineColor, Offset(size.width * 0.66f, 0f), Offset(size.width * 0.66f, size.height), stroke)
+        drawLine(lineColor, Offset(0f, size.height * 0.5f), Offset(size.width * 0.34f, size.height * 0.5f), stroke)
+        drawLine(lineColor, Offset(size.width * 0.66f, size.height * 0.5f), Offset(size.width, size.height * 0.5f), stroke)
+        drawRoundRect(
+            color = lineColor,
+            topLeft = Offset(size.width * 0.25f, size.height * 0.25f),
+            size = Size(size.width * 0.5f, size.height * 0.5f),
+            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+            style = Stroke(width = stroke),
+        )
+    }
+}
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.fillMaxWidth(),
+@Composable
+private fun BankCardCopyRow(
+    label: String,
+    value: String,
+    canReveal: Boolean,
+    isRevealed: Boolean,
+    onToggleReveal: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = docType,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-                if (country.isNotBlank()) {
-                    Text(
-                        text = country,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            if (fullName.isNotBlank()) {
-                Text(
-                    text = fullName,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = revealedDocNum ?: "••••••••••••",
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = value,
                 style = VetraSecretTypography.passwordMono,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
-            if (detail.hasProtectedField("DocNumber")) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!isScreenRecordingActive) {
-                        OutlinedButton(onClick = { onToggleRevealField("DocNumber") }) {
-                            Text(stringResource(if (revealedDocNum == null) R.string.detail_reveal else R.string.detail_hide))
-                        }
-                    }
-                    OutlinedButton(onClick = { onQuickCopyProtected("DocNumber") }) {
-                        Text(stringResource(R.string.detail_copy))
-                    }
-                }
+        }
+        if (canReveal) {
+            FilledTonalIconButton(onClick = onToggleReveal) {
+                Icon(
+                    imageVector = VetraActionIcons.Visibility,
+                    contentDescription = stringResource(if (isRevealed) R.string.detail_hide else R.string.detail_reveal),
+                    modifier = Modifier.size(18.dp),
+                )
             }
-            val metaLines = listOfNotNull(
-                authority.takeIf { it.isNotBlank() }?.let { "${stringResource(R.string.id_authority)}: $it" },
-                birthDate.takeIf { it.isNotBlank() }?.let { "${stringResource(R.string.id_birth_date)}: $it" },
-                issueDate.takeIf { it.isNotBlank() }?.let { "${stringResource(R.string.id_issue_date)}: $it" },
+        }
+        FilledTonalIconButton(onClick = onCopy) {
+            Icon(
+                imageVector = VetraIcons.Copy,
+                contentDescription = stringResource(R.string.detail_copy),
+                modifier = Modifier.size(18.dp),
             )
-            metaLines.forEach { line ->
-                Text(
-                    text = line,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
-                )
-            }
         }
     }
 }
 
-/**
- * Comfortable SecureNote reader with lightweight inline Markdown rendering (headings,
- * bullets, bold **text**) and one-tap copy.
- */
-@Composable
-internal fun SecureNoteReaderView(
-    detail: EntryDetail,
-    onCopyNotes: (String) -> Unit,
-) {
-    val isMarkdown = detail.plainField("VETRA_NOTE_FORMAT").equals("markdown", ignoreCase = true)
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(if (isMarkdown) R.string.note_format_markdown else R.string.note_format_plain),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                OutlinedButton(
-                    enabled = detail.notes.isNotBlank(),
-                    onClick = { onCopyNotes(detail.notes) },
-                ) {
-                    Text(stringResource(R.string.detail_copy))
-                }
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            if (isMarkdown) {
-                MarkdownPreviewText(detail.notes)
-            } else {
-                Text(
-                    text = detail.notes.ifBlank { "-" },
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MarkdownPreviewText(markdown: String) {
-    val lines = markdown.lines()
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        lines.forEach { rawLine ->
-            val trimmed = rawLine.trimStart()
-            when {
-                trimmed.startsWith("### ") -> Text(
-                    text = trimmed.removePrefix("### "),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                trimmed.startsWith("## ") -> Text(
-                    text = trimmed.removePrefix("## "),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                trimmed.startsWith("# ") -> Text(
-                    text = trimmed.removePrefix("# "),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                trimmed.startsWith("- ") || trimmed.startsWith("* ") -> Text(
-                    text = renderInlineBold("• " + trimmed.drop(2)),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                else -> Text(
-                    text = renderInlineBold(rawLine),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-        }
-    }
-}
-
-private fun renderInlineBold(line: String) = buildAnnotatedString {
-    var cursor = 0
-    while (cursor < line.length) {
-        val start = line.indexOf("**", cursor)
-        if (start < 0) {
-            append(line.substring(cursor))
-            break
-        }
-        val end = line.indexOf("**", start + 2)
-        if (end < 0) {
-            append(line.substring(cursor))
-            break
-        }
-        append(line.substring(cursor, start))
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.Unspecified)) {
-            append(line.substring(start + 2, end))
-        }
-        cursor = end + 2
-    }
-}

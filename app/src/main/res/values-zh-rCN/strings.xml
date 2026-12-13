@@ -92,4 +92,20 @@
     <string name="error_rekey_failed">修改主密码失败</string>
     <string name="error_high_memory_retry">%1$s。请再次点击“解锁”继续。</string>
     <string name="error_delete_failed">删除失败</string>
+    <string name="authenticator_search_hint">搜索动态码或通行密钥…</string>
+    <string name="authenticator_search_action">搜索</string>
+    <string name="authenticator_clear_search">清空搜索</string>
+    <string name="authenticator_fab_scan_qr">扫描二维码</string>
+    <string name="authenticator_fab_manual_totp">手动添加 TOTP</string>
+    <string name="authenticator_fab_import_steam">导入 Steam 令牌</string>
+    <string name="authenticator_next_code">下一个：%1$s</string>
+    <string name="security_distribution_title">密码健康分布</string>
+    <string name="security_dist_strong">健康</string>
+    <string name="security_dist_reused">重复</string>
+    <string name="security_dist_weak">较弱</string>
+    <string name="security_dist_old">陈旧</string>
+    <string name="security_risk_weak">弱密码</string>
+    <string name="security_risk_reused">重复使用</string>
+    <string name="security_risk_old">长期未换</string>
+    <string name="security_risk_no_2fa">未设 2FA</string>
 </resources>

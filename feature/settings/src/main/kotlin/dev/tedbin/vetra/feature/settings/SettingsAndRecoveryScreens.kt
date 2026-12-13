@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
@@ -40,12 +40,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
+import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSectionHeader
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSettingsActionRow
+import dev.tedbin.vetra.core.designsystem.VetraSheet
+import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.HardwareKeystoreTier
@@ -115,10 +119,13 @@ fun SettingsScreen(
     onExportDiagnosticLog: () -> Unit = {},
     onClearDiagnosticLog: () -> Unit,
     onBackClick: (() -> Unit)? = null,
+    glassState: VetraGlassState = rememberVetraGlassState(),
     modifier: Modifier = Modifier,
 ) {
     var showAppearanceSheet by remember { mutableStateOf(false) }
-    var showDiagnostics by remember { mutableStateOf(false) }
+    var showAutofillRulesSheet by remember { mutableStateOf(false) }
+    var showCsvImportSheet by remember { mutableStateOf(false) }
+    var showDiagnosticsSheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val clearedMsg = stringResource(R.string.settings_diagnostics_cleared)
@@ -153,25 +160,26 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (onBackClick != null) {
-                    FilledTonalIconButton(onClick = onBackClick) {
-                        Icon(VetraIcons.Back, contentDescription = stringResource(R.string.settings_back), modifier = Modifier.size(20.dp))
+            VetraSimpleGlassTopBar(
+                glassState = glassState,
+                title = stringResource(R.string.settings_title),
+                navigationIcon = if (onBackClick != null) {
+                    {
+                        IconButton(onClick = onBackClick) {
+                            Icon(
+                                imageVector = VetraIcons.Back,
+                                contentDescription = stringResource(R.string.settings_back),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
-                }
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
+                } else {
+                    null
+                },
+            )
 
             // Section 1: Appearance & Language
             VetraSectionHeader(stringResource(R.string.settings_section_appearance))
@@ -213,20 +221,16 @@ fun SettingsScreen(
                         subtitle = stringResource(R.string.settings_passkeys_desc),
                     )
                 }
-                VetraSegmentedCard(index = 2, count = 3) {
-                    SettingsAutofillRulesCard(
-                        subdomainMatch = state.autofillSubdomainMatch,
-                        autoCopyTotp = state.autofillAutoCopyTotp,
-                        excludedPackages = state.autofillExcludedPackages,
-                        onSubdomainMatchChanged = onAutofillSubdomainMatchChanged,
-                        onAutoCopyTotpChanged = onAutofillAutoCopyTotpChanged,
-                        onAddExcludedPackage = onAddExcludedAutofillPackage,
-                        onRemoveExcludedPackage = onRemoveExcludedAutofillPackage,
+                VetraSegmentedCard(index = 2, count = 3, onClick = { showAutofillRulesSheet = true }) {
+                    VetraSettingsActionRow(
+                        icon = VetraActionIcons.Tune,
+                        title = stringResource(R.string.settings_autofill_rules_title),
+                        subtitle = stringResource(R.string.settings_autofill_rules_sheet_desc),
                     )
                 }
             }
 
-            // Section 4: Vault & Storage Tools (full-row clickable M3E items)
+            // Section 4: Vault & Storage Tools
             VetraSectionHeader(stringResource(R.string.settings_section_vault))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 VetraSegmentedCard(index = 0, count = 7) {
@@ -282,63 +286,31 @@ fun SettingsScreen(
                         subtitle = stringResource(R.string.settings_switch_vault_desc),
                     )
                 }
-                VetraSegmentedCard(index = 6, count = 7) {
-                    SettingsCsvImportRow(
-                        enabled = !state.isReadOnlyLegacyKdbx3 && !state.isBusy,
-                        onImportCsv = onImportCsv,
+                VetraSegmentedCard(
+                    index = 6,
+                    count = 7,
+                    onClick = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) {
+                        { showCsvImportSheet = true }
+                    } else {
+                        null
+                    },
+                ) {
+                    VetraSettingsActionRow(
+                        icon = VetraActionIcons.Upload,
+                        title = stringResource(R.string.settings_csv_import_title),
+                        subtitle = stringResource(R.string.settings_csv_import_sheet_desc),
                     )
                 }
             }
 
             // Section 5: Diagnostics & About
             VetraSectionHeader(stringResource(R.string.settings_section_diagnostics))
-            VetraSegmentedCard(index = 0, count = 1) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        VetraIconBadge(icon = VetraActionIcons.BugReport)
-                        Text(
-                            text = stringResource(R.string.settings_diagnostics_title, state.diagnosticSizeBytes),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                    }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        OutlinedButton(onClick = { showDiagnostics = !showDiagnostics }) {
-                            Text(
-                                stringResource(
-                                    if (showDiagnostics) R.string.settings_hide_preview else R.string.settings_preview_log,
-                                ),
-                            )
-                        }
-                        OutlinedButton(onClick = onExportDiagnosticLog) {
-                            Text(stringResource(R.string.settings_export_diagnostics))
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onClearDiagnosticLog()
-                                scope.launch { snackbarHostState.showSnackbar(clearedMsg) }
-                            },
-                        ) { Text(stringResource(R.string.settings_clear)) }
-                    }
-                    if (showDiagnostics) {
-                        Text(
-                            text = state.diagnosticPreviewText.ifBlank { stringResource(R.string.settings_diagnostics_empty) },
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Text(
-                        text = stringResource(R.string.settings_about_line),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            VetraSegmentedCard(index = 0, count = 1, onClick = { showDiagnosticsSheet = true }) {
+                VetraSettingsActionRow(
+                    icon = VetraActionIcons.BugReport,
+                    title = stringResource(R.string.settings_diagnostics_title, state.diagnosticSizeBytes),
+                    subtitle = stringResource(R.string.settings_about_line),
+                )
             }
 
             Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp))
@@ -369,5 +341,91 @@ fun SettingsScreen(
             onFaviconFetchChanged = onFaviconFetchChanged,
             onDismiss = { showAppearanceSheet = false },
         )
+    }
+
+    if (showAutofillRulesSheet) {
+        VetraSheet(onDismissRequest = { showAutofillRulesSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SettingsAutofillRulesCard(
+                    subdomainMatch = state.autofillSubdomainMatch,
+                    autoCopyTotp = state.autofillAutoCopyTotp,
+                    excludedPackages = state.autofillExcludedPackages,
+                    onSubdomainMatchChanged = onAutofillSubdomainMatchChanged,
+                    onAutoCopyTotpChanged = onAutofillAutoCopyTotpChanged,
+                    onAddExcludedPackage = onAddExcludedAutofillPackage,
+                    onRemoveExcludedPackage = onRemoveExcludedAutofillPackage,
+                )
+                Button(
+                    onClick = { showAutofillRulesSheet = false },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.settings_done)) }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+    }
+
+    if (showCsvImportSheet) {
+        VetraSheet(onDismissRequest = { showCsvImportSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SettingsCsvImportRow(
+                    enabled = !state.isReadOnlyLegacyKdbx3 && !state.isBusy,
+                    onImportCsv = { fmt ->
+                        showCsvImportSheet = false
+                        onImportCsv(fmt)
+                    },
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+    }
+
+    if (showDiagnosticsSheet) {
+        VetraSheet(onDismissRequest = { showDiagnosticsSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_diagnostics_title, state.diagnosticSizeBytes),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.semantics { heading() },
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedButton(onClick = onExportDiagnosticLog) {
+                        Text(stringResource(R.string.settings_export_diagnostics))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onClearDiagnosticLog()
+                            scope.launch { snackbarHostState.showSnackbar(clearedMsg) }
+                        },
+                    ) { Text(stringResource(R.string.settings_clear)) }
+                }
+                Text(
+                    text = state.diagnosticPreviewText.ifBlank { stringResource(R.string.settings_diagnostics_empty) },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
     }
 }

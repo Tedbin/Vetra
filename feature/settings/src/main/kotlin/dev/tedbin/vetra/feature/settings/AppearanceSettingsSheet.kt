@@ -1,7 +1,9 @@
 package dev.tedbin.vetra.feature.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,16 +23,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraAmbientBackdrop
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
@@ -38,7 +43,9 @@ import dev.tedbin.vetra.core.designsystem.VetraGlassCard
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.designsystem.previewSwatches
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.designsystem.vetraGlassBackground
 
 @Composable
@@ -57,6 +64,10 @@ fun AppearanceSettingsSheet(
     onFaviconFetchChanged: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val haptics = rememberVetraHaptics()
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+
     VetraSheet(onDismissRequest = onDismiss) {
         val previewGlassState = rememberVetraGlassState()
         Column(
@@ -72,13 +83,13 @@ fun AppearanceSettingsSheet(
                 modifier = Modifier.semantics { heading() },
             )
 
-            // Bounded live theme + LiquidGlass preview card (fixed height prevents sheet over-expansion)
+            // Bounded live theme + LiquidGlass preview card
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(108.dp)
+                    .height(104.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
+                    .border(1.dp, scheme.outlineVariant, RoundedCornerShape(20.dp)),
             ) {
                 VetraAmbientBackdrop(
                     modifier = Modifier
@@ -102,13 +113,13 @@ fun AppearanceSettingsSheet(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                    .background(scheme.primaryContainer),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = VetraIcons.Vault,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    tint = scheme.onPrimaryContainer,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -116,12 +127,12 @@ fun AppearanceSettingsSheet(
                                 Text(
                                     text = stringResource(R.string.settings_appearance_preview_title),
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = scheme.onSurface,
                                 )
                                 Text(
                                     text = stringResource(R.string.settings_appearance_preview_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = scheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -132,7 +143,7 @@ fun AppearanceSettingsSheet(
             Text(
                 text = stringResource(R.string.settings_theme_mode),
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = scheme.primary,
             )
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -145,7 +156,10 @@ fun AppearanceSettingsSheet(
                 ).forEach { (mode, labelRes) ->
                     FilterChip(
                         selected = themeMode == mode,
-                        onClick = { onThemeModeChanged(mode) },
+                        onClick = {
+                            haptics.segmentTick()
+                            onThemeModeChanged(mode)
+                        },
                         label = { Text(stringResource(labelRes)) },
                     )
                 }
@@ -161,32 +175,84 @@ fun AppearanceSettingsSheet(
             Text(
                 text = stringResource(R.string.settings_color_palette),
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = scheme.primary,
             )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    Triple(VetraColorPalette.DYNAMIC_MONET, R.string.settings_palette_monet, MaterialTheme.colorScheme.primary),
-                    Triple(VetraColorPalette.VETRA_TEAL, R.string.settings_palette_teal, Color(0xFF006A6A)),
-                    Triple(VetraColorPalette.OBSIDIAN_INDIGO, R.string.settings_palette_indigo, Color(0xFF3949AB)),
-                    Triple(VetraColorPalette.AMBER_VAULT, R.string.settings_palette_amber, Color(0xFF8B5000)),
-                    Triple(VetraColorPalette.ROSE_QUARTZ, R.string.settings_palette_rose, Color(0xFF984061)),
-                ).forEach { (palette, labelRes, swatch) ->
-                    FilterChip(
-                        selected = colorPalette == palette,
-                        onClick = { onColorPaletteChanged(palette) },
-                        leadingIcon = {
-                            Box(
+
+            // 2-column visual palette preview card grid
+            val palettes = listOf(
+                VetraColorPalette.DYNAMIC_MONET to R.string.settings_palette_monet,
+                VetraColorPalette.VETRA_TEAL to R.string.settings_palette_teal,
+                VetraColorPalette.OBSIDIAN_INDIGO to R.string.settings_palette_indigo,
+                VetraColorPalette.AMBER_VAULT to R.string.settings_palette_amber,
+                VetraColorPalette.ROSE_QUARTZ to R.string.settings_palette_rose,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                palettes.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rowItems.forEach { (palette, labelRes) ->
+                            val selected = colorPalette == palette
+                            val swatches = palette.previewSwatches(isDark = isDark, dynamicScheme = scheme)
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = swatches.surfaceContainerHigh,
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.6f),
+                                ),
                                 modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(swatch),
-                            )
-                        },
-                        label = { Text(stringResource(labelRes)) },
-                    )
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        haptics.segmentTick()
+                                        onColorPaletteChanged(palette)
+                                    },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clip(CircleShape)
+                                                .background(swatches.primary),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clip(CircleShape)
+                                                .background(swatches.secondary),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clip(CircleShape)
+                                                .background(swatches.primaryContainer)
+                                                .border(0.5.dp, scheme.outlineVariant, CircleShape),
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        if (rowItems.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
 
@@ -200,7 +266,7 @@ fun AppearanceSettingsSheet(
             Text(
                 text = stringResource(R.string.settings_language),
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = scheme.primary,
             )
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -213,7 +279,10 @@ fun AppearanceSettingsSheet(
                 ).forEach { (tag, labelRes) ->
                     FilterChip(
                         selected = languageTag.equals(tag, ignoreCase = true),
-                        onClick = { onLanguageTagChanged(tag) },
+                        onClick = {
+                            haptics.segmentTick()
+                            onLanguageTagChanged(tag)
+                        },
                         label = { Text(stringResource(labelRes)) },
                     )
                 }

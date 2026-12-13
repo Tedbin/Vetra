@@ -1,26 +1,28 @@
 package dev.tedbin.vetra.feature.vault
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -30,6 +32,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,15 +43,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraAmbientBackdrop
+import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraGlassCard
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.contentEqualsConstantTime
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -70,7 +79,27 @@ fun VaultUnlockScreen(
 ) {
     // Plain remember (never rememberSaveable) so master password is NEVER saved in Bundles.
     val passwordState = remember { TextFieldState() }
+    DisposableEffect(Unit) { onDispose { passwordState.clearText() } }
     var showCreateDialog by remember { mutableStateOf(false) }
+    val haptics = rememberVetraHaptics()
+    val reducedMotion = isVetraReducedMotionEnabled
+    val shakeOffset = remember { Animatable(0f) }
+
+    LaunchedEffect(errorMessage) {
+        if (!errorMessage.isNullOrBlank()) {
+            haptics.reject()
+            if (!reducedMotion) {
+                shakeOffset.snapTo(0f)
+                val amplitudes = listOf(18f, -18f, 12f, -12f, 6f, -6f, 0f)
+                for (target in amplitudes) {
+                    shakeOffset.animateTo(
+                        targetValue = target,
+                        animationSpec = spring(dampingRatio = 0.5f, stiffness = 2400f),
+                    )
+                }
+            }
+        }
+    }
 
     VetraAmbientBackdrop(modifier = modifier.fillMaxSize()) {
         Column(
@@ -107,7 +136,12 @@ fun VaultUnlockScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            VetraGlassCard(glassState = glassState, modifier = Modifier.fillMaxWidth()) {
+            VetraGlassCard(
+                glassState = glassState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = stringResource(R.string.unlock_title),
@@ -219,64 +253,16 @@ private fun CreateVaultDialog(
     var localError by remember { mutableStateOf<String?>(null) }
     val pwState = remember { TextFieldState() }
     val confirmState = remember { TextFieldState() }
+    DisposableEffect(Unit) { onDispose { pwState.clearText(); confirmState.clearText() } }
 
-    AlertDialog(
+    VetraDialog(
         onDismissRequest = {
             pwState.clearText()
             confirmState.clearText()
             onDismiss()
         },
-        title = { Text(stringResource(R.string.unlock_create_new)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = vaultName,
-                    onValueChange = { vaultName = it },
-                    label = { Text(stringResource(R.string.edit_title_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                VetraSecurePasswordField(
-                    state = pwState,
-                    label = stringResource(R.string.unlock_master_password),
-                    isScreenRecordingActive = isScreenRecordingActive,
-                )
-                VetraSecurePasswordField(
-                    state = confirmState,
-                    label = stringResource(R.string.unlock_confirm_master_password),
-                    isScreenRecordingActive = isScreenRecordingActive,
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    KdfPreset.entries.forEach { preset ->
-                        FilterChip(
-                            selected = selectedPreset == preset,
-                            onClick = { selectedPreset = preset },
-                            label = {
-                                Text(
-                                    stringResource(
-                                        when (preset) {
-                                            KdfPreset.Argon2idBalanced -> R.string.unlock_kdf_balanced
-                                            KdfPreset.Argon2idHigh -> R.string.unlock_kdf_high
-                                            KdfPreset.Argon2dCompat -> R.string.unlock_kdf_compat
-                                        },
-                                    ),
-                                )
-                            },
-                        )
-                    }
-                }
-                if (localError != null) {
-                    Text(
-                        text = localError!!,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        },
+        title = stringResource(R.string.unlock_create_new),
+        icon = VetraIcons.Vault,
         confirmButton = {
             Button(
                 onClick = {
@@ -305,5 +291,52 @@ private fun CreateVaultDialog(
                 },
             ) { Text(stringResource(R.string.group_cancel)) }
         },
-    )
+    ) {
+        OutlinedTextField(
+            value = vaultName,
+            onValueChange = { vaultName = it },
+            label = { Text(stringResource(R.string.edit_title_label)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        VetraSecurePasswordField(
+            state = pwState,
+            label = stringResource(R.string.unlock_master_password),
+            isScreenRecordingActive = isScreenRecordingActive,
+        )
+        VetraSecurePasswordField(
+            state = confirmState,
+            label = stringResource(R.string.unlock_confirm_master_password),
+            isScreenRecordingActive = isScreenRecordingActive,
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            KdfPreset.entries.forEach { preset ->
+                FilterChip(
+                    selected = selectedPreset == preset,
+                    onClick = { selectedPreset = preset },
+                    label = {
+                        Text(
+                            stringResource(
+                                when (preset) {
+                                    KdfPreset.Argon2idBalanced -> R.string.unlock_kdf_balanced
+                                    KdfPreset.Argon2idHigh -> R.string.unlock_kdf_high
+                                    KdfPreset.Argon2dCompat -> R.string.unlock_kdf_compat
+                                },
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+        if (localError != null) {
+            Text(
+                text = localError!!,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
 }

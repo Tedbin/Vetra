@@ -38,9 +38,12 @@ import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraOtpCountdownRing
+import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
+import dev.tedbin.vetra.core.designsystem.VetraPasswordStrengthBadge
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.formatOtpCode
 import dev.tedbin.vetra.core.designsystem.rememberHighlightedPassword
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -56,6 +59,7 @@ fun EntryDetailScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberVetraHaptics()
     val detail = state.detail
     var showMoveGroupDialog by remember { mutableStateOf(false) }
     LaunchedEffect(isScreenRecordingActive) {
@@ -81,7 +85,10 @@ fun EntryDetailScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalIconButton(
                         enabled = !state.isBusy,
-                        onClick = { onEvent(EntryDetailEvent.ToggleFavorite) },
+                        onClick = {
+                            haptics.confirm()
+                            onEvent(EntryDetailEvent.ToggleFavorite)
+                        },
                         colors = if (detail.summary.isFavorite) {
                             IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -102,7 +109,10 @@ fun EntryDetailScreen(
                     }
                     FilledTonalIconButton(
                         enabled = !state.isBusy,
-                        onClick = { onEvent(EntryDetailEvent.DeleteEntry(permanent = state.isInRecycleBin)) },
+                        onClick = {
+                            haptics.reject()
+                            onEvent(EntryDetailEvent.DeleteEntry(permanent = state.isInRecycleBin))
+                        },
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
                             contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -151,7 +161,8 @@ fun EntryDetailScreen(
             return@Column
         }
 
-        val groupName = state.groups.firstOrNull { it.uuid == detail.summary.groupUuid }?.name ?: stringResource(R.string.vault_group_root)
+        val groupName = state.groups.firstOrNull { it.uuid == detail.summary.groupUuid }?.name
+            ?: stringResource(R.string.vault_group_root)
         EntryDetailHeroCard(
             detail = detail,
             groupName = groupName,
@@ -159,7 +170,10 @@ fun EntryDetailScreen(
             isReadOnly = state.isReadOnlyLegacyKdbx3,
             isInRecycleBin = state.isInRecycleBin,
             canMoveGroup = state.groups.count { !it.isRecycleBin } > 1,
-            onRestoreClick = { onEvent(EntryDetailEvent.RestoreFromRecycleBin) },
+            onRestoreClick = {
+                haptics.confirm()
+                onEvent(EntryDetailEvent.RestoreFromRecycleBin)
+            },
             onMoveGroupClick = { showMoveGroupDialog = true },
         )
 
@@ -169,17 +183,40 @@ fun EntryDetailScreen(
                 revealedProtectedFields = state.revealedProtectedFields,
                 isScreenRecordingActive = isScreenRecordingActive,
                 onToggleRevealField = { onEvent(EntryDetailEvent.ToggleRevealProtectedField(it)) },
-                onQuickCopyProtected = { onEvent(EntryDetailEvent.QuickCopyProtectedField(it, onCopySensitive)) },
-                onCopyPlain = onCopySensitive,
+                onQuickCopyProtected = {
+                    onEvent(
+                        EntryDetailEvent.QuickCopyProtectedField(it) { label, secret ->
+                            haptics.confirm()
+                            onCopySensitive(label, secret)
+                        },
+                    )
+                },
+                onCopyPlain = { label, value ->
+                    haptics.confirm()
+                    onCopySensitive(label, value)
+                },
             )
             EntryKind.IdentityDoc -> IdentityDocCardView(
                 detail = detail,
                 revealedProtectedFields = state.revealedProtectedFields,
                 isScreenRecordingActive = isScreenRecordingActive,
                 onToggleRevealField = { onEvent(EntryDetailEvent.ToggleRevealProtectedField(it)) },
-                onQuickCopyProtected = { onEvent(EntryDetailEvent.QuickCopyProtectedField(it, onCopySensitive)) },
+                onQuickCopyProtected = {
+                    onEvent(
+                        EntryDetailEvent.QuickCopyProtectedField(it) { label, secret ->
+                            haptics.confirm()
+                            onCopySensitive(label, secret)
+                        },
+                    )
+                },
             )
-            EntryKind.SecureNote -> SecureNoteReaderView(detail = detail, onCopyNotes = { onCopySensitive("Notes", it) })
+            EntryKind.SecureNote -> SecureNoteReaderView(
+                detail = detail,
+                onCopyNotes = {
+                    haptics.confirm()
+                    onCopySensitive("Notes", it)
+                },
+            )
             else -> Unit
         }
 
@@ -209,7 +246,12 @@ fun EntryDetailScreen(
                                 )
                                 Text(text = detail.username, style = MaterialTheme.typography.bodyLarge)
                             }
-                            FilledTonalIconButton(onClick = { onCopySensitive("Username", detail.username) }) {
+                            FilledTonalIconButton(
+                                onClick = {
+                                    haptics.confirm()
+                                    onCopySensitive("Username", detail.username)
+                                },
+                            ) {
                                 Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
                             }
                         }
@@ -224,11 +266,28 @@ fun EntryDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = stringResource(R.string.detail_password),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.detail_password),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    state.passwordStrengthTier?.let { tier ->
+                                        val strengthLabelRes = when (tier) {
+                                            0 -> R.string.strength_weak
+                                            1 -> R.string.strength_fair
+                                            2 -> R.string.strength_good
+                                            else -> R.string.strength_strong
+                                        }
+                                        VetraPasswordStrengthBadge(
+                                            label = stringResource(strengthLabelRes),
+                                            tier = tier,
+                                        )
+                                    }
+                                }
                                 val masked = isScreenRecordingActive || state.revealedPassword == null
                                 if (masked) {
                                     Text(text = "••••••••••••", style = VetraSecretTypography.passwordMono)
@@ -251,10 +310,28 @@ fun EntryDetailScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
-                            state.revealedPassword?.takeIf { !isScreenRecordingActive }?.let { pw ->
-                                FilledTonalIconButton(onClick = { onCopySensitive("Password", pw) }) {
-                                    Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
-                                }
+                            // Blind-copy password with 1 tap even while masked.
+                            FilledTonalIconButton(
+                                onClick = {
+                                    val revealed = state.revealedPassword
+                                    if (revealed != null) {
+                                        haptics.confirm()
+                                        onCopySensitive("Password", revealed)
+                                    } else {
+                                        onEvent(
+                                            EntryDetailEvent.QuickCopyPassword { label, secret ->
+                                                haptics.confirm()
+                                                onCopySensitive(label, secret)
+                                            },
+                                        )
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = VetraIcons.Copy,
+                                    contentDescription = stringResource(R.string.detail_blind_copy_password),
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                     }
@@ -264,7 +341,7 @@ fun EntryDetailScreen(
 
         state.otpSnapshot?.let { otp ->
             val expiringSoon = otp.remainingSec in 1..5
-            VaultSectionCard {
+            VaultSectionCard(verticalSpacing = 8) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -281,27 +358,39 @@ fun EntryDetailScreen(
                             style = VetraSecretTypography.otpHero,
                             color = if (expiringSoon) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         )
+                        if (expiringSoon && state.nextOtpSnapshot != null && !isScreenRecordingActive) {
+                            Text(
+                                text = stringResource(R.string.vault_otp_next_preview, formatOtpCode(state.nextOtpSnapshot.code)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     VetraOtpCountdownRing(
                         remainingSeconds = otp.remainingSec.coerceAtLeast(0),
                         periodSeconds = otp.periodSec.coerceAtLeast(1),
                     )
                     if (!isScreenRecordingActive) {
-                        FilledTonalIconButton(onClick = { onCopySensitive("TOTP", otp.code) }) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                haptics.confirm()
+                                onCopySensitive("TOTP", otp.code)
+                            },
+                        ) {
                             Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
                         }
                     }
                 }
+                VetraOtpLinearProgress(
+                    remainingSeconds = otp.remainingSec,
+                    periodSeconds = otp.periodSec,
+                )
             }
         }
 
         if (detail.summary.urls.isNotEmpty()) {
             VaultSectionCard(verticalSpacing = 6) {
-                Text(
-                    text = stringResource(R.string.detail_urls),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(stringResource(R.string.detail_urls), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 detail.summary.urls.forEach { u -> Text(u, style = MaterialTheme.typography.bodyMedium) }
             }
         }
@@ -314,11 +403,7 @@ fun EntryDetailScreen(
 
         if (detail.notes.isNotBlank() && detail.summary.kind != EntryKind.SecureNote) {
             VaultSectionCard(verticalSpacing = 6) {
-                Text(
-                    text = stringResource(R.string.detail_notes),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(stringResource(R.string.detail_notes), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(detail.notes, style = MaterialTheme.typography.bodyMedium)
             }
         }
