@@ -109,6 +109,15 @@ pub fn dump_kdbx4(
         .inner_cipher_config
         .get_cipher(&inner_random_stream_key)?;
 
+    // Deduplicate identical attachment payloads and densely renumber slots before XML serialization
+    let deduped;
+    let db = if let Some(d) = crate::db::Attachment::deduplicate_database(db) {
+        deduped = d;
+        &deduped
+    } else {
+        db
+    };
+
     // convert database to XML and header attachments
     let (xml, attachments) = crate::format::xml_db::to_xml(db, &mut *inner_cipher)?;
 

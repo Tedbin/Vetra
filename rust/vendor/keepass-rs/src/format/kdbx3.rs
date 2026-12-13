@@ -368,11 +368,7 @@ pub(crate) fn dump_kdbx3(
     let mut outer_iv = vec![0u8; db.config.outer_cipher_config.get_iv_size()];
     getrandom::fill(&mut outer_iv)?;
 
-    let inner_cipher_config = match db.config.inner_cipher_config {
-        InnerCipherConfig::Plain => InnerCipherConfig::Plain,
-        InnerCipherConfig::Salsa20 => InnerCipherConfig::Salsa20,
-        InnerCipherConfig::ChaCha20 => InnerCipherConfig::ChaCha20,
-    };
+    let inner_cipher_config = db.config.inner_cipher_config.clone();
     let mut protected_stream_key = Zeroizing::new(vec![0u8; inner_cipher_config.get_key_size().max(32)]);
     getrandom::fill(&mut protected_stream_key)?;
 
@@ -472,7 +468,7 @@ mod kdbx3_save_tests {
     };
 
     #[test]
-    fn kdbx3_save_protected_binary_header_hash_and_custom_data_timestamps() {
+    fn kdbx3_save_binaries_no_inner_stream_desync_zero_byte_and_timestamps() {
         let mut cfg = DatabaseConfig::default();
         cfg.version = DatabaseVersion::KDB3(1);
         cfg.outer_cipher_config = OuterCipherConfig::AES256;
@@ -496,6 +492,7 @@ mod kdbx3_save_tests {
             );
             let mut e = root.add_entry();
             e.set_unprotected("Title", "KDBX3 Compat Entry");
+            e.set_protected("Password", "Salsa20-Must-Not-Desync!");
             e.custom_data.insert(
                 "ent_key".to_owned(),
                 CustomDataItem {
@@ -505,6 +502,7 @@ mod kdbx3_save_tests {
             );
             e.add_attachment("secret.maFile", Value::protected(br#"{"shared_secret":"xyz"}"#.to_vec()));
             e.add_attachment("plain.txt", Value::Unprotected(b"hello".to_vec()));
+            e.add_attachment("empty.bin", Value::Unprotected(Vec::new()));
         }
 
         // Verify raw XML emitted by to_xml_kdbx3
@@ -513,9 +511,21 @@ mod kdbx3_save_tests {
         let xml_str = std::str::from_utf8(xml_bytes.as_slice()).unwrap();
         assert!(!xml_str.contains(r#"Protected="null""#), "XML must not contain Protected=null: {}", xml_str);
         assert!(!xml_str.contains(r#"Compressed="null""#), "XML must not contain Compressed=null: {}", xml_str);
-        assert!(xml_str.contains(r#"Protected="True""#), "Protected binary must emit Protected=True");
         assert!(xml_str.contains("<HeaderHash>dGVzdGhhc2g=</HeaderHash>"), "XML must include <HeaderHash>");
         assert!(xml_str.contains("2026-03-15T12:30:45Z"), "CustomData timestamps must be ISO-8601 in KDBX 3.1");
+
+        // <Meta><Binaries> must never emit Protected="True" and must never have an empty <Binary/> body
+        let bin_start = xml_str.find("<Binaries>").expect("<Binaries>");
+        let bin_end = xml_str.find("</Binaries>").expect("</Binaries>");
+        let binaries_section = &xml_str[bin_start..bin_end];
+        assert!(
+            !binaries_section.contains("Protected="),
+            "KDBX 3.1 <Meta><Binaries> must not emit Protected attribute: {}", binaries_section
+        );
+        assert!(
+            !binaries_section.contains("/>") && !binaries_section.contains("></Binary>"),
+            "0-byte attachment must be encoded as non-empty GZip Base64: {}", binaries_section
+        );
 
         // Full KDBX 3.1 save + reopen round-trip
         let key = DatabaseKey::new().with_password("pw");
@@ -524,14 +534,15 @@ mod kdbx3_save_tests {
 
         let reopened = Database::open(&mut Cursor::new(&buf), key).expect("reopen kdbx3");
         let entry = reopened.iter_all_entries().next().expect("entry");
+        assert_eq!(entry.get_password(), Some("Salsa20-Must-Not-Desync!"));
         let sec_id = entry.attachment_ids().find(|(n, _)| *n == "secret.maFile").expect("secret.maFile").1;
         let att_sec = entry.attachment(sec_id).expect("secret.maFile att");
-        assert!(att_sec.data.is_protected(), ".maFile must remain Value::Protected after KDBX 3.1 round-trip");
+        assert!(!att_sec.data.is_protected());
         assert_eq!(att_sec.data.get(), br#"{"shared_secret":"xyz"}"#);
         let plain_id = entry.attachment_ids().find(|(n, _)| *n == "plain.txt").expect("plain.txt").1;
-        let att_plain = entry.attachment(plain_id).expect("plain.txt att");
-        assert!(!att_plain.data.is_protected());
-        assert_eq!(att_plain.data.get(), b"hello");
+        assert_eq!(entry.attachment(plain_id).expect("plain.txt att").data.get(), b"hello");
+        let empty_id = entry.attachment_ids().find(|(n, _)| *n == "empty.bin").expect("empty.bin").1;
+        assert!(entry.attachment(empty_id).expect("empty.bin att").data.get().is_empty());
         assert_eq!(
             reopened.root().custom_data.get("grp_key").and_then(|c| c.last_modification_time),
             Some(ts)
@@ -539,6 +550,54 @@ mod kdbx3_save_tests {
         assert_eq!(
             entry.custom_data.get("ent_key").and_then(|c| c.last_modification_time),
             Some(ts)
+        );
+    }
+
+    #[test]
+    fn kdbx3_save_deduplicates_attachments_by_sha256_across_entries_and_history() {
+        let mut cfg = DatabaseConfig::default();
+        cfg.version = DatabaseVersion::KDB3(1);
+        cfg.outer_cipher_config = OuterCipherConfig::AES256;
+        cfg.compression_config = CompressionConfig::GZip;
+        cfg.inner_cipher_config = InnerCipherConfig::Salsa20;
+        cfg.kdf_config = KdfConfig::Aes { rounds: 100 };
+
+        let mut db = Database::with_config(cfg);
+        let shared = b"kdbx3-shared-payload".to_vec();
+        let e1 = db.root_mut().add_entry().edit(|e| {
+            e.set_unprotected("Title", "E1");
+            e.add_attachment("a.bin", Value::unprotected(shared.clone()));
+        }).id();
+        db.entry_mut(e1).unwrap().edit_tracking(|t| {
+            t.set_unprotected("Title", "E1 v2");
+        });
+        let dup_id = crate::db::AttachmentId::new(9);
+        db.attachments.insert(
+            dup_id,
+            crate::db::Attachment {
+                id: dup_id,
+                entries: std::collections::HashSet::new(),
+                data: Value::protected(shared.clone()),
+            },
+        );
+        let e2 = db.root_mut().add_entry().edit(|e| {
+            e.set_unprotected("Title", "E2");
+        }).id();
+        db.entries.get_mut(&e2).unwrap().attachments.insert("b.bin".to_owned(), dup_id);
+
+        let key = DatabaseKey::new().with_password("pw");
+        let mut buf = Vec::new();
+        kdbx3::dump_kdbx3(&db, &key, &mut buf).expect("dump_kdbx3");
+
+        let reopened = Database::open(&mut Cursor::new(&buf), key).expect("reopen kdbx3");
+        assert_eq!(reopened.num_attachments(), 1);
+        let root = reopened.root();
+        let re1 = root.entry_by_name("E1 v2").unwrap();
+        let re2 = root.entry_by_name("E2").unwrap();
+        assert_eq!(re1.attachment_by_name("a.bin").unwrap().id(), re2.attachment_by_name("b.bin").unwrap().id());
+        assert_eq!(
+            re1.historical(0).unwrap().attachment_by_name("a.bin").unwrap().id(),
+            re2.attachment_by_name("b.bin").unwrap().id()
         );
     }
 }

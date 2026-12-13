@@ -20,25 +20,50 @@ sealed interface KdfMemoryPreflightResult {
         val availableBytes: Long,
         val reason: String,
     ) : KdfMemoryPreflightResult
+
+    data class HardReject(
+        val requestedBytes: Long,
+        val availableBytes: Long,
+        val reason: String,
+    ) : KdfMemoryPreflightResult
 }
 
 /**
- * Preflight memory guard invoked before Argon2id KDF to prevent Android LMK kills on
- * externally crafted KDBX files with excessive memory parameters.
+ * 3-tier preflight memory guard invoked before Argon2 KDF to prevent Android LMK kills on
+ * externally crafted KDBX files with excessive memory parameters:
+ * - Safe: <= 256 MiB and <= 40% available RAM
+ * - HighMemoryWarning: (256 MiB, 1024 MiB] or (40%, 80%] available RAM
+ * - HardReject: > 1024 MiB or > 80% available RAM (non-bypassable)
  */
 object KdfMemoryGuard {
-    const val HARD_WARNING_THRESHOLD_BYTES: Long = 128L * 1024L * 1024L
-    const val AVAILABLE_RAM_FRACTION_LIMIT: Double = 0.40
+    const val WARNING_THRESHOLD_BYTES: Long = 256L * 1024L * 1024L
+    const val HARD_WARNING_THRESHOLD_BYTES: Long = WARNING_THRESHOLD_BYTES
+    const val HARD_REJECT_THRESHOLD_BYTES: Long = 1024L * 1024L * 1024L
+    const val WARNING_RAM_FRACTION_LIMIT: Double = 0.40
+    const val AVAILABLE_RAM_FRACTION_LIMIT: Double = WARNING_RAM_FRACTION_LIMIT
+    const val HARD_REJECT_RAM_FRACTION_LIMIT: Double = 0.80
 
     fun evaluate(header: KdbxHeaderInfo, availableRamBytes: Long): KdfMemoryPreflightResult {
         val requested = header.kdfMemoryBytes
         if (requested <= 0L) return KdfMemoryPreflightResult.Safe
-        val exceedsHardCap = requested > HARD_WARNING_THRESHOLD_BYTES
-        val exceedsRamShare = availableRamBytes > 0L &&
-            requested.toDouble() > availableRamBytes.toDouble() * AVAILABLE_RAM_FRACTION_LIMIT
-        return if (exceedsHardCap || exceedsRamShare) {
-            val reqMiB = requested / (1024L * 1024L)
-            val availMiB = (availableRamBytes / (1024L * 1024L)).coerceAtLeast(0L)
+        val reqMiB = requested / (1024L * 1024L)
+        val availMiB = (availableRamBytes / (1024L * 1024L)).coerceAtLeast(0L)
+
+        val exceedsHardRejectCap = requested > HARD_REJECT_THRESHOLD_BYTES
+        val exceedsHardRejectShare = availableRamBytes > 0L &&
+            requested.toDouble() > availableRamBytes.toDouble() * HARD_REJECT_RAM_FRACTION_LIMIT
+        if (exceedsHardRejectCap || exceedsHardRejectShare) {
+            return KdfMemoryPreflightResult.HardReject(
+                requestedBytes = requested,
+                availableBytes = availableRamBytes,
+                reason = "KDF requests ${reqMiB} MiB (available RAM: ${availMiB} MiB), exceeding safe hard limit",
+            )
+        }
+
+        val exceedsWarningCap = requested > WARNING_THRESHOLD_BYTES
+        val exceedsWarningShare = availableRamBytes > 0L &&
+            requested.toDouble() > availableRamBytes.toDouble() * WARNING_RAM_FRACTION_LIMIT
+        return if (exceedsWarningCap || exceedsWarningShare) {
             KdfMemoryPreflightResult.HighMemoryWarning(
                 requestedBytes = requested,
                 availableBytes = availableRamBytes,

@@ -665,3 +665,62 @@ fn golden_permanent_delete_records_tombstone_preventing_merge_resurrection() {
     let _ = std::fs::remove_file(&path_a);
     let _ = std::fs::remove_file(&path_b);
 }
+
+#[test]
+fn golden_monica_kdbx31_and_kdbx41_fixtures_roundtrip() {
+    let fixtures_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let dir = std::env::temp_dir().join(format!("vetra_golden_monica_{}", Uuid::new_v4()));
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    let token = CancelToken::new();
+
+    let keyfile_bytes = std::fs::read(fixtures_dir.join("monica_kdx04_keyfile.xml"))
+        .unwrap_or_else(|e| panic!("read monica_kdx04_keyfile.xml: {e}"));
+
+    type FixtureCase<'a> = (&'a str, &'a [u8], Option<Vec<u8>>, u32);
+    let cases: [FixtureCase<'_>; 5] = [
+        ("monica_kdbx31_subsecond_attachments.kdbx", b"monica-kdbx31-fixture", None, 3),
+        ("monica_kdx04_password.kdbx", b"kdx02-password-fixture", None, 4),
+        ("monica_kdx04_combined.kdbx", b"kdx02-combined-passphrase", Some(keyfile_bytes), 4),
+        ("monica_task04c_argon2id_64m.kdbx", b"task04c-password", None, 4),
+        ("monica_task04c_argon2d_secret_ad.kdbx", b"task04c-password", None, 4),
+    ];
+
+    for (name, pw, kf, expected_major) in cases {
+        let src = fixtures_dir.join(name);
+        let hdr = inspect_kdbx_header(&src.to_string_lossy())
+            .unwrap_or_else(|e| panic!("{name}: inspect header: {e}"));
+        assert_eq!(hdr.format_major, expected_major, "{name}: major version mismatch");
+
+        let handle = open_kdbx_from_path(
+            &src.to_string_lossy(),
+            Zeroizing::new(pw.to_vec()),
+            kf.clone().map(Zeroizing::new),
+            &token,
+        )
+        .unwrap_or_else(|e| panic!("{name}: open failed: {e}"));
+        let orig_entries = handle
+            .list_entries(None, None, None, false)
+            .unwrap_or_else(|e| panic!("{name}: list entries: {e}"))
+            .len();
+
+        let out = dir.join(format!("rt_{name}"));
+        handle
+            .encode_kdbx_to_path(&out.to_string_lossy(), &token)
+            .unwrap_or_else(|e| panic!("{name}: encode failed: {e}"));
+
+        let reopened = open_kdbx_from_path(
+            &out.to_string_lossy(),
+            Zeroizing::new(pw.to_vec()),
+            kf.map(Zeroizing::new),
+            &token,
+        )
+        .unwrap_or_else(|e| panic!("{name}: reopen failed: {e}"));
+        let reopened_entries = reopened
+            .list_entries(None, None, None, false)
+            .unwrap_or_else(|e| panic!("{name}: list reopened: {e}"))
+            .len();
+        assert_eq!(orig_entries, reopened_entries, "{name}: entry count mismatch");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

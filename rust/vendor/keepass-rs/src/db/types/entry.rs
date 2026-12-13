@@ -42,6 +42,12 @@ impl EntryId {
     }
 }
 
+impl Default for EntryId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl From<Uuid> for EntryId {
     fn from(uuid: Uuid) -> Self {
         Self::from_uuid(uuid)
@@ -447,19 +453,53 @@ impl EntryMut<'_> {
     }
 
     /// Add an attachment to this entry with the given name and data.
+    ///
+    /// Deduplicates identical binary payloads by SHA-256 hash, reusing the lowest matching
+    /// `AttachmentId` slot and merging the `Protected` flag conservatively (`existing || incoming`).
     pub fn add_attachment(&mut self, name: impl Into<String>, data: Value<Vec<u8>>) -> AttachmentMut<'_> {
-        let id = AttachmentId::next_free(self.database);
+        let entry_id = self.id;
+        let history_index = self.history_index;
+        let incoming_hash = crate::crypt::calculate_sha256(&[data.get()]);
 
-        let entries: HashSet<(EntryId, Option<usize>)> =
-            vec![(self.id, self.history_index)].into_iter().collect();
-
-        self.database
+        let existing_id = self
+            .database
             .attachments
-            .insert(id, Attachment { id, entries, data });
+            .iter()
+            .filter(|(_, att)| {
+                crate::crypt::calculate_sha256(&[att.data.get()]) == incoming_hash
+                    && att.data.get() == data.get()
+            })
+            .map(|(&att_id, _)| att_id)
+            .min_by_key(|att_id| att_id.id());
+
+        let id = if let Some(reuse_id) = existing_id {
+            if let Some(existing) = self.database.attachments.get_mut(&reuse_id) {
+                existing.entries.insert((entry_id, history_index));
+                if data.is_protected() && !existing.data.is_protected() {
+                    existing.data = Value::protected(existing.data.get().to_vec());
+                }
+            }
+            reuse_id
+        } else {
+            let new_id = AttachmentId::next_free(self.database);
+            let entries: HashSet<(EntryId, Option<usize>)> =
+                vec![(entry_id, history_index)].into_iter().collect();
+            self.database.attachments.insert(
+                new_id,
+                Attachment {
+                    id: new_id,
+                    entries,
+                    data,
+                },
+            );
+            new_id
+        };
 
         if let Some(old_id) = self.attachments.insert(name.into(), id) {
-            // if there was an old attachment with this name, remove it
-            self.remove_attachment_by_id(old_id);
+            if old_id != id {
+                // Re-sync back-references for the displaced slot without touching sibling filenames.
+                self.database.sync_attachment_refs(entry_id, [old_id]);
+            }
         }
 
         AttachmentMut::new(self.database, id)
@@ -930,5 +970,111 @@ mod tests {
 
         assert_eq!(db.num_entries(), 0);
         assert_eq!(db.num_attachments(), 0);
+    }
+
+    #[test]
+    fn test_add_attachment_deduplicates_across_entries_and_preserves_refs() {
+        let mut db = Database::new();
+        let shared_payload = b"identical-attachment-payload".to_vec();
+
+        let e1 = db.root_mut().add_entry().id();
+        let e2 = db.root_mut().add_entry().id();
+
+        let id1 = db
+            .entry_mut(e1)
+            .unwrap()
+            .add_attachment("a.bin", Value::unprotected(shared_payload.clone()))
+            .id();
+        let id2 = db
+            .entry_mut(e2)
+            .unwrap()
+            .add_attachment("b.bin", Value::protected(shared_payload.clone()))
+            .id();
+
+        assert_eq!(id1, id2);
+        assert_eq!(db.num_attachments(), 1);
+        assert!(db.attachment(id1).unwrap().is_protected());
+
+        // Deleting from e1 must keep the shared attachment intact for e2
+        db.entry_mut(e1).unwrap().remove_attachment_by_name("a.bin");
+        assert_eq!(db.num_attachments(), 1);
+        assert_eq!(
+            db.entry(e2).unwrap().attachment_by_name("b.bin").unwrap().get(),
+            shared_payload.as_slice()
+        );
+    }
+
+    #[test]
+    fn test_add_attachment_same_entry_multiple_names_and_overwrite_safety() {
+        let mut db = Database::new();
+        let payload = b"same-entry-shared".to_vec();
+        let e1 = db.root_mut().add_entry().id();
+
+        let id_a = db
+            .entry_mut(e1)
+            .unwrap()
+            .add_attachment("copy1.txt", Value::unprotected(payload.clone()))
+            .id();
+        let id_b = db
+            .entry_mut(e1)
+            .unwrap()
+            .add_attachment("copy2.txt", Value::unprotected(payload.clone()))
+            .id();
+        assert_eq!(id_a, id_b);
+        assert_eq!(db.num_attachments(), 1);
+
+        // Overwriting copy1.txt with the same payload must not self-delete
+        let id_same = db
+            .entry_mut(e1)
+            .unwrap()
+            .add_attachment("copy1.txt", Value::unprotected(payload.clone()))
+            .id();
+        assert_eq!(id_same, id_a);
+        assert_eq!(db.num_attachments(), 1);
+        assert!(db.entry(e1).unwrap().attachment_by_name("copy1.txt").is_some());
+        assert!(db.entry(e1).unwrap().attachment_by_name("copy2.txt").is_some());
+
+        // Overwriting copy1.txt with different payload must keep copy2.txt intact
+        let id_new = db
+            .entry_mut(e1)
+            .unwrap()
+            .add_attachment("copy1.txt", Value::unprotected(b"different".to_vec()))
+            .id();
+        assert_ne!(id_new, id_a);
+        assert_eq!(db.num_attachments(), 2);
+        assert_eq!(
+            db.entry(e1).unwrap().attachment_by_name("copy1.txt").unwrap().get(),
+            b"different"
+        );
+        assert_eq!(
+            db.entry(e1).unwrap().attachment_by_name("copy2.txt").unwrap().get(),
+            payload.as_slice()
+        );
+    }
+
+    #[test]
+    fn test_add_attachment_reuses_historical_attachment_slot() {
+        let mut db = Database::new();
+        let payload = b"historical-payload".to_vec();
+        let e1 = db.root_mut().add_entry().id();
+        let old_id = db
+            .entry_mut(e1)
+            .unwrap()
+            .add_attachment("v1.bin", Value::unprotected(payload.clone()))
+            .id();
+
+        db.entry_mut(e1).unwrap().edit_tracking(|t| {
+            t.as_mut().remove_attachment_by_name("v1.bin");
+        });
+        assert_eq!(db.num_attachments(), 1);
+
+        let e2 = db.root_mut().add_entry().id();
+        let reused_id = db
+            .entry_mut(e2)
+            .unwrap()
+            .add_attachment("reused.bin", Value::unprotected(payload))
+            .id();
+        assert_eq!(reused_id, old_id);
+        assert_eq!(db.num_attachments(), 1);
     }
 }

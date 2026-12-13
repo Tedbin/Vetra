@@ -73,14 +73,22 @@ class VetraVaultController(
         return try {
             val plan = syncCoordinator.prepareUnlockSource(prefs.activeVaultId, prefs.boundSafUri, vaultFile)
             val sourceFile = plan.fileToOpen
-            if (sourceFile.exists() && !highMemoryAcknowledged) {
+            if (sourceFile.exists()) {
                 val header = withContext(Dispatchers.IO) {
                     vaultEngine.inspectKdbxHeader(sourceFile.absolutePath)
                 }
-                val preflight = KdfMemoryGuard.evaluateForContext(appContext, header)
-                if (preflight is KdfMemoryPreflightResult.HighMemoryWarning) {
-                    diagnosticLog.record(DiagnosticCategory.KDF, preflight.reason)
-                    return UnlockOutcome.HighMemoryWarning(preflight.reason)
+                when (val preflight = KdfMemoryGuard.evaluateForContext(appContext, header)) {
+                    is KdfMemoryPreflightResult.HardReject -> {
+                        diagnosticLog.record(DiagnosticCategory.KDF, preflight.reason)
+                        return UnlockOutcome.Failure(preflight.reason)
+                    }
+                    is KdfMemoryPreflightResult.HighMemoryWarning -> {
+                        if (!highMemoryAcknowledged) {
+                            diagnosticLog.record(DiagnosticCategory.KDF, preflight.reason)
+                            return UnlockOutcome.HighMemoryWarning(preflight.reason)
+                        }
+                    }
+                    KdfMemoryPreflightResult.Safe -> Unit
                 }
             }
             val handle = withContext(writeCoordinator.kdfDispatcher) {
@@ -124,6 +132,14 @@ class VetraVaultController(
         val plan = syncCoordinator.prepareUnlockSource(prefs.activeVaultId, prefs.boundSafUri, vaultFile)
         val sourceFile = plan.fileToOpen
         require(sourceFile.isFile) { "Vault file not found on device" }
+        val header = withContext(Dispatchers.IO) {
+            vaultEngine.inspectKdbxHeader(sourceFile.absolutePath)
+        }
+        val preflight = KdfMemoryGuard.evaluateForContext(appContext, header)
+        if (preflight is KdfMemoryPreflightResult.HardReject) {
+            diagnosticLog.record(DiagnosticCategory.KDF, preflight.reason)
+            throw IllegalStateException(preflight.reason)
+        }
         val handle = withContext(writeCoordinator.kdfDispatcher) {
             val rawKey = biometricKeyStore.unwrapCompositeKey(prefs.activeVaultId, cipher)
             try {

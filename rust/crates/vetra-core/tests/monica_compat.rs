@@ -1251,3 +1251,417 @@ fn round1_p2_2_kdbx3_writable_and_reports_is_legacy_kdbx3() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+type HistorySnapshot = (Uuid, HashMap<String, Value<String>>);
+
+
+fn read_attachment_bytes(handle: &vetra_core::VaultHandle, entry_uuid: &str, name: &str) -> Vec<u8> {
+    use std::os::unix::io::AsRawFd;
+    let tmp = std::env::temp_dir().join(format!("vetra_att_{}.bin", Uuid::new_v4()));
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .read(true)
+        .write(true)
+        .open(&tmp)
+        .expect("create temp att file");
+    handle
+        .read_attachment_to_fd(entry_uuid.to_owned(), name.to_owned(), file.as_raw_fd())
+        .expect("read attachment to fd");
+    drop(file);
+    let data = std::fs::read(&tmp).expect("read temp att");
+    let _ = std::fs::remove_file(&tmp);
+    data
+}
+
+fn fixtures_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+#[test]
+fn m1_t4_monica_kdbx31_subsecond_and_attachments_roundtrip() {
+    let fixture = fixtures_dir().join("monica_kdbx31_subsecond_attachments.kdbx");
+    let header = inspect_kdbx_header(&fixture.to_string_lossy()).expect("inspect kdbx31 header");
+    assert_eq!(header.format_major, 3);
+    assert_eq!(header.format_minor, 1);
+
+    let token = CancelToken::new();
+    let pw = b"monica-kdbx31-fixture".to_vec();
+    let handle = open_kdbx_from_path(&fixture.to_string_lossy(), Zeroizing::new(pw.clone()), None, &token)
+        .expect("open monica kdbx 3.1 fixture");
+    assert!(!handle.is_read_only_legacy_kdbx3());
+    assert!(handle.is_legacy_kdbx3());
+
+    let entries = handle.list_entries(None, None, None, false).expect("list entries");
+    assert_eq!(entries.len(), 2);
+    let primary = entries.iter().find(|e| e.title == "Monica 3.1 Primary").expect("primary entry");
+    let secondary = entries
+        .iter()
+        .find(|e| e.title == "Monica 3.1 Shared Attachment")
+        .expect("secondary entry");
+
+    let primary_pw = handle
+        .reveal_secret_utf8(primary.uuid.clone(), SecretFieldKey::Password, None)
+        .expect("primary password");
+    assert_eq!(primary_pw.as_slice(), b"Kdbx31!Salsa20#Pass1");
+    let secondary_pw = handle
+        .reveal_secret_utf8(secondary.uuid.clone(), SecretFieldKey::Password, None)
+        .expect("secondary password");
+    assert_eq!(secondary_pw.as_slice(), b"Kdbx31!Salsa20#Pass2");
+
+    let receipt = read_attachment_bytes(&handle, &primary.uuid, "receipt.bin");
+    assert_eq!(receipt.as_slice(), b"monica-kdbx31-nonempty-attachment-payload");
+    let empty_att = read_attachment_bytes(&handle, &primary.uuid, "empty.txt");
+    assert!(empty_att.is_empty(), "0-byte attachment must decode as empty slice");
+    let shared_a = read_attachment_bytes(&handle, &primary.uuid, "shared_a.bin");
+    let shared_b = read_attachment_bytes(&handle, &secondary.uuid, "shared_b.bin");
+    assert_eq!(shared_a.as_slice(), b"shared-payload-across-two-entries-v31");
+    assert_eq!(shared_a, shared_b);
+
+    // Edit and save in-place as KDBX 3.1
+    let detail = handle.get_entry_detail(primary.uuid.clone()).expect("primary detail");
+    let mut draft = base_draft(&detail.summary.group_uuid, detail.summary.kind, "Monica 3.1 Primary Edited");
+    draft.username = detail.username.clone();
+    draft.notes = "Roundtrip verified on KDBX 3.1".to_owned();
+    handle.update_entry(primary.uuid.clone(), draft).expect("update primary");
+
+    let dir = make_temp_dir("m1_t4_kdbx31");
+    let out_path = dir.join("roundtrip_v31.kdbx");
+    handle
+        .encode_kdbx_to_path(&out_path.to_string_lossy(), &token)
+        .expect("save kdbx31 in place");
+
+    let out_header = inspect_kdbx_header(&out_path.to_string_lossy()).expect("re-inspect header");
+    assert_eq!(out_header.format_major, 3);
+    assert_eq!(out_header.format_minor, 1);
+
+    // Reopen via Vetra and verify all attachments + protected fields survived
+    let reopened = open_kdbx_from_path(&out_path.to_string_lossy(), Zeroizing::new(pw), None, &token)
+        .expect("reopen saved kdbx31");
+    assert_eq!(
+        reopened
+            .reveal_secret_utf8(primary.uuid.clone(), SecretFieldKey::Password, None)
+            .expect("reopened pw")
+            .as_slice(),
+        b"Kdbx31!Salsa20#Pass1"
+    );
+    assert_eq!(
+        read_attachment_bytes(&reopened, &primary.uuid, "receipt.bin").as_slice(),
+        b"monica-kdbx31-nonempty-attachment-payload"
+    );
+    assert!(read_attachment_bytes(&reopened, &primary.uuid, "empty.txt").is_empty());
+    assert_eq!(
+        read_attachment_bytes(&reopened, &secondary.uuid, "shared_b.bin").as_slice(),
+        b"shared-payload-across-two-entries-v31"
+    );
+
+    // Also verify raw keepass-rs reopen preserves protected MonicaItemData
+    let raw = open_raw_db(&out_path, "monica-kdbx31-fixture");
+    let raw_primary = raw
+        .iter_all_entries()
+        .find(|e| e.get_title() == Some("Monica 3.1 Primary Edited"))
+        .expect("raw primary");
+    assert!(matches!(raw_primary.fields.get("Password"), Some(Value::Protected(_))));
+    assert!(matches!(raw_primary.fields.get("MonicaItemData"), Some(Value::Protected(_))));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn m1_t4_monica_kdx04_password_and_combined_keyfile_roundtrip() {
+    let dir = make_temp_dir("m1_t4_kdx04");
+    let token = CancelToken::new();
+
+    // 1. Password-only fixture
+    let pw_fixture = fixtures_dir().join("monica_kdx04_password.kdbx");
+    let h_pw = open_kdbx_from_path(
+        &pw_fixture.to_string_lossy(),
+        Zeroizing::new(b"kdx02-password-fixture".to_vec()),
+        None,
+        &token,
+    )
+    .expect("open monica kdx04 password fixture");
+    let orig_pw_count = h_pw.list_entries(None, None, None, false).expect("list").len();
+    let root_gid = h_pw.list_groups().expect("groups")[0].uuid.clone();
+    h_pw.create_entry(base_draft(&root_gid, EntryKind::Login, "Vetra KDX04 Added"))
+        .expect("create entry");
+    let out_pw = dir.join("kdx04_pw_out.kdbx");
+    h_pw.encode_kdbx_to_path(&out_pw.to_string_lossy(), &token)
+        .expect("save kdx04 pw");
+
+    let raw_pw = open_raw_db(&out_pw, "kdx02-password-fixture");
+    assert_eq!(raw_pw.iter_all_entries().count(), orig_pw_count + 1);
+
+    // 2. Combined password + keyfile XML fixture
+    let comb_fixture = fixtures_dir().join("monica_kdx04_combined.kdbx");
+    let keyfile_bytes = std::fs::read(fixtures_dir().join("monica_kdx04_keyfile.xml"))
+        .expect("read monica_kdx04_keyfile.xml");
+    let h_comb = open_kdbx_from_path(
+        &comb_fixture.to_string_lossy(),
+        Zeroizing::new(b"kdx02-combined-passphrase".to_vec()),
+        Some(Zeroizing::new(keyfile_bytes.clone())),
+        &token,
+    )
+    .expect("open monica kdx04 combined fixture");
+    let orig_comb_count = h_comb.list_entries(None, None, None, false).expect("list").len();
+    let comb_root = h_comb.list_groups().expect("groups")[0].uuid.clone();
+    h_comb
+        .create_entry(base_draft(&comb_root, EntryKind::Login, "Vetra KDX04 Combined Added"))
+        .expect("create combined entry");
+    let out_comb = dir.join("kdx04_comb_out.kdbx");
+    h_comb
+        .encode_kdbx_to_path(&out_comb.to_string_lossy(), &token)
+        .expect("save kdx04 combined");
+
+    // Wrong (password-only) must fail
+    assert!(
+        open_kdbx_from_path(
+            &out_comb.to_string_lossy(),
+            Zeroizing::new(b"kdx02-combined-passphrase".to_vec()),
+            None,
+            &token,
+        )
+        .is_err()
+    );
+    // Correct (password + keyfile) succeeds
+    let h_comb_reopen = open_kdbx_from_path(
+        &out_comb.to_string_lossy(),
+        Zeroizing::new(b"kdx02-combined-passphrase".to_vec()),
+        Some(Zeroizing::new(keyfile_bytes)),
+        &token,
+    )
+    .expect("reopen combined");
+    assert_eq!(
+        h_comb_reopen.list_entries(None, None, None, false).expect("list").len(),
+        orig_comb_count + 1
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn m1_t4_monica_task04c_history_mismatched_uuid_roundtrip() {
+    let dir = make_temp_dir("m1_t4_task04c");
+    let token = CancelToken::new();
+    let fixtures = [
+        ("monica_task04c_argon2id_64m.kdbx", "task04c_argon2id_out.kdbx"),
+        ("monica_task04c_argon2d_secret_ad.kdbx", "task04c_argon2d_out.kdbx"),
+    ];
+
+    for (fixture_name, out_name) in fixtures {
+        let fixture_path = fixtures_dir().join(fixture_name);
+
+        // 1. Inspect raw original KDBX to snapshot every parent entry's history UUIDs & full fields
+        let orig_raw = open_raw_db(&fixture_path, "task04c-password");
+        let orig_entry_count = orig_raw.iter_all_entries().count();
+        let mut orig_histories: HashMap<Uuid, Vec<HistorySnapshot>> = HashMap::new();
+        let mut orig_mismatched_uuid_count = 0usize;
+
+        for entry in orig_raw.iter_all_entries() {
+            let parent_uuid = entry.id().uuid();
+            let mut snapshots = Vec::new();
+            if let Some(history) = &entry.history {
+                for hist in history.get_entries() {
+                    let hist_uuid = hist.id().uuid();
+                    if hist_uuid != parent_uuid {
+                        orig_mismatched_uuid_count += 1;
+                    }
+                    snapshots.push((hist_uuid, hist.fields.clone()));
+                }
+            }
+            orig_histories.insert(parent_uuid, snapshots);
+        }
+        assert!(
+            orig_mismatched_uuid_count > 0,
+            "{fixture_name}: expected at least one historical snapshot with UUID != parent UUID"
+        );
+
+        // 2. Open with Vetra, mutate (add a new entry), and save back
+        let handle = open_kdbx_from_path(
+            &fixture_path.to_string_lossy(),
+            Zeroizing::new(b"task04c-password".to_vec()),
+            None,
+            &token,
+        )
+        .unwrap_or_else(|e| panic!("open {fixture_name} failed: {e}"));
+
+        let entries = handle.list_entries(None, None, None, false).expect("list entries");
+        assert!(
+            entries.iter().any(|e| e.title.contains("TASK-04C")),
+            "{fixture_name}: expected TASK-04C interop marker entry"
+        );
+        let root_gid = handle.list_groups().expect("groups")[0].uuid.clone();
+        handle
+            .create_entry(base_draft(&root_gid, EntryKind::Login, "Vetra Task04C Roundtrip"))
+            .expect("create entry");
+
+        let out_path = dir.join(out_name);
+        handle
+            .encode_kdbx_to_path(&out_path.to_string_lossy(), &token)
+            .expect("encode task04c");
+
+        // 3. Re-parse raw KDBX and assert zero corruption on entries, unknown fields, and history snapshots
+        let reopened_raw = open_raw_db(&out_path, "task04c-password");
+        assert_eq!(
+            reopened_raw.iter_all_entries().count(),
+            orig_entry_count + 1,
+            "{fixture_name}: entry count mismatch after roundtrip"
+        );
+
+        let mut preserved_unknown_field = false;
+        let mut checked_mismatched_uuid_count = 0usize;
+
+        for (parent_uuid, expected_snapshots) in &orig_histories {
+            let reopened_entry = reopened_raw
+                .iter_all_entries()
+                .find(|e| e.id().uuid() == *parent_uuid)
+                .unwrap_or_else(|| panic!("{fixture_name}: missing parent entry {parent_uuid}"));
+            if reopened_entry.get("External Unknown Field").is_some() {
+                preserved_unknown_field = true;
+            }
+            let actual_snapshots: Vec<HistorySnapshot> = reopened_entry
+                .history
+                .as_ref()
+                .map(|h| h.get_entries().iter().map(|he| (he.id().uuid(), he.fields.clone())).collect())
+                .unwrap_or_default();
+            assert_eq!(
+                actual_snapshots.len(),
+                expected_snapshots.len(),
+                "{fixture_name}: history snapshot count changed for {parent_uuid}"
+            );
+            for (idx, ((actual_uuid, actual_fields), (expected_uuid, expected_fields))) in
+                actual_snapshots.iter().zip(expected_snapshots.iter()).enumerate()
+            {
+                assert_eq!(
+                    actual_uuid, expected_uuid,
+                    "{fixture_name}: history[{idx}] UUID altered for parent {parent_uuid}"
+                );
+                if actual_uuid != parent_uuid {
+                    checked_mismatched_uuid_count += 1;
+                }
+                assert_eq!(
+                    actual_fields, expected_fields,
+                    "{fixture_name}: history[{idx}] fields altered for parent {parent_uuid}"
+                );
+            }
+        }
+        assert_eq!(checked_mismatched_uuid_count, orig_mismatched_uuid_count);
+        assert!(
+            preserved_unknown_field,
+            "{fixture_name}: External Unknown Field must survive Vetra roundtrip"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn m1_t4_master_password_raw_utf8_no_silent_nfc_matches_monica_kdbx() {
+    let dir = make_temp_dir("m1_t4_utf8_nfc");
+    let token = CancelToken::new();
+
+    // Pairs that would collide if silent NFC normalization were applied;
+    // Monica KDBX (kotpass EncryptedValue.fromString) passes raw UTF-8 bytes without NFC.
+    let pairs = [
+        ("latin", "cafe\u{0301}", "caf\u{00e9}"),
+        ("hangul", "\u{1112}\u{1161}\u{11AB}", "\u{D55C}"),
+        ("cjk_compat", "\u{FA0E}", "\u{580D}"),
+    ];
+
+    for (label, nfd_or_compat, nfc_canonical) in pairs {
+        assert_ne!(nfd_or_compat.as_bytes(), nfc_canonical.as_bytes());
+
+        let path_a = dir.join(format!("{label}_a.kdbx"));
+        let _h_a = create_empty_kdbx_to_path(
+            &path_a.to_string_lossy(),
+            "UTF8-A",
+            Zeroizing::new(nfd_or_compat.as_bytes().to_vec()),
+            None,
+            KdfPreset::Argon2idBalanced,
+            &token,
+        )
+        .expect("create vault A");
+
+        assert!(
+            verify_kdbx_password_from_path(
+                &path_a.to_string_lossy(),
+                Zeroizing::new(nfd_or_compat.as_bytes().to_vec()),
+                None,
+                &token,
+            )
+            .expect("verify exact A")
+        );
+        assert!(
+            !verify_kdbx_password_from_path(
+                &path_a.to_string_lossy(),
+                Zeroizing::new(nfc_canonical.as_bytes().to_vec()),
+                None,
+                &token,
+            )
+            .expect("verify distinct B")
+        );
+
+        let path_b = dir.join(format!("{label}_b.kdbx"));
+        let _h_b = create_empty_kdbx_to_path(
+            &path_b.to_string_lossy(),
+            "UTF8-B",
+            Zeroizing::new(nfc_canonical.as_bytes().to_vec()),
+            None,
+            KdfPreset::Argon2idBalanced,
+            &token,
+        )
+        .expect("create vault B");
+
+        assert!(
+            verify_kdbx_password_from_path(
+                &path_b.to_string_lossy(),
+                Zeroizing::new(nfc_canonical.as_bytes().to_vec()),
+                None,
+                &token,
+            )
+            .expect("verify exact B")
+        );
+        assert!(
+            !verify_kdbx_password_from_path(
+                &path_b.to_string_lossy(),
+                Zeroizing::new(nfd_or_compat.as_bytes().to_vec()),
+                None,
+                &token,
+            )
+            .expect("verify distinct A")
+        );
+    }
+
+    // Chinese + Emoji ZWJ multi-codepoint master password bidirectional roundtrip
+    let complex_pw = "中文主密码👨‍👩‍👧‍👦👍🏽🔐Vetra";
+    let zwj_path = dir.join("zwj_unicode.kdbx");
+    let h_zwj = create_empty_kdbx_to_path(
+        &zwj_path.to_string_lossy(),
+        "Unicode Vault",
+        Zeroizing::new(complex_pw.as_bytes().to_vec()),
+        None,
+        KdfPreset::Argon2idBalanced,
+        &token,
+    )
+    .expect("create unicode vault");
+    let gid = h_zwj.list_groups().expect("groups")[0].uuid.clone();
+    h_zwj
+        .create_entry(base_draft(&gid, EntryKind::Login, "Unicode Entry"))
+        .expect("add entry");
+    h_zwj
+        .encode_kdbx_to_path(&zwj_path.to_string_lossy(), &token)
+        .expect("save unicode vault");
+
+    let raw_zwj = open_raw_db(&zwj_path, complex_pw);
+    assert_eq!(raw_zwj.iter_all_entries().count(), 1);
+    let reopened_zwj = open_kdbx_from_path(
+        &zwj_path.to_string_lossy(),
+        Zeroizing::new(complex_pw.as_bytes().to_vec()),
+        None,
+        &token,
+    )
+    .expect("reopen unicode vault");
+    assert_eq!(reopened_zwj.list_entries(None, None, None, false).expect("list").len(), 1);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

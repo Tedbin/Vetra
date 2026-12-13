@@ -301,4 +301,83 @@ mod kdbx4_tests {
         let group = root.group_by_name("Group with custom icon").unwrap();
         assert_eq!(group.custom_icon().unwrap().data, &[0x04, 0x03, 0x02, 0x01]);
     }
+
+    #[test]
+    fn test_kdbx4_attachment_dedup_multi_entry_and_mixed_independent() {
+        let mut db = Database::new();
+        let shared = b"shared-kdbx4-blob".to_vec();
+        let unique = b"unique-kdbx4-blob".to_vec();
+
+        db.root_mut().add_entry().edit(|e| {
+            e.set_unprotected(fields::TITLE, "E1");
+            e.add_attachment("f1.bin", Value::unprotected(shared.clone()));
+            e.add_attachment("u1.bin", Value::protected(unique.clone()));
+        });
+        db.root_mut().add_entry().edit(|e| {
+            e.set_unprotected(fields::TITLE, "E2");
+            e.add_attachment("f2.bin", Value::protected(shared.clone()));
+        });
+
+        let key = DatabaseKey::new().with_password("dedup-pw");
+        let mut buf = Vec::new();
+        dump_kdbx4(&db, &key, &mut buf).unwrap();
+
+        let reopened = parse_kdbx4(&buf, &key).unwrap();
+        assert_eq!(reopened.num_attachments(), 2);
+
+        let root = reopened.root();
+        let e1 = root.entry_by_name("E1").unwrap();
+        let e2 = root.entry_by_name("E2").unwrap();
+        let id1 = e1.attachment_by_name("f1.bin").unwrap().id();
+        let id2 = e2.attachment_by_name("f2.bin").unwrap().id();
+        assert_eq!(id1, id2);
+        assert!(e1.attachment_by_name("f1.bin").unwrap().is_protected());
+        assert_eq!(e1.attachment_by_name("f1.bin").unwrap().get(), shared.as_slice());
+        assert_eq!(e1.attachment_by_name("u1.bin").unwrap().get(), unique.as_slice());
+    }
+
+    #[test]
+    fn test_kdbx4_dump_deduplicates_preexisting_duplicate_slots_and_history() {
+        let mut db = Database::new();
+        let payload = b"dup-slot-payload".to_vec();
+
+        let e1 = db.root_mut().add_entry().edit(|e| {
+            e.set_unprotected(fields::TITLE, "Main");
+            e.add_attachment("v1.bin", Value::unprotected(payload.clone()));
+        }).id();
+        db.entry_mut(e1).unwrap().edit_tracking(|t| {
+            t.set_unprotected(fields::TITLE, "Main v2");
+        });
+
+        // Simulate a deserialized DB that had duplicate raw attachment slots with non-dense IDs
+        let dup_id = crate::db::AttachmentId::new(7);
+        db.attachments.insert(
+            dup_id,
+            crate::db::Attachment {
+                id: dup_id,
+                entries: std::collections::HashSet::new(),
+                data: Value::protected(payload.clone()),
+            },
+        );
+        let e2 = db.root_mut().add_entry().edit(|e| {
+            e.set_unprotected(fields::TITLE, "Other");
+        }).id();
+        db.entries.get_mut(&e2).unwrap().attachments.insert("dup.bin".to_owned(), dup_id);
+
+        let key = DatabaseKey::new().with_password("dedup-hist-pw");
+        let mut buf = Vec::new();
+        dump_kdbx4(&db, &key, &mut buf).unwrap();
+
+        let reopened = parse_kdbx4(&buf, &key).unwrap();
+        assert_eq!(reopened.num_attachments(), 1);
+        let root = reopened.root();
+        let re_main = root.entry_by_name("Main v2").unwrap();
+        let re_other = root.entry_by_name("Other").unwrap();
+        let main_id = re_main.attachment_by_name("v1.bin").unwrap().id();
+        let hist_id = re_main.historical(0).unwrap().attachment_by_name("v1.bin").unwrap().id();
+        let other_id = re_other.attachment_by_name("dup.bin").unwrap().id();
+        assert_eq!(main_id, hist_id);
+        assert_eq!(main_id, other_id);
+        assert!(re_main.attachment_by_name("v1.bin").unwrap().is_protected());
+    }
 }

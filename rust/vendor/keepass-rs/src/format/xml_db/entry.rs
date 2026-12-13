@@ -140,19 +140,21 @@ impl Entry {
         target.autotype = self.auto_type.map(|at| at.into());
 
         if let Some(h) = self.history {
+            let parent_entry_id = target.id();
             target.history = Some(crate::db::History { entries: Vec::new() });
 
-            for (i, e) in h.entries.into_iter().enumerate() {
-                let id = EntryId::from_uuid(e.uuid.0);
+            for (i, mut e) in h.entries.into_iter().enumerate() {
+                let hist_id = EntryId::from_uuid(e.uuid.0);
 
-                let mut he = crate::db::Entry::with_id(id, target.parent);
+                let mut he = crate::db::Entry::with_id(hist_id, target.parent);
                 he.history = None; // history entries cannot have their own history
+                e.history = None;
 
                 if let Some(h) = target.history.as_mut() {
                     h.entries.push(he);
                 }
 
-                let historical = EntryMut::new_historical(target.database_mut(), id, Some(i));
+                let historical = EntryMut::new_historical(target.database_mut(), parent_entry_id, Some(i));
                 e.xml_to_db_handle(historical, attachments, custom_icons)?;
             }
         }
@@ -690,5 +692,40 @@ mod tests {
         assert!(deserialized.0.tags.is_none());
         assert!(deserialized.0.string_fields.is_empty());
         assert!(deserialized.0.binary_fields.is_empty());
+    }
+
+    #[cfg(feature = "save_kdbx4")]
+    #[test]
+    fn test_history_entry_with_mismatched_uuid_parses_and_roundtrips() {
+        let xml = r#"<KeePassFile><Meta></Meta><Root><Group>
+            <UUID>tP/vJ/3uSHyomfPZ4dXVlg==</UUID><Name>Root</Name>
+            <Entry>
+                <UUID>AAECAwQFBgcICQoLDA0ODw==</UUID>
+                <String><Key>Title</Key><Value>Current Entry</Value></String>
+                <History><Entry>
+                    <UUID>AQIDBAUGBwgJCgsMDQ4PEA==</UUID>
+                    <String><Key>Title</Key><Value>Old Entry</Value></String>
+                </Entry></History>
+            </Entry>
+        </Group></Root></KeePassFile>"#;
+
+        let mut cipher = crate::config::InnerCipherConfig::Plain.get_cipher(&[]).unwrap();
+        let db = crate::format::xml_db::parse_xml(xml.as_bytes(), &[], &mut *cipher).unwrap();
+        let root = db.root();
+        let entry = root.entry_by_name("Current Entry").unwrap();
+        let hist = entry.historical(0).unwrap();
+        let hist_id = hist.id();
+        assert_ne!(hist_id, entry.id());
+        assert_eq!(hist.get_title(), Some("Old Entry"));
+
+        let (saved_xml, _) = crate::format::xml_db::to_xml(&db, &mut *cipher).unwrap();
+        let reopened = crate::format::xml_db::parse_xml(saved_xml.as_slice(), &[], &mut *cipher).unwrap();
+        let re_root = reopened.root();
+        let re_entry = re_root.entry_by_name("Current Entry").unwrap();
+        let re_hist = re_entry.historical(0).unwrap();
+        assert_eq!(re_entry.history.as_ref().unwrap().entries.len(), 1);
+        assert_eq!(re_hist.id(), hist_id);
+        assert_ne!(re_hist.id(), re_entry.id());
+        assert_eq!(re_hist.get_title(), Some("Old Entry"));
     }
 }

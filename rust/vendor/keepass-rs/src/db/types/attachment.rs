@@ -60,6 +60,97 @@ impl Attachment {
     pub fn id(&self) -> AttachmentId {
         self.id
     }
+
+    /// Deduplicate database attachments by SHA-256 content hash and densely renumber IDs `0..n`
+    /// in ascending original `AttachmentId` order (matching `LinkedHashMap` first-seen order).
+    ///
+    /// Returns `None` when attachments are already unique and densely numbered `0..n`.
+    #[cfg(feature = "save_kdbx4")]
+    pub(crate) fn deduplicate_database(db: &Database) -> Option<Database> {
+        use std::collections::HashMap;
+
+        if db.attachments.is_empty() {
+            return None;
+        }
+
+        let mut ordered: Vec<(AttachmentId, &Attachment)> = db
+            .attachments
+            .iter()
+            .map(|(&id, att)| (id, att))
+            .collect();
+        ordered.sort_by_key(|(id, _)| id.id());
+
+        let mut seen: HashMap<[u8; 32], Vec<AttachmentId>> = HashMap::new();
+        let mut deduped: Vec<Attachment> = Vec::with_capacity(ordered.len());
+        let mut remap: HashMap<AttachmentId, AttachmentId> = HashMap::with_capacity(ordered.len());
+        let mut changed = false;
+
+        for (old_id, att) in ordered {
+            let bytes = att.data.get();
+            let hash: [u8; 32] = crate::crypt::calculate_sha256(&[bytes]).into();
+            let mut matched_new_id: Option<AttachmentId> = None;
+
+            if let Some(candidates) = seen.get(&hash) {
+                for &cand_id in candidates {
+                    if let Some(existing) = deduped.get_mut(cand_id.id()) {
+                        if existing.data.get() == bytes {
+                            if att.data.is_protected() && !existing.data.is_protected() {
+                                existing.data = Value::protected(existing.data.get().to_vec());
+                            }
+                            existing.entries.extend(att.entries.iter().copied());
+                            matched_new_id = Some(cand_id);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            let new_id = if let Some(existing_id) = matched_new_id {
+                changed = true;
+                existing_id
+            } else {
+                let assigned = AttachmentId::new(deduped.len());
+                if assigned != old_id {
+                    changed = true;
+                }
+                deduped.push(Attachment {
+                    id: assigned,
+                    entries: att.entries.clone(),
+                    data: att.data.clone(),
+                });
+                seen.entry(hash).or_default().push(assigned);
+                assigned
+            };
+
+            remap.insert(old_id, new_id);
+        }
+
+        if !changed {
+            return None;
+        }
+
+        let mut cloned = db.clone();
+        cloned.attachments = deduped.into_iter().map(|a| (a.id, a)).collect();
+
+        for entry in cloned.entries.values_mut() {
+            for att_id in entry.attachments.values_mut() {
+                if let Some(&mapped) = remap.get(att_id) {
+                    *att_id = mapped;
+                }
+            }
+            if let Some(ref mut history) = entry.history {
+                for hist in &mut history.entries {
+                    for att_id in hist.attachments.values_mut() {
+                        if let Some(&mapped) = remap.get(att_id) {
+                            *att_id = mapped;
+                        }
+                    }
+                }
+            }
+        }
+
+        Some(cloned)
+    }
 }
 
 impl Deref for Attachment {

@@ -1083,12 +1083,18 @@ impl VaultHandle {
         let mut guard = self.write_guard()?;
         let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
         session.require_writable()?;
+        let is_legacy_kdbx3 = session.is_legacy_kdbx3;
         let mut entry = session
             .db
             .entry_mut(entry_id)
             .ok_or(VetraError::EntryNotFound)?;
         entry.remove_attachment_by_name(&name);
-        entry.add_attachment(name, Value::protected(std::mem::take(&mut *data)));
+        let att_val = if is_legacy_kdbx3 {
+            Value::unprotected(std::mem::take(&mut *data))
+        } else {
+            Value::protected(std::mem::take(&mut *data))
+        };
+        entry.add_attachment(name, att_val);
         entry.times.last_modification = Some(Times::now());
         self.bump_dirty();
         Ok(())
@@ -3393,6 +3399,109 @@ GitHub,https://github.com,dev,Str0ng!Pass#99,repo
         assert_eq!(accounts[0].issuer, "Example");
         let uri_str = std::str::from_utf8(&accounts[0].otpauth_uri_utf8).unwrap_or_default();
         assert!(uri_str.starts_with("otpauth://totp/"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kdbx3_put_attachment_fd_nonempty_zero_byte_dedup_and_password_roundtrip() {
+        use std::os::unix::io::AsRawFd;
+
+        let dir = std::env::temp_dir().join(format!("vetra_kdbx3_att_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+        let path = dir.join("legacy.kdbx");
+
+        // Build a minimal KDBX 3.1 vault on disk
+        let mut cfg = keepass::config::DatabaseConfig::default();
+        cfg.version = keepass::DatabaseVersion::KDB3(1);
+        cfg.outer_cipher_config = keepass::config::OuterCipherConfig::AES256;
+        cfg.compression_config = keepass::config::CompressionConfig::GZip;
+        cfg.inner_cipher_config = keepass::config::InnerCipherConfig::Salsa20;
+        cfg.kdf_config = keepass::config::KdfConfig::Aes { rounds: 100 };
+        let db = keepass::Database::with_config(cfg);
+        let key = keepass::DatabaseKey::new().with_password("kdbx3-pw");
+        {
+            let mut f = std::fs::File::create(&path).unwrap_or_else(|e| panic!("{e}"));
+            db.save(&mut f, key).unwrap_or_else(|e| panic!("{e}"));
+        }
+
+        let token = CancelToken::new();
+        let handle = open_kdbx_from_path(
+            &path.to_string_lossy(),
+            Zeroizing::new(b"kdbx3-pw".to_vec()),
+            None,
+            &token,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+
+        let root_uuid = handle.list_groups().unwrap_or_else(|e| panic!("{e}"))[0]
+            .uuid
+            .clone();
+        let mut d1 = empty_draft(&root_uuid, "Legacy Entry 1");
+        d1.password_utf8 = Some(Zeroizing::new(b"TopSecret-KDBX3!".to_vec()));
+        let e1 = handle.create_entry(d1).unwrap_or_else(|e| panic!("{e}"));
+
+        let mut d2 = empty_draft(&root_uuid, "Legacy Entry 2");
+        d2.password_utf8 = Some(Zeroizing::new(b"SecondSecret-KDBX3!".to_vec()));
+        let e2 = handle.create_entry(d2).unwrap_or_else(|e| panic!("{e}"));
+
+        let shared_path = dir.join("shared.bin");
+        let empty_path = dir.join("empty.bin");
+        assert!(std::fs::write(&shared_path, b"shared-kdbx3-bytes").is_ok());
+        assert!(std::fs::write(&empty_path, b"").is_ok());
+        {
+            let f1 = std::fs::File::open(&shared_path).unwrap_or_else(|e| panic!("{e}"));
+            handle
+                .put_attachment_from_fd(e1.clone(), "doc1.bin".to_owned(), f1.as_raw_fd())
+                .unwrap_or_else(|e| panic!("{e}"));
+            let f2 = std::fs::File::open(&shared_path).unwrap_or_else(|e| panic!("{e}"));
+            handle
+                .put_attachment_from_fd(e2.clone(), "doc2.bin".to_owned(), f2.as_raw_fd())
+                .unwrap_or_else(|e| panic!("{e}"));
+            let fe = std::fs::File::open(&empty_path).unwrap_or_else(|e| panic!("{e}"));
+            handle
+                .put_attachment_from_fd(e1.clone(), "empty.bin".to_owned(), fe.as_raw_fd())
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+
+        handle.encode_kdbx_to_path(&path.to_string_lossy(), &token).unwrap_or_else(|e| panic!("{e}"));
+        drop(handle);
+
+        let reopened = open_kdbx_from_path(
+            &path.to_string_lossy(),
+            Zeroizing::new(b"kdbx3-pw".to_vec()),
+            None,
+            &token,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+
+        assert_eq!(
+            reopened.reveal_secret_utf8(e1.clone(), SecretFieldKey::Password, None).unwrap_or_else(|e| panic!("{e}")).as_slice(),
+            b"TopSecret-KDBX3!"
+        );
+        assert_eq!(
+            reopened.reveal_secret_utf8(e2.clone(), SecretFieldKey::Password, None).unwrap_or_else(|e| panic!("{e}")).as_slice(),
+            b"SecondSecret-KDBX3!"
+        );
+
+        let out_shared = dir.join("out_shared.bin");
+        {
+            let f = std::fs::File::create(&out_shared).unwrap_or_else(|e| panic!("{e}"));
+            reopened
+                .read_attachment_to_fd(e2, "doc2.bin".to_owned(), f.as_raw_fd())
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+        assert_eq!(std::fs::read(&out_shared).unwrap_or_default(), b"shared-kdbx3-bytes");
+
+        let out_empty = dir.join("out_empty.bin");
+        {
+            let f = std::fs::File::create(&out_empty).unwrap_or_else(|e| panic!("{e}"));
+            reopened
+                .read_attachment_to_fd(e1, "empty.bin".to_owned(), f.as_raw_fd())
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+        assert!(std::fs::read(&out_empty).unwrap_or_default().is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

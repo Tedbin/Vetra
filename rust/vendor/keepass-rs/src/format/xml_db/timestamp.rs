@@ -62,22 +62,27 @@ impl<'de> Deserialize<'de> for Timestamp {
         D: serde::Deserializer<'de>,
     {
         let t = String::deserialize(deserializer)?;
+        let trimmed = t.trim();
 
         // Some writers leave a timestamp empty when it does not apply: Passbolt's
         // KDBX export puts `<ExpiryTime></ExpiryTime>` on every entry that never
         // expires. KeePass reads that as the epoch baseline, so do the same here
         // instead of slicing an empty buffer below.
-        if t.is_empty() {
+        if trimmed.is_empty() {
             return Ok(Timestamp::new_base64(get_epoch_baseline()));
         }
 
-        match chrono::NaiveDateTime::parse_from_str(&t, "%Y-%m-%dT%H:%M:%SZ") {
+        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+            return Ok(Timestamp::new_iso8601(dt.naive_utc()));
+        }
+
+        match chrono::NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%SZ") {
             Ok(ndt) => Ok(Timestamp::new_iso8601(ndt)),
 
             // If we don't have a valid ISO 8601 string, assume we have found a Base64 encoded int.
             _ => {
                 let v = base64_engine::STANDARD
-                    .decode(t)
+                    .decode(trimmed)
                     .map_err(serde::de::Error::custom)?;
 
                 // Cast the decoded base64 Vec into the array expected by i64::from_le_bytes
@@ -194,5 +199,52 @@ mod tests {
 
         let serialized = quick_xml::se::to_string(&Test(ts)).unwrap();
         assert_eq!(serialized, "<Test>AQAAAAAAAAA=</Test>");
+    }
+
+    #[test]
+    fn test_deserialize_timestamp_iso8601_subsecond_millis() {
+        let ts: Timestamp = quick_xml::de::from_str("2026-01-01T12:00:00.123Z").unwrap();
+        let expected = chrono::NaiveDate::from_ymd_opt(2026, 1, 1)
+            .unwrap()
+            .and_hms_milli_opt(12, 0, 0, 123)
+            .unwrap();
+        assert_eq!(ts.time, expected);
+        assert!(matches!(ts.mode, TimestampMode::Iso8601));
+    }
+
+    #[test]
+    fn test_deserialize_timestamp_iso8601_subsecond_nanos() {
+        let ts: Timestamp = quick_xml::de::from_str("2026-01-01T12:00:00.123456789Z").unwrap();
+        let expected = chrono::NaiveDate::from_ymd_opt(2026, 1, 1)
+            .unwrap()
+            .and_hms_nano_opt(12, 0, 0, 123_456_789)
+            .unwrap();
+        assert_eq!(ts.time, expected);
+        assert!(matches!(ts.mode, TimestampMode::Iso8601));
+    }
+
+    #[test]
+    fn test_deserialize_timestamp_iso8601_whole_seconds_2026() {
+        let ts: Timestamp = quick_xml::de::from_str("2026-01-01T12:00:00Z").unwrap();
+        let expected = chrono::NaiveDate::from_ymd_opt(2026, 1, 1)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+        assert_eq!(ts.time, expected);
+        assert!(matches!(ts.mode, TimestampMode::Iso8601));
+    }
+
+    #[test]
+    fn test_deserialize_timestamp_rfc3339_timezone_offsets() {
+        let ts_utc: Timestamp = quick_xml::de::from_str("2026-01-01T12:00:00.500+00:00").unwrap();
+        let ts_cst: Timestamp = quick_xml::de::from_str("2026-01-01T20:00:00.500+08:00").unwrap();
+        let expected = chrono::NaiveDate::from_ymd_opt(2026, 1, 1)
+            .unwrap()
+            .and_hms_milli_opt(12, 0, 0, 500)
+            .unwrap();
+        assert_eq!(ts_utc.time, expected);
+        assert_eq!(ts_cst.time, expected);
+        assert!(matches!(ts_utc.mode, TimestampMode::Iso8601));
+        assert!(matches!(ts_cst.mode, TimestampMode::Iso8601));
     }
 }

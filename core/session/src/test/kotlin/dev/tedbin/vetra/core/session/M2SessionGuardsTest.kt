@@ -10,30 +10,72 @@ import org.junit.Test
 
 class M2SessionGuardsTest {
 
+    private fun headerWithMiB(mib: Long): KdbxHeaderInfo = KdbxHeaderInfo(
+        formatMajor = 4,
+        formatMinor = 1,
+        kdfMemoryBytes = mib * 1024L * 1024L,
+        kdfIterations = 3L,
+        kdfParallelism = 2,
+    )
+
     @Test
-    fun kdfMemoryGuardWarnsAbove128MiBOr40PercentAvailableRam() {
-        val normalHeader = KdbxHeaderInfo(
-            formatMajor = 4,
-            formatMinor = 1,
-            kdfMemoryBytes = 64L * 1024L * 1024L,
-            kdfIterations = 3L,
-            kdfParallelism = 2,
+    fun kdfMemoryGuardThreeTierThresholds() {
+        val ram4GiB = 4L * 1024L * 1024L * 1024L
+
+        // Safe: <= 256 MiB and <= 40% available RAM (including AES-KDF with 0 memory)
+        assertTrue(
+            KdfMemoryGuard.evaluate(headerWithMiB(0), availableRamBytes = ram4GiB)
+                is KdfMemoryPreflightResult.Safe,
         )
         assertTrue(
-            KdfMemoryGuard.evaluate(normalHeader, availableRamBytes = 2L * 1024L * 1024L * 1024L)
+            KdfMemoryGuard.evaluate(headerWithMiB(64), availableRamBytes = ram4GiB)
+                is KdfMemoryPreflightResult.Safe,
+        )
+        assertTrue(
+            KdfMemoryGuard.evaluate(headerWithMiB(256), availableRamBytes = ram4GiB)
                 is KdfMemoryPreflightResult.Safe,
         )
 
-        val hugeHeader = normalHeader.copy(kdfMemoryBytes = 256L * 1024L * 1024L)
+        // HighMemoryWarning: (256 MiB, 1024 MiB] when RAM share <= 80%
         assertTrue(
-            KdfMemoryGuard.evaluate(hugeHeader, availableRamBytes = 4L * 1024L * 1024L * 1024L)
+            KdfMemoryGuard.evaluate(headerWithMiB(257), availableRamBytes = ram4GiB)
+                is KdfMemoryPreflightResult.HighMemoryWarning,
+        )
+        assertTrue(
+            KdfMemoryGuard.evaluate(headerWithMiB(1024), availableRamBytes = ram4GiB)
                 is KdfMemoryPreflightResult.HighMemoryWarning,
         )
 
-        // 64 MiB exceeds 40% of 100 MiB available RAM
+        // HighMemoryWarning by RAM share: 64 MiB is 64% of 100 MiB (> 40%, <= 80%)
         assertTrue(
-            KdfMemoryGuard.evaluate(normalHeader, availableRamBytes = 100L * 1024L * 1024L)
+            KdfMemoryGuard.evaluate(headerWithMiB(64), availableRamBytes = 100L * 1024L * 1024L)
                 is KdfMemoryPreflightResult.HighMemoryWarning,
+        )
+
+        // HardReject by absolute cap: > 1024 MiB even on high-RAM device
+        assertTrue(
+            KdfMemoryGuard.evaluate(headerWithMiB(1025), availableRamBytes = 16L * 1024L * 1024L * 1024L)
+                is KdfMemoryPreflightResult.HardReject,
+        )
+
+        // HardReject by RAM share: 90 MiB > 80% of 100 MiB available RAM
+        assertTrue(
+            KdfMemoryGuard.evaluate(headerWithMiB(90), availableRamBytes = 100L * 1024L * 1024L)
+                is KdfMemoryPreflightResult.HardReject,
+        )
+
+        // Unknown available RAM (0) falls back to absolute thresholds only
+        assertTrue(
+            KdfMemoryGuard.evaluate(headerWithMiB(256), availableRamBytes = 0L)
+                is KdfMemoryPreflightResult.Safe,
+        )
+        assertTrue(
+            KdfMemoryGuard.evaluate(headerWithMiB(512), availableRamBytes = 0L)
+                is KdfMemoryPreflightResult.HighMemoryWarning,
+        )
+        assertTrue(
+            KdfMemoryGuard.evaluate(headerWithMiB(1536), availableRamBytes = 0L)
+                is KdfMemoryPreflightResult.HardReject,
         )
     }
 

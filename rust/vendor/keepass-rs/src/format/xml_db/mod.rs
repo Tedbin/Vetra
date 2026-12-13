@@ -112,12 +112,12 @@ pub fn to_xml_kdbx3(
 ) -> Result<Zeroizing<Vec<u8>>, DatabaseSaveError> {
     use crate::compression::Compression;
 
-    let renumbered;
-    let db = if db.has_dense_attachment_ids() {
-        db
+    let deduped;
+    let db = if let Some(d) = crate::db::Attachment::deduplicate_database(db) {
+        deduped = d;
+        &deduped
     } else {
-        renumbered = db.with_dense_attachment_ids();
-        &renumbered
+        db
     };
     let mut plain_cipher = crate::crypt::ciphers::PlainCipher::new(&[])?;
     let mut kdbx = KeePassFile::db_to_xml(db, &mut plain_cipher)?;
@@ -133,18 +133,16 @@ pub fn to_xml_kdbx3(
         atts.sort_by_key(|(id, _)| *id);
         let mut binaries = Vec::with_capacity(atts.len());
         for (id, data) in atts {
-            let raw = data.get();
-            let (value, compressed) = if raw.is_empty() {
-                (String::new(), Some(false))
-            } else {
-                let gz = crate::compression::GZipCompression.compress(raw)?;
-                (base64_engine::STANDARD.encode(gz), Some(true))
-            };
+            // Compress all attachments (including 0-byte payloads) as valid RFC 1952 GZip + Base64
+            // so strict KDBX 3.1 parsers (e.g. Monica kotpass) never encounter an empty <Binary/> body,
+            // and never emit Protected="True" on <Meta><Binaries><Binary> to avoid InnerRandomStream desync.
+            let gz = crate::compression::GZipCompression.compress(data.get())?;
+            let value = base64_engine::STANDARD.encode(gz);
             binaries.push(meta::Binary {
                 value,
                 id,
-                compressed,
-                protected: if data.is_protected() { Some(true) } else { None },
+                compressed: Some(true),
+                protected: None,
             });
         }
         kdbx.meta.binaries = Some(meta::Binaries { binaries });
