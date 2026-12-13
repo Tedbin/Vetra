@@ -46,8 +46,14 @@ android {
         }
     }
 
-    if (hasReleaseSigningConfig) {
-        signingConfigs {
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+        if (hasReleaseSigningConfig) {
             create("release") {
                 storeFile = file(releaseKeystorePath)
                 storePassword = releaseKeystorePassword
@@ -64,6 +70,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("debug")
         }
         release {
             isMinifyEnabled = true
