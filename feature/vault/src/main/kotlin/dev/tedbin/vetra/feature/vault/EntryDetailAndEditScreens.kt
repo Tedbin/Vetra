@@ -75,7 +75,7 @@ fun EntryDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FilledTonalIconButton(onClick = onBackClick) {
-                Icon(VetraIcons.ArrowBack, contentDescription = stringResource(R.string.detail_back))
+                Icon(VetraIcons.Back, contentDescription = stringResource(R.string.detail_back))
             }
             if (detail != null && !state.isReadOnlyLegacyKdbx3) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -146,6 +146,7 @@ fun EntryDetailScreen(
             VetraEmptyStateCard(
                 icon = VetraIcons.Vault,
                 title = stringResource(R.string.detail_select_prompt),
+                subtitle = "",
             )
             return@Column
         }
