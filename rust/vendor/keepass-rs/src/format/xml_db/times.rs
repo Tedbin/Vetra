@@ -26,6 +26,25 @@ pub struct Times {
     pub location_changed: Option<Timestamp>,
 }
 
+impl Times {
+    #[cfg(feature = "save_kdbx4")]
+    pub fn set_timestamp_mode(&mut self, mode: crate::format::xml_db::timestamp::TimestampMode) {
+        if let Some(ref mut t) = self.creation_time {
+            t.mode = mode;
+        }
+        if let Some(ref mut t) = self.last_modification_time {
+            t.mode = mode;
+        }
+        if let Some(ref mut t) = self.last_access_time {
+            t.mode = mode;
+        }
+        self.expiry_time.mode = mode;
+        if let Some(ref mut t) = self.location_changed {
+            t.mode = mode;
+        }
+    }
+}
+
 impl From<Times> for crate::db::Times {
     fn from(t: Times) -> Self {
         crate::db::Times {

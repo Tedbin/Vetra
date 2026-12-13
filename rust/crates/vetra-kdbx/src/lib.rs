@@ -18,7 +18,7 @@ const KDBX4_HEADER_END: u8 = 0;
 const KDBX4_HEADER_KDF_PARAMS: u8 = 11;
 const MAX_HEADER_FIELDS: usize = 64;
 const MAX_TOTAL_HEADER_BYTES: usize = 16 * 1024 * 1024;
-pub const MAX_KEYFILE_BYTES: usize = 64 * 1024;
+pub const MAX_KEYFILE_BYTES: usize = 10 * 1024 * 1024;
 pub const RAW_COMPOSITE_KEY_LEN: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -269,6 +269,21 @@ pub fn build_database_key(
     Ok(key)
 }
 
+/// Builds a `DatabaseKey` combining an explicit empty password (`""`) with a keyfile,
+/// matching KeePass 2.x / Monica databases created with empty password + keyfile.
+pub fn build_database_key_with_empty_password(
+    keyfile_bytes: &[u8],
+) -> Result<DatabaseKey, KdbxAdapterError> {
+    if keyfile_bytes.is_empty() || keyfile_bytes.len() > MAX_KEYFILE_BYTES {
+        return Err(KdbxAdapterError::InvalidCredentials);
+    }
+    let mut cursor = Cursor::new(keyfile_bytes);
+    let key = DatabaseKey::new()
+        .with_password("")
+        .with_keyfile(&mut cursor)?;
+    Ok(key)
+}
+
 /// Builds a `DatabaseKey` directly from a 32-byte pre-KDF raw composite key.
 pub fn build_database_key_from_raw_composite(
     raw_composite_key: &[u8],
@@ -299,6 +314,8 @@ pub fn config_for_preset(preset: KdfPreset) -> DatabaseConfig {
             memory: params.memory_bytes,
             parallelism: params.parallelism,
             version: argon2::Version::Version13,
+            secret: None,
+            associated_data: None,
         }
     } else {
         KdfConfig::Argon2 {
@@ -306,6 +323,8 @@ pub fn config_for_preset(preset: KdfPreset) -> DatabaseConfig {
             memory: params.memory_bytes,
             parallelism: params.parallelism,
             version: argon2::Version::Version13,
+            secret: None,
+            associated_data: None,
         }
     };
     config
@@ -344,9 +363,6 @@ pub fn save_kdbx(
     key: DatabaseKey,
     output_path: &Path,
 ) -> Result<(), KdbxAdapterError> {
-    if matches!(db.config.version, DatabaseVersion::KDB3(_)) {
-        return Err(KdbxAdapterError::ReadOnlyLegacyFormat);
-    }
     let mut file = File::create(output_path)?;
     db.save(&mut file, key).map_err(map_save_error)?;
     file.sync_all()?;

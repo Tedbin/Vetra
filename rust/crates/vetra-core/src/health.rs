@@ -95,18 +95,14 @@ pub(crate) fn audit_vault_health(
                 }
             }
 
-            let has_http = entry
-                .get_url()
-                .is_some_and(|u| u.trim().to_ascii_lowercase().starts_with("http://"))
-                || entry.fields.iter().any(|(k, v)| {
-                    k.starts_with("KP2A_URL_")
-                        && v.get().trim().to_ascii_lowercase().starts_with("http://")
-                });
+            let has_http = crate::monica_compat::collect_entry_urls(entry.get_url(), &entry.fields)
+                .iter()
+                .any(|u| u.trim().to_ascii_lowercase().starts_with("http://"));
             if has_http {
                 insecure_http_uuids.push(uuid.clone());
             }
 
-            let has_totp = entry.fields.contains_key("otp") || entry.fields.contains_key("TOTP Seed");
+            let has_totp = crate::monica_compat::entry_has_otp(&entry);
             let has_passkey = entry.fields.contains_key("KPEX_PASSKEY_CREDENTIAL_ID");
             if !has_totp && !has_passkey {
                 missing_2fa_uuids.push(uuid);

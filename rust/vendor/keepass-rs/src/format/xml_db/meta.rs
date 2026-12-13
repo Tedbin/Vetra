@@ -22,6 +22,9 @@ pub struct Meta {
     generator: Option<String>,
 
     #[serde(default, with = "cs_opt_string", skip_serializing_if = "Option::is_none")]
+    pub header_hash: Option<String>,
+
+    #[serde(default, with = "cs_opt_string", skip_serializing_if = "Option::is_none")]
     database_name: Option<String>,
 
     #[serde(default, with = "cs_opt_string", skip_serializing_if = "Option::is_none")]
@@ -50,7 +53,7 @@ pub struct Meta {
     default_username_changed: Option<Timestamp>,
 
     #[serde(default, with = "cs_opt_fromstr", skip_serializing_if = "Option::is_none")]
-    maintenance_history_days: Option<usize>,
+    maintenance_history_days: Option<isize>,
 
     #[serde(default, with = "cs_opt_string", skip_serializing_if = "Option::is_none")]
     color: Option<Color>,
@@ -112,6 +115,39 @@ pub struct Meta {
     custom_data: Option<CustomData>,
 }
 
+impl Meta {
+    #[cfg(feature = "save_kdbx4")]
+    pub fn set_timestamp_mode(&mut self, mode: crate::format::xml_db::timestamp::TimestampMode) {
+        for ts in [
+            &mut self.database_name_changed,
+            &mut self.database_description_changed,
+            &mut self.default_username_changed,
+            &mut self.master_key_changed,
+            &mut self.recycle_bin_changed,
+            &mut self.entry_templates_group_changed,
+            &mut self.settings_changed,
+        ] {
+            if let Some(t) = ts.as_mut() {
+                t.mode = mode;
+            }
+        }
+        if let Some(ref mut icons) = self.custom_icons {
+            for icon in &mut icons.icons {
+                if let Some(ref mut t) = icon.last_modification_time {
+                    t.mode = mode;
+                }
+            }
+        }
+        if let Some(ref mut cd) = self.custom_data {
+            for item in &mut cd.items {
+                if let Some(ref mut t) = item.last_modification_time {
+                    t.mode = mode;
+                }
+            }
+        }
+    }
+}
+
 impl From<Meta> for crate::db::Meta {
     fn from(val: Meta) -> Self {
         // NOTE: custom icons and binary attachments are moved out of the Meta into the main
@@ -153,6 +189,7 @@ impl From<crate::db::Meta> for Meta {
     fn from(db: crate::db::Meta) -> Self {
         Self {
             generator: db.generator.clone(),
+            header_hash: None,
             database_name: db.database_name.clone(),
             database_name_changed: db.database_name_changed.as_ref().map(|t| (*t).into()),
             database_description: db.database_description.clone(),
@@ -206,10 +243,10 @@ pub struct Binary {
     #[serde(rename = "@ID")]
     pub id: usize,
 
-    #[serde(rename = "@Compressed", default, with = "cs_opt_bool")]
+    #[serde(rename = "@Compressed", default, with = "cs_opt_bool", skip_serializing_if = "Option::is_none")]
     pub compressed: Option<bool>,
 
-    #[serde(rename = "@Protected", default, with = "cs_opt_bool")]
+    #[serde(rename = "@Protected", default, with = "cs_opt_bool", skip_serializing_if = "Option::is_none")]
     pub protected: Option<bool>,
 }
 
@@ -241,6 +278,15 @@ pub struct CustomData {
 }
 
 impl CustomData {
+    #[cfg(feature = "save_kdbx4")]
+    pub(crate) fn set_timestamp_mode(&mut self, mode: crate::format::xml_db::timestamp::TimestampMode) {
+        for item in &mut self.items {
+            if let Some(ref mut t) = item.last_modification_time {
+                t.mode = mode;
+            }
+        }
+    }
+
     fn xml_to_db(self) -> Vec<(String, crate::db::CustomDataItem)> {
         self.items
             .into_iter()
@@ -614,6 +660,7 @@ mod tests {
     #[test]
     fn test_serialize_meta() {
         let meta = Meta {
+            header_hash: None,
             generator: Some("TestGenerator".to_string()),
             database_name: Some("TestDB".to_string()),
             database_name_changed: Some(Timestamp::new_iso8601(

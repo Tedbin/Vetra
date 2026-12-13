@@ -102,6 +102,9 @@ fun EntryEditScreen(
             "CardNumber", "CardHolder", "CardExpiry", "CardCvv", "CardPin", "CardBrand", "CardBank",
             "CardBillingAddress", "DocType", "DocFullName", "DocNumber", "DocIssuingCountry",
             "DocIssuingAuthority", "DocIssueDate", "DocBirthDate", "VETRA_NOTE_FORMAT",
+            "Card Number", "Card Holder", "Expiry Month", "Expiry Year", "Card CVV", "PIN",
+            "Bank Name", "Brand", "Billing Address", "MonicaItemType", "MonicaItemData",
+            "MonicaItemNotes", "MonicaIsFavorite",
         )
     }
     val customFields = remember(formKey) {
@@ -169,7 +172,7 @@ fun EntryEditScreen(
                 if (issueDate.isNotBlank()) plainMap["DocIssueDate"] = issueDate.trim()
                 if (birthDate.isNotBlank()) plainMap["DocBirthDate"] = birthDate.trim()
             }
-            EntryKind.SecureNote -> if (noteMarkdown) plainMap["VETRA_NOTE_FORMAT"] = "markdown"
+            EntryKind.SecureNote -> plainMap["VETRA_NOTE_FORMAT"] = if (noteMarkdown) "markdown" else "plain"
             else -> Unit
         }
 

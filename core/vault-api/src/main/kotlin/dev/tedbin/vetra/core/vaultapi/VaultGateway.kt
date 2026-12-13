@@ -33,6 +33,7 @@ interface VaultHandle : AutoCloseable {
     // --- Session, Read-Only & Master Key ---
     fun isLocked(): Boolean
     fun isReadOnlyLegacyKdbx3(): Boolean
+    fun isLegacyKdbx3(): Boolean = isReadOnlyLegacyKdbx3()
     fun lock()
     fun dirtyRevision(): Long
     fun exportRawCompositeKeyForKeystore(): ByteArray

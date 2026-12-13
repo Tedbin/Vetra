@@ -16,7 +16,7 @@ fn resources_dir() -> PathBuf {
 }
 
 #[test]
-fn golden_kdbx31_opens_readonly_and_requires_explicit_commit_upgrade() {
+fn golden_kdbx31_saves_in_place_and_supports_explicit_upgrade_to_kdbx41() {
     let sample = resources_dir().join("test_db_with_password.kdbx");
     let sample_str = sample.to_string_lossy().to_string();
     let header = inspect_kdbx_header(&sample_str).unwrap_or_else(|e| panic!("header: {e}"));
@@ -32,35 +32,50 @@ fn golden_kdbx31_opens_readonly_and_requires_explicit_commit_upgrade() {
     )
     .unwrap_or_else(|e| panic!("open kdbx 3.1 failed: {e}"));
 
-    assert!(handle.is_read_only_legacy_kdbx3());
-    assert!(matches!(
-        handle.create_group(None, "Blocked".to_owned(), None),
-        Err(VetraError::ReadOnlyLegacyFormat)
-    ));
+    assert!(!handle.is_read_only_legacy_kdbx3());
+    assert!(handle.create_group(None, "InPlace KDBX3".to_owned(), None).is_ok());
 
     let dir = std::env::temp_dir().join(format!("vetra_upgrade_{}", Uuid::new_v4()));
     assert!(std::fs::create_dir_all(&dir).is_ok());
+    let inplace_path = dir.join("saved_v31.kdbx");
+    let inplace_str = inplace_path.to_string_lossy().to_string();
+
+    // Direct encode_kdbx_to_path saves KDBX 3.1 in place without forced upgrade
+    handle
+        .encode_kdbx_to_path(&inplace_str, &token)
+        .unwrap_or_else(|e| panic!("in-place kdbx3 save failed: {e}"));
+    let inplace_header =
+        inspect_kdbx_header(&inplace_str).unwrap_or_else(|e| panic!("inplace header: {e}"));
+    assert_eq!(inplace_header.format_major, 3);
+    assert_eq!(inplace_header.format_minor, 1);
+
+    let reopened_v3 = open_kdbx_from_path(
+        &inplace_str,
+        Zeroizing::new(b"demopass".to_vec()),
+        None,
+        &token,
+    )
+    .unwrap_or_else(|e| panic!("reopen kdbx 3.1 failed: {e}"));
+    assert!(
+        reopened_v3
+            .list_groups()
+            .unwrap_or_default()
+            .iter()
+            .any(|g| g.name == "InPlace KDBX3")
+    );
+
+    // Explicit upgrade to KDBX 4.1 remains supported
     let upgraded_path = dir.join("upgraded_v41.kdbx");
     let upgraded_str = upgraded_path.to_string_lossy().to_string();
-
-    // Direct encode_kdbx_to_path must still fail on KDBX 3.1
-    assert!(matches!(
-        handle.encode_kdbx_to_path(&upgraded_str, &token),
-        Err(VetraError::ReadOnlyLegacyFormat)
-    ));
-
-    // Explicit upgrade writes KDBX 4.1 ciphertext while keeping handle read-only until commit
     handle
         .upgrade_legacy_kdbx3_to_kdbx4_path(&upgraded_str, KdfPreset::Argon2idBalanced, &token)
         .unwrap_or_else(|e| panic!("upgrade failed: {e}"));
-    assert!(handle.is_read_only_legacy_kdbx3());
 
     let upgraded_header =
         inspect_kdbx_header(&upgraded_str).unwrap_or_else(|e| panic!("upgraded header: {e}"));
     assert_eq!(upgraded_header.format_major, 4);
     assert_eq!(upgraded_header.format_minor, 1);
 
-    // Commit unlocks write mode in memory
     handle
         .commit_kdbx4_upgrade_in_memory()
         .unwrap_or_else(|e| panic!("commit failed: {e}"));

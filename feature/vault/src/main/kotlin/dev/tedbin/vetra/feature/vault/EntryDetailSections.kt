@@ -27,6 +27,9 @@ private val RESERVED_STRUCTURED_KEYS = setOf(
     "CardNumber", "CardHolder", "CardExpiry", "CardCvv", "CardPin", "CardBrand", "CardBank",
     "CardBillingAddress", "DocType", "DocFullName", "DocNumber", "DocIssuingCountry",
     "DocIssuingAuthority", "DocIssueDate", "DocBirthDate", "VETRA_NOTE_FORMAT",
+    "Card Number", "Card Holder", "Expiry Month", "Expiry Year", "Card CVV", "PIN",
+    "Bank Name", "Brand", "Billing Address", "MonicaItemType", "MonicaItemData",
+    "MonicaItemNotes", "MonicaIsFavorite",
 )
 
 @Composable

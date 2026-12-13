@@ -31,7 +31,7 @@ pub struct Meta {
     pub default_username_changed: Option<NaiveDateTime>,
 
     /// number of days of maintenance history to keep
-    pub maintenance_history_days: Option<usize>,
+    pub maintenance_history_days: Option<isize>,
 
     /// color code for the database
     pub color: Option<Color>,

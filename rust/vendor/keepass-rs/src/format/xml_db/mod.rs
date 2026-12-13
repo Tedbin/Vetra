@@ -104,6 +104,59 @@ pub fn to_xml(
     Ok((xml, attachments))
 }
 
+#[cfg(feature = "save_kdbx4")]
+pub fn to_xml_kdbx3(
+    db: &crate::db::Database,
+    inner_encryptor: &mut dyn Cipher,
+    header_hash: Option<String>,
+) -> Result<Zeroizing<Vec<u8>>, DatabaseSaveError> {
+    use crate::compression::Compression;
+
+    let renumbered;
+    let db = if db.has_dense_attachment_ids() {
+        db
+    } else {
+        renumbered = db.with_dense_attachment_ids();
+        &renumbered
+    };
+    let mut plain_cipher = crate::crypt::ciphers::PlainCipher::new(&[])?;
+    let mut kdbx = KeePassFile::db_to_xml(db, &mut plain_cipher)?;
+    kdbx.set_timestamp_mode(timestamp::TimestampMode::Iso8601);
+    kdbx.meta.header_hash = header_hash;
+
+    if !db.attachments.is_empty() {
+        let mut atts: Vec<(usize, Value<Vec<u8>>)> = db
+            .attachments
+            .iter()
+            .map(|(id, attachment)| (id.id(), attachment.data.clone()))
+            .collect();
+        atts.sort_by_key(|(id, _)| *id);
+        let mut binaries = Vec::with_capacity(atts.len());
+        for (id, data) in atts {
+            let raw = data.get();
+            let (value, compressed) = if raw.is_empty() {
+                (String::new(), Some(false))
+            } else {
+                let gz = crate::compression::GZipCompression.compress(raw)?;
+                (base64_engine::STANDARD.encode(gz), Some(true))
+            };
+            binaries.push(meta::Binary {
+                value,
+                id,
+                compressed,
+                protected: if data.is_protected() { Some(true) } else { None },
+            });
+        }
+        kdbx.meta.binaries = Some(meta::Binaries { binaries });
+    }
+
+    let serialized = Zeroizing::new(quick_xml::se::to_string_with_root("KeePassFile", &kdbx)?);
+    let reinjected = unknown::reinject_unknown_xml(serialized.as_bytes(), &db.unknown_xml)
+        .map_err(|e| DatabaseSaveError::from(quick_xml::SeError::Custom(e.to_string())))?;
+    let xml = protected::protect_xml(reinjected.as_slice(), inner_encryptor)?;
+    Ok(xml)
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct KeePassFile {
@@ -112,6 +165,19 @@ struct KeePassFile {
 }
 
 impl KeePassFile {
+    #[cfg(feature = "save_kdbx4")]
+    fn set_timestamp_mode(&mut self, mode: timestamp::TimestampMode) {
+        self.meta.set_timestamp_mode(mode);
+        self.root.group.set_timestamp_mode(mode);
+        if let Some(ref mut del) = self.root.deleted_objects {
+            for obj in &mut del.objects {
+                if let Some(ref mut t) = obj.deletion_time {
+                    t.mode = mode;
+                }
+            }
+        }
+    }
+
     /// Convert from XML representation, with its protected values already decrypted, to database
     /// representation.
     fn xml_to_db(

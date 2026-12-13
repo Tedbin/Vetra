@@ -5,7 +5,7 @@
     <string name="vault_search_hint">搜索标题、网址、中文或拼音</string>
     <string name="vault_groups_button">分组</string>
     <string name="vault_lock_button">锁库</string>
-    <string name="vault_upgrade_kdbx3_hint">旧版 KDBX 3.1 为只读模式。</string>
+    <string name="vault_upgrade_kdbx3_hint">旧版 KDBX 3.1 密码库，支持原地编辑，也可升级至 KDBX 4.1 以启用 Argon2id 保护。</string>
     <string name="vault_upgrade_kdbx3_action">升级为 KDBX 4.1</string>
     <string name="vault_filter_all">全部</string>
     <string name="vault_filter_favorites">收藏</string>

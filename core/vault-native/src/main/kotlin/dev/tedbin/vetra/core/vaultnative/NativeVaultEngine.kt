@@ -120,13 +120,16 @@ class NativeVaultEngine : VaultEngine {
         return try {
             mapErrors {
                 val nativeToken = requireNativeToken(cancelToken)
+                val isLegacyKdbx3 = runCatching {
+                    nativeInspectHeader(ciphertextKdbxPath).formatMajor.toInt() == 3
+                }.getOrDefault(false)
                 val handle = nativeOpenKdbx(
                     ciphertextKdbxPath = ciphertextKdbxPath,
                     passwordUtf8 = passwordCopy,
                     keyfileBytes = keyfileCopy,
                     cancelToken = nativeToken,
                 )
-                NativeVaultHandleAdapter(handle)
+                NativeVaultHandleAdapter(handle, isLegacyKdbx3)
             }
         } finally {
             passwordCopy.fill(0)
@@ -143,12 +146,15 @@ class NativeVaultEngine : VaultEngine {
         return try {
             mapErrors {
                 val nativeToken = requireNativeToken(cancelToken)
+                val isLegacyKdbx3 = runCatching {
+                    nativeInspectHeader(ciphertextKdbxPath).formatMajor.toInt() == 3
+                }.getOrDefault(false)
                 val handle = nativeOpenWithCompositeKey(
                     ciphertextKdbxPath = ciphertextKdbxPath,
                     rawCompositeKey = keyCopy,
                     cancelToken = nativeToken,
                 )
-                NativeVaultHandleAdapter(handle)
+                NativeVaultHandleAdapter(handle, isLegacyKdbx3)
             }
         } finally {
             keyCopy.fill(0)
@@ -197,9 +203,14 @@ private class NativeVaultCancelToken(
 
 private class NativeVaultHandleAdapter(
     private val native: NativeVaultHandle,
+    initialLegacyKdbx3: Boolean = false,
 ) : VaultHandle {
+    @Volatile
+    private var legacyKdbx3: Boolean = initialLegacyKdbx3
+
     override fun isLocked(): Boolean = native.isLocked()
     override fun isReadOnlyLegacyKdbx3(): Boolean = native.isReadOnlyLegacyKdbx3()
+    override fun isLegacyKdbx3(): Boolean = legacyKdbx3 || native.isReadOnlyLegacyKdbx3()
     override fun lock() = native.lock()
     override fun dirtyRevision(): Long = native.dirtyRevision().toLong()
     override fun close() = native.close()
@@ -222,6 +233,7 @@ private class NativeVaultHandleAdapter(
 
     override fun commitKdbx4UpgradeInMemory() = mapErrors {
         native.commitKdbx4UpgradeInMemory()
+        legacyKdbx3 = false
     }
 
     override fun encodeRekeyedKdbxToPath(
@@ -249,7 +261,10 @@ private class NativeVaultHandleAdapter(
         }
     }
 
-    override fun commitRekeyInMemory() = mapErrors { native.commitRekeyInMemory() }
+    override fun commitRekeyInMemory() = mapErrors {
+        native.commitRekeyInMemory()
+        legacyKdbx3 = false
+    }
     override fun rollbackRekeyInMemory() = native.rollbackRekeyInMemory()
 
     override fun listGroups(): List<GroupSummary> = mapErrors {

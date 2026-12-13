@@ -19,6 +19,9 @@ pub const KPEX_PASSKEY_USERNAME: &str = "KPEX_PASSKEY_USERNAME";
 pub const KPEX_PASSKEY_USER_HANDLE: &str = "KPEX_PASSKEY_USER_HANDLE";
 pub const KPEX_PASSKEY_USER_DISPLAY_NAME: &str = "KPEX_PASSKEY_USER_DISPLAY_NAME";
 pub const KPEX_PASSKEY_ORIGIN: &str = "KPEX_PASSKEY_ORIGIN";
+pub const KPEX_PASSKEY_FLAG_BE: &str = "KPEX_PASSKEY_FLAG_BE";
+pub const KPEX_PASSKEY_FLAG_BS: &str = "KPEX_PASSKEY_FLAG_BS";
+pub const KPEX_PASSKEY_MARKER: &str = "Passkey";
 
 // WebAuthn authenticatorData flags:
 // UP = 0x01 (User Present), UV = 0x04 (User Verified), BE = 0x08 (Backup Eligible),
@@ -137,6 +140,25 @@ pub fn sign_passkey_assertion(
     client_data_hash: &[u8],
     user_verified: bool,
 ) -> Result<(Vec<u8>, Vec<u8>), CryptoError> {
+    sign_passkey_assertion_with_flags(
+        private_key_pem,
+        rp_id,
+        client_data_hash,
+        user_verified,
+        true,
+        true,
+    )
+}
+
+/// Signs a WebAuthn assertion with explicit Backup Eligibility (`BE`) and Backup State (`BS`) flags.
+pub fn sign_passkey_assertion_with_flags(
+    private_key_pem: &str,
+    rp_id: &str,
+    client_data_hash: &[u8],
+    user_verified: bool,
+    backup_eligible: bool,
+    backup_state: bool,
+) -> Result<(Vec<u8>, Vec<u8>), CryptoError> {
     if rp_id.trim().is_empty() || client_data_hash.len() != 32 {
         return Err(CryptoError::InvalidPasskey(
             "invalid rp_id or non-32-byte client_data_hash".to_owned(),
@@ -144,9 +166,15 @@ pub fn sign_passkey_assertion(
     }
 
     let rp_id_hash = Sha256::digest(rp_id.trim().to_ascii_lowercase().as_bytes());
-    let mut flags = FLAG_UP | FLAG_BE | FLAG_BS;
+    let mut flags = FLAG_UP;
     if user_verified {
         flags |= FLAG_UV;
+    }
+    if backup_eligible {
+        flags |= FLAG_BE;
+    }
+    if backup_eligible && backup_state {
+        flags |= FLAG_BS;
     }
 
     let mut authenticator_data = Vec::with_capacity(37);

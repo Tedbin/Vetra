@@ -89,16 +89,26 @@ impl DatabaseVersion {
     }
 
     #[cfg(feature = "save_kdbx4")]
-    fn dump(&self, writer: &mut dyn Write) -> Result<(), std::io::Error> {
-        if let DatabaseVersion::KDB4(minor_version) = self {
-            writer.write_all(&crate::format::KDBX_IDENTIFIER)?;
-            writer.write_u32::<LittleEndian>(KEEPASS_LATEST_ID)?;
-            writer.write_u16::<LittleEndian>(*minor_version)?;
-            writer.write_u16::<LittleEndian>(KDBX4_MAJOR_VERSION)?;
-
-            Ok(())
-        } else {
-            panic!("DatabaseVersion::dump only supports dumping KDBX4.");
+    pub(crate) fn dump(&self, writer: &mut dyn Write) -> Result<(), std::io::Error> {
+        match self {
+            DatabaseVersion::KDB3(minor_version) => {
+                writer.write_all(&crate::format::KDBX_IDENTIFIER)?;
+                writer.write_u32::<LittleEndian>(KEEPASS_LATEST_ID)?;
+                writer.write_u16::<LittleEndian>(*minor_version)?;
+                writer.write_u16::<LittleEndian>(KDBX3_MAJOR_VERSION)?;
+                Ok(())
+            }
+            DatabaseVersion::KDB4(minor_version) => {
+                writer.write_all(&crate::format::KDBX_IDENTIFIER)?;
+                writer.write_u32::<LittleEndian>(KEEPASS_LATEST_ID)?;
+                writer.write_u16::<LittleEndian>(*minor_version)?;
+                writer.write_u16::<LittleEndian>(KDBX4_MAJOR_VERSION)?;
+                Ok(())
+            }
+            _ => Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                format!("DatabaseVersion::dump does not support {self}"),
+            )),
         }
     }
 

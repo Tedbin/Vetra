@@ -167,7 +167,7 @@ fun VaultListScreen(
                 }
             }
 
-            if (state.isReadOnlyLegacyKdbx3) {
+            if (state.isLegacyKdbx3 || state.isReadOnlyLegacyKdbx3) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),

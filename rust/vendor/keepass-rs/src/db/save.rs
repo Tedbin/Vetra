@@ -31,12 +31,13 @@ impl Database {
         destination: &mut dyn std::io::Write,
         key: DatabaseKey,
     ) -> Result<(), DatabaseSaveError> {
+        use crate::format::kdbx3::dump_kdbx3;
         use crate::format::kdbx4::dump_kdbx4;
 
         match self.config.version {
             DatabaseVersion::KDB(_) => Err(DatabaseSaveError::UnsupportedVersion(self.config.version.clone())),
             DatabaseVersion::KDB2(_) => Err(DatabaseSaveError::UnsupportedVersion(self.config.version.clone())),
-            DatabaseVersion::KDB3(_) => Err(DatabaseSaveError::UnsupportedVersion(self.config.version.clone())),
+            DatabaseVersion::KDB3(_) => dump_kdbx3(self, &key, destination),
             DatabaseVersion::KDB4(_) => dump_kdbx4(self, &key, destination),
         }
     }
@@ -89,15 +90,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unsupported_version_error_rejects_legacy_kdbx3() {
+    fn kdbx3_database_can_be_saved_and_reopened() {
         let mut db = Database::new();
         db.config.version = DatabaseVersion::KDB3(1);
+        db.config.kdf_config = crate::config::KdfConfig::Aes { rounds: 100 };
+        db.config.inner_cipher_config = crate::config::InnerCipherConfig::Salsa20;
+        let key = DatabaseKey::new().with_password("test");
+        let mut output = Vec::new();
+
+        db.save(&mut output, key.clone()).unwrap();
+        let reopened = Database::open(&mut output.as_slice(), key).unwrap();
+        assert_eq!(reopened.config.version, DatabaseVersion::KDB3(1));
+    }
+
+    #[test]
+    fn unsupported_version_error_rejects_kdb2() {
+        let mut db = Database::new();
+        db.config.version = DatabaseVersion::KDB2(0);
 
         let error = db
             .save(&mut Vec::new(), DatabaseKey::new().with_password("test"))
             .unwrap_err();
 
-        assert!(matches!(error, DatabaseSaveError::UnsupportedVersion(DatabaseVersion::KDB3(1))));
+        assert!(matches!(error, DatabaseSaveError::UnsupportedVersion(DatabaseVersion::KDB2(0))));
     }
 
     #[test]

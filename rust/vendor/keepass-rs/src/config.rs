@@ -1,6 +1,7 @@
 //! Configuration options for how to compress and encrypt databases
 use hex_literal::hex;
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 use std::convert::TryFrom;
 
@@ -66,6 +67,8 @@ impl Default for DatabaseConfig {
                 memory: 1024 * 1024,
                 parallelism: 4,
                 version: argon2::Version::Version13,
+                secret: None,
+                associated_data: None,
             },
             public_custom_data: None,
         }
@@ -233,6 +236,8 @@ const KDF_SALT: &str = "S";
 const KDF_ITERATIONS: &str = "I";
 const KDF_PARALLELISM: &str = "P";
 const KDF_VERSION: &str = "V";
+const KDF_SECRET: &str = "K";
+const KDF_ASSOCIATED_DATA: &str = "A";
 // KDF fields used by AES.
 const KDF_SEED: &str = "S";
 const KDF_ROUNDS: &str = "R";
@@ -264,6 +269,13 @@ pub enum KdfConfig {
         /// The version of the Argon2 algorithm to use when deriving keys
         #[cfg_attr(feature = "serialization", serde(serialize_with = "serialize_argon2_version"))]
         version: argon2::Version,
+
+        /// Optional Argon2 secret key parameter (`K`)
+        #[cfg_attr(feature = "serialization", serde(serialize_with = "serialize_opt_zeroizing_bytes"))]
+        secret: Option<Zeroizing<Vec<u8>>>,
+
+        /// Optional Argon2 associated data parameter (`A`)
+        associated_data: Option<Vec<u8>>,
     },
 
     /// Derive keys with Argon2id
@@ -283,6 +295,13 @@ pub enum KdfConfig {
         /// The version of the Argon2 algorithm to use when deriving keys
         #[cfg_attr(feature = "serialization", serde(serialize_with = "serialize_argon2_version"))]
         version: argon2::Version,
+
+        /// Optional Argon2 secret key parameter (`K`)
+        #[cfg_attr(feature = "serialization", serde(serialize_with = "serialize_opt_zeroizing_bytes"))]
+        secret: Option<Zeroizing<Vec<u8>>>,
+
+        /// Optional Argon2 associated data parameter (`A`)
+        associated_data: Option<Vec<u8>>,
     },
 }
 
@@ -292,6 +311,17 @@ fn serialize_argon2_version<S: serde::Serializer>(
     serializer: S,
 ) -> Result<<S as serde::Serializer>::Ok, <S as serde::Serializer>::Error> {
     serializer.serialize_u32(version.as_u32())
+}
+
+#[cfg(feature = "serialization")]
+fn serialize_opt_zeroizing_bytes<S: serde::Serializer>(
+    bytes: &Option<Zeroizing<Vec<u8>>>,
+    serializer: S,
+) -> Result<<S as serde::Serializer>::Ok, <S as serde::Serializer>::Error> {
+    match bytes {
+        Some(v) => serializer.serialize_some(v.as_slice()),
+        None => serializer.serialize_none(),
+    }
 }
 
 impl KdfConfig {
@@ -328,6 +358,8 @@ impl KdfConfig {
                 iterations,
                 parallelism,
                 version,
+                secret,
+                associated_data,
             } => Box::new(kdf::Argon2Kdf {
                 memory: *memory,
                 salt: seed.to_vec(),
@@ -335,12 +367,16 @@ impl KdfConfig {
                 parallelism: *parallelism,
                 version: *version,
                 variant: argon2::Variant::Argon2d,
+                secret: secret.clone().unwrap_or_default(),
+                associated_data: associated_data.clone().unwrap_or_default(),
             }),
             KdfConfig::Argon2id {
                 memory,
                 iterations,
                 parallelism,
                 version,
+                secret,
+                associated_data,
             } => Box::new(kdf::Argon2Kdf {
                 memory: *memory,
                 salt: seed.to_vec(),
@@ -348,6 +384,8 @@ impl KdfConfig {
                 parallelism: *parallelism,
                 version: *version,
                 variant: argon2::Variant::Argon2id,
+                secret: secret.clone().unwrap_or_default(),
+                associated_data: associated_data.clone().unwrap_or_default(),
             }),
         }
     }
@@ -368,6 +406,8 @@ impl KdfConfig {
                 iterations,
                 parallelism,
                 version,
+                secret,
+                associated_data,
             } => {
                 vd.set(KDF_ID, KDF_ARGON2.to_vec());
                 vd.set(KDF_MEMORY, *memory);
@@ -375,12 +415,20 @@ impl KdfConfig {
                 vd.set(KDF_ITERATIONS, *iterations);
                 vd.set(KDF_PARALLELISM, *parallelism);
                 vd.set(KDF_VERSION, version.as_u32());
+                if let Some(k) = secret.as_ref().filter(|v| !v.is_empty()) {
+                    vd.set(KDF_SECRET, k.as_slice().to_vec());
+                }
+                if let Some(a) = associated_data.as_ref().filter(|v| !v.is_empty()) {
+                    vd.set(KDF_ASSOCIATED_DATA, a.clone());
+                }
             }
             KdfConfig::Argon2id {
                 memory,
                 iterations,
                 parallelism,
                 version,
+                secret,
+                associated_data,
             } => {
                 vd.set(KDF_ID, KDF_ARGON2ID.to_vec());
                 vd.set(KDF_MEMORY, *memory);
@@ -388,6 +436,12 @@ impl KdfConfig {
                 vd.set(KDF_ITERATIONS, *iterations);
                 vd.set(KDF_PARALLELISM, *parallelism);
                 vd.set(KDF_VERSION, version.as_u32());
+                if let Some(k) = secret.as_ref().filter(|v| !v.is_empty()) {
+                    vd.set(KDF_SECRET, k.as_slice().to_vec());
+                }
+                if let Some(a) = associated_data.as_ref().filter(|v| !v.is_empty()) {
+                    vd.set(KDF_ASSOCIATED_DATA, a.clone());
+                }
             }
         }
 
@@ -412,6 +466,17 @@ impl TryFrom<VariantDictionary> for (KdfConfig, Vec<u8>) {
             let iterations: u64 = *vd.get_typed(KDF_ITERATIONS)?;
             let parallelism: u32 = *vd.get_typed(KDF_PARALLELISM)?;
             let version: u32 = *vd.get_typed(KDF_VERSION)?;
+            let secret = vd
+                .get_typed::<Vec<u8>>(KDF_SECRET)
+                .ok()
+                .cloned()
+                .filter(|v| !v.is_empty())
+                .map(Zeroizing::new);
+            let associated_data = vd
+                .get_typed::<Vec<u8>>(KDF_ASSOCIATED_DATA)
+                .ok()
+                .cloned()
+                .filter(|v| !v.is_empty());
 
             let version = match version {
                 0x10 => argon2::Version::Version10,
@@ -425,6 +490,8 @@ impl TryFrom<VariantDictionary> for (KdfConfig, Vec<u8>) {
                     iterations,
                     parallelism,
                     version,
+                    secret,
+                    associated_data,
                 },
                 salt,
             ))
@@ -434,6 +501,17 @@ impl TryFrom<VariantDictionary> for (KdfConfig, Vec<u8>) {
             let iterations: u64 = *vd.get_typed(KDF_ITERATIONS)?;
             let parallelism: u32 = *vd.get_typed(KDF_PARALLELISM)?;
             let version: u32 = *vd.get_typed(KDF_VERSION)?;
+            let secret = vd
+                .get_typed::<Vec<u8>>(KDF_SECRET)
+                .ok()
+                .cloned()
+                .filter(|v| !v.is_empty())
+                .map(Zeroizing::new);
+            let associated_data = vd
+                .get_typed::<Vec<u8>>(KDF_ASSOCIATED_DATA)
+                .ok()
+                .cloned()
+                .filter(|v| !v.is_empty());
 
             let version = match version {
                 0x10 => argon2::Version::Version10,
@@ -447,6 +525,8 @@ impl TryFrom<VariantDictionary> for (KdfConfig, Vec<u8>) {
                     iterations,
                     parallelism,
                     version,
+                    secret,
+                    associated_data,
                 },
                 salt,
             ))

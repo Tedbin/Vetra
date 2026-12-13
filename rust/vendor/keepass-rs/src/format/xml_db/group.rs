@@ -77,6 +77,21 @@ pub enum GroupOrEntry {
 }
 
 impl Group {
+    #[cfg(feature = "save_kdbx4")]
+    pub fn set_timestamp_mode(&mut self, mode: crate::format::xml_db::timestamp::TimestampMode) {
+        if let Some(ref mut t) = self.times {
+            t.set_timestamp_mode(mode);
+        }
+        if let Some(ref mut cd) = self.custom_data {
+            cd.set_timestamp_mode(mode);
+        }
+        for child in &mut self.children {
+            match child {
+                GroupOrEntry::Group(g) => g.set_timestamp_mode(mode),
+                GroupOrEntry::Entry(e) => e.set_timestamp_mode(mode),
+            }
+        }
+    }
     pub(crate) fn xml_to_db_handle(
         self,
         mut target: crate::db::GroupMut<'_>,

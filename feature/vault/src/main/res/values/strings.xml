@@ -5,7 +5,7 @@
     <string name="vault_search_hint">Search title, URL, Pinyin</string>
     <string name="vault_groups_button">Groups</string>
     <string name="vault_lock_button">Lock</string>
-    <string name="vault_upgrade_kdbx3_hint">Legacy KDBX 3.1 is read-only.</string>
+    <string name="vault_upgrade_kdbx3_hint">Legacy KDBX 3.1 vault. You can edit it in place, or upgrade to KDBX 4.1 for Argon2id protection.</string>
     <string name="vault_upgrade_kdbx3_action">Upgrade to KDBX 4.1</string>
     <string name="vault_filter_all">All</string>
     <string name="vault_filter_favorites">Favorites</string>

@@ -2,6 +2,7 @@ mod attachments;
 mod health;
 mod migration;
 pub mod models;
+mod monica_compat;
 mod pinyin_table;
 mod search;
 
@@ -17,21 +18,20 @@ use keepass::db::{CustomIconId, Entry, EntryId, EntryRef, GroupId, GroupRef, His
 use keepass::{Database, DatabaseKey};
 use uuid::Uuid;
 use vetra_crypto::passkey::{
-    KPEX_PASSKEY_CREDENTIAL_ID, KPEX_PASSKEY_ORIGIN, KPEX_PASSKEY_PRIVATE_KEY_PEM,
-    KPEX_PASSKEY_RELYING_PARTY, KPEX_PASSKEY_USER_DISPLAY_NAME, KPEX_PASSKEY_USER_HANDLE,
-    KPEX_PASSKEY_USERNAME, generate_p256_passkey, sign_passkey_assertion,
+    KPEX_PASSKEY_CREDENTIAL_ID, KPEX_PASSKEY_FLAG_BE, KPEX_PASSKEY_FLAG_BS, KPEX_PASSKEY_MARKER,
+    KPEX_PASSKEY_ORIGIN, KPEX_PASSKEY_PRIVATE_KEY_PEM, KPEX_PASSKEY_RELYING_PARTY,
+    KPEX_PASSKEY_USER_DISPLAY_NAME, KPEX_PASSKEY_USER_HANDLE, KPEX_PASSKEY_USERNAME,
+    generate_p256_passkey, sign_passkey_assertion_with_flags,
 };
 use vetra_crypto::steam::{
-    SteamMaFile, SteamMaSession, compute_steam_confirmation_hash, export_steam_mafile,
-    parse_steam_mafile, sign_steam_login_approval,
+    SteamMaSession, compute_steam_confirmation_hash, export_steam_mafile, parse_steam_mafile,
+    sign_steam_login_approval,
 };
-use vetra_crypto::totp::{
-    encode_base32, format_keepass_totp_settings, generate_totp, parse_keepass_totp_fields,
-    parse_otpauth_uri,
-};
+use vetra_crypto::totp::{encode_base32, generate_totp};
 use vetra_crypto::{KdfPreset, sha256_bytes_hex};
 use vetra_kdbx::{
-    build_database_key, build_database_key_from_raw_composite, config_for_preset, create_empty_kdbx,
+    build_database_key, build_database_key_from_raw_composite,
+    build_database_key_with_empty_password, config_for_preset, create_empty_kdbx,
     export_raw_composite_key, inspect_kdbx_header as kdbx_inspect_header, merge_databases,
     open_kdbx, save_kdbx, save_kdbx_upgraded_v41, verify_kdbx_password,
 };
@@ -43,32 +43,39 @@ use search::VaultSearchIndex;
 
 const FIELD_VETRA_KIND: &str = "VETRA_KIND";
 const FIELD_VETRA_FAVORITE: &str = "VETRA_FAVORITE";
-const FIELD_CARD_NUMBER: &str = "CardNumber";
-const FIELD_CARD_CVV: &str = "CardCvv";
+pub(crate) const FIELD_CARD_NUMBER: &str = "CardNumber";
+pub(crate) const FIELD_CARD_CVV: &str = "CardCvv";
 
-const FIELD_STEAM_SHARED_SECRET: &str = "VETRA_STEAM_SHARED_SECRET";
-const FIELD_STEAM_IDENTITY_SECRET: &str = "VETRA_STEAM_IDENTITY_SECRET";
-const FIELD_STEAM_ACCOUNT_NAME: &str = "VETRA_STEAM_ACCOUNT_NAME";
-const FIELD_STEAM_ID: &str = "VETRA_STEAM_ID";
-const FIELD_STEAM_DEVICE_ID: &str = "VETRA_STEAM_DEVICE_ID";
-const FIELD_STEAM_REVOCATION_CODE: &str = "VETRA_STEAM_REVOCATION_CODE";
-const FIELD_STEAM_SERIAL_NUMBER: &str = "VETRA_STEAM_SERIAL_NUMBER";
-const FIELD_STEAM_TOKEN_GID: &str = "VETRA_STEAM_TOKEN_GID";
-const FIELD_STEAM_ACCESS_TOKEN: &str = "VETRA_STEAM_ACCESS_TOKEN";
-const FIELD_STEAM_REFRESH_TOKEN: &str = "VETRA_STEAM_REFRESH_TOKEN";
-const FIELD_STEAM_RAW_MAFILE: &str = "VETRA_STEAM_RAW_MAFILE";
+pub(crate) const FIELD_STEAM_SHARED_SECRET: &str = "VETRA_STEAM_SHARED_SECRET";
+pub(crate) const FIELD_STEAM_IDENTITY_SECRET: &str = "VETRA_STEAM_IDENTITY_SECRET";
+pub(crate) const FIELD_STEAM_ACCOUNT_NAME: &str = "VETRA_STEAM_ACCOUNT_NAME";
+pub(crate) const FIELD_STEAM_ID: &str = "VETRA_STEAM_ID";
+pub(crate) const FIELD_STEAM_DEVICE_ID: &str = "VETRA_STEAM_DEVICE_ID";
+pub(crate) const FIELD_STEAM_REVOCATION_CODE: &str = "VETRA_STEAM_REVOCATION_CODE";
+pub(crate) const FIELD_STEAM_SERIAL_NUMBER: &str = "VETRA_STEAM_SERIAL_NUMBER";
+pub(crate) const FIELD_STEAM_TOKEN_GID: &str = "VETRA_STEAM_TOKEN_GID";
+pub(crate) const FIELD_STEAM_ACCESS_TOKEN: &str = "VETRA_STEAM_ACCESS_TOKEN";
+pub(crate) const FIELD_STEAM_REFRESH_TOKEN: &str = "VETRA_STEAM_REFRESH_TOKEN";
+pub(crate) const FIELD_STEAM_RAW_MAFILE: &str = "VETRA_STEAM_RAW_MAFILE";
 
 #[derive(Zeroize, ZeroizeOnDrop)]
 struct SessionCredentials {
     password_utf8: Vec<u8>,
     keyfile_bytes: Option<Vec<u8>>,
     raw_composite_key: Option<Vec<u8>>,
+    use_empty_password_with_keyfile: bool,
 }
 
 impl SessionCredentials {
     fn to_database_key(&self) -> Result<DatabaseKey, VetraError> {
         if let Some(raw) = &self.raw_composite_key {
             return build_database_key_from_raw_composite(raw).map_err(VetraError::from);
+        }
+        if self.use_empty_password_with_keyfile
+            && self.password_utf8.is_empty()
+            && let Some(kf) = self.keyfile_bytes.as_deref()
+        {
+            return build_database_key_with_empty_password(kf).map_err(VetraError::from);
         }
         build_database_key(&self.password_utf8, self.keyfile_bytes.as_deref())
             .map_err(VetraError::from)
@@ -84,6 +91,7 @@ struct VaultSession {
     db: Database,
     credentials: SessionCredentials,
     is_read_only_legacy_kdbx3: bool,
+    is_legacy_kdbx3: bool,
     pending_upgrade_config: Option<DatabaseConfig>,
     pending_rekey: Option<PendingRekey>,
     search_index: VaultSearchIndex,
@@ -91,6 +99,7 @@ struct VaultSession {
 
 impl VaultSession {
     fn new(db: Database, credentials: SessionCredentials, is_read_only_legacy_kdbx3: bool) -> Self {
+        let is_legacy_kdbx3 = matches!(db.config.version, keepass::config::DatabaseVersion::KDB3(_));
         let mut entries = Vec::new();
         collect_entries(db.root(), None, None, None, None, true, &mut entries);
         let search_index = VaultSearchIndex::build(&entries);
@@ -98,6 +107,7 @@ impl VaultSession {
             db,
             credentials,
             is_read_only_legacy_kdbx3,
+            is_legacy_kdbx3,
             pending_upgrade_config: None,
             pending_rekey: None,
             search_index,
@@ -153,6 +163,7 @@ pub fn create_empty_kdbx_to_path(
                 .as_mut()
                 .map(|kf| std::mem::take(&mut **kf)),
             raw_composite_key: None,
+            use_empty_password_with_keyfile: false,
         },
         false,
     );
@@ -175,7 +186,21 @@ pub fn open_kdbx_from_path(
         keyfile_bytes.as_deref().map(Vec::as_slice),
     )?;
     cancel_token.check()?;
-    let (db, is_legacy_kdbx3) = open_kdbx(Path::new(ciphertext_kdbx_path), key)?;
+    let mut use_empty_password_with_keyfile = false;
+    let (db, _is_legacy_kdbx3) = match open_kdbx(Path::new(ciphertext_kdbx_path), key) {
+        Ok(res) => res,
+        Err(vetra_kdbx::KdbxAdapterError::InvalidCredentials)
+            if password_utf8.is_empty() && keyfile_bytes.is_some() =>
+        {
+            cancel_token.check()?;
+            let kf = keyfile_bytes.as_deref().map(Vec::as_slice).unwrap_or(&[]);
+            let fallback_key = build_database_key_with_empty_password(kf)?;
+            let res = open_kdbx(Path::new(ciphertext_kdbx_path), fallback_key)?;
+            use_empty_password_with_keyfile = true;
+            res
+        }
+        Err(e) => return Err(VetraError::from(e)),
+    };
     cancel_token.check()?;
 
     let session = VaultSession::new(
@@ -186,8 +211,9 @@ pub fn open_kdbx_from_path(
                 .as_mut()
                 .map(|kf| std::mem::take(&mut **kf)),
             raw_composite_key: None,
+            use_empty_password_with_keyfile,
         },
-        is_legacy_kdbx3,
+        false,
     );
 
     Ok(VaultHandle {
@@ -204,7 +230,7 @@ pub fn open_kdbx_with_composite_key_from_path(
     cancel_token.check()?;
     let key = build_database_key_from_raw_composite(raw_composite_key.as_slice())?;
     cancel_token.check()?;
-    let (db, is_legacy_kdbx3) = open_kdbx(Path::new(ciphertext_kdbx_path), key)?;
+    let (db, _is_legacy_kdbx3) = open_kdbx(Path::new(ciphertext_kdbx_path), key)?;
     cancel_token.check()?;
 
     let session = VaultSession::new(
@@ -213,8 +239,9 @@ pub fn open_kdbx_with_composite_key_from_path(
             password_utf8: Vec::new(),
             keyfile_bytes: None,
             raw_composite_key: Some(std::mem::take(&mut *raw_composite_key)),
+            use_empty_password_with_keyfile: false,
         },
-        is_legacy_kdbx3,
+        false,
     );
 
     Ok(VaultHandle {
@@ -235,7 +262,13 @@ pub fn verify_kdbx_password_from_path(
         keyfile_bytes.as_deref().map(Vec::as_slice),
     )?;
     cancel_token.check()?;
-    let valid = verify_kdbx_password(Path::new(ciphertext_kdbx_path), key)?;
+    let mut valid = verify_kdbx_password(Path::new(ciphertext_kdbx_path), key)?;
+    if !valid && password_utf8.is_empty() && keyfile_bytes.is_some() {
+        cancel_token.check()?;
+        let kf = keyfile_bytes.as_deref().map(Vec::as_slice).unwrap_or(&[]);
+        let fallback_key = build_database_key_with_empty_password(kf)?;
+        valid = verify_kdbx_password(Path::new(ciphertext_kdbx_path), fallback_key)?;
+    }
     cancel_token.check()?;
     Ok(valid)
 }
@@ -255,6 +288,16 @@ impl VaultHandle {
             Ok(guard) => guard
                 .as_ref()
                 .map(|s| s.is_read_only_legacy_kdbx3)
+                .unwrap_or(false),
+            Err(_) => false,
+        }
+    }
+
+    pub fn is_legacy_kdbx3(&self) -> bool {
+        match self.state.read() {
+            Ok(guard) => guard
+                .as_ref()
+                .map(|s| s.is_legacy_kdbx3)
                 .unwrap_or(false),
             Err(_) => false,
         }
@@ -306,6 +349,7 @@ impl VaultHandle {
         })?;
         session.db.config = config;
         session.is_read_only_legacy_kdbx3 = false;
+        session.is_legacy_kdbx3 = false;
         self.bump_dirty();
         Ok(())
     }
@@ -355,6 +399,7 @@ impl VaultHandle {
                     .as_mut()
                     .map(|kf| std::mem::take(&mut **kf)),
                 raw_composite_key: None,
+                use_empty_password_with_keyfile: false,
             },
             config: new_config,
         });
@@ -370,6 +415,10 @@ impl VaultHandle {
         session.credentials = pending.credentials;
         session.db.config = pending.config;
         session.is_read_only_legacy_kdbx3 = false;
+        session.is_legacy_kdbx3 = matches!(
+            session.db.config.version,
+            keepass::config::DatabaseVersion::KDB3(_)
+        );
         self.bump_dirty();
         Ok(())
     }
@@ -564,17 +613,18 @@ impl VaultHandle {
 
         let mut out = Vec::new();
         for entry in session.db.iter_all_entries() {
-            if recycle_id.is_some_and(|rid| entry.parent().id() == rid) {
+            if is_entry_in_recycle_bin(&entry, recycle_id) {
                 continue;
             }
             let summary = entry_to_summary(&entry);
             let mut matched = false;
             if let Some(ref pkg) = pkg_lower
                 && !pkg.is_empty()
-                && summary.urls.iter().any(|u| {
-                    let ul = u.to_ascii_lowercase();
-                    ul == format!("androidapp://{pkg}") || ul.contains(pkg)
-                })
+                && (monica_compat::entry_matches_android_package(&entry, pkg)
+                    || summary.urls.iter().any(|u| {
+                        let ul = u.to_ascii_lowercase();
+                        ul == format!("androidapp://{pkg}") || ul.contains(pkg)
+                    }))
             {
                 matched = true;
             }
@@ -715,7 +765,7 @@ impl VaultHandle {
                 .db
                 .entry_mut(entry_id)
                 .ok_or(VetraError::EntryNotFound)?;
-            if entry.as_ref().parent().id() == recycle_id {
+            if is_entry_in_recycle_bin(&entry.as_ref(), Some(recycle_id)) {
                 entry.track_changes().remove();
                 session.db.remove_unused_attachments();
             } else {
@@ -803,8 +853,10 @@ impl VaultHandle {
             .ok_or(VetraError::EntryNotFound)?;
         if is_favorite {
             entry.set_unprotected(FIELD_VETRA_FAVORITE, "true");
+            entry.set_unprotected(monica_compat::FIELD_MONICA_IS_FAVORITE, "true");
         } else {
             entry.fields.remove(FIELD_VETRA_FAVORITE);
+            entry.fields.remove(monica_compat::FIELD_MONICA_IS_FAVORITE);
             entry.tags.retain(|t| !t.eq_ignore_ascii_case("favorite"));
         }
         entry.times.last_modification = Some(Times::now());
@@ -866,7 +918,7 @@ impl VaultHandle {
             };
             if let Some(mut entry) = session.db.entry_mut(entry_id) {
                 if let Some(rid) = recycle_id {
-                    if entry.as_ref().parent().id() == rid {
+                    if is_entry_in_recycle_bin(&entry.as_ref(), Some(rid)) {
                         entry.track_changes().remove();
                         removed_any = true;
                     } else if entry.move_to(rid).is_ok() {
@@ -1289,7 +1341,7 @@ impl VaultHandle {
                     extra_urls.push(u.trim().to_owned());
                 }
                 for (k, v) in &sec.fields {
-                    if k.starts_with("KP2A_URL_") && !v.get().trim().is_empty() {
+                    if monica_compat::is_extra_url_field_key(k) && !v.get().trim().is_empty() {
                         extra_urls.push(v.get().trim().to_owned());
                     } else if !is_managed_system_field(k) {
                         extra_fields.push((k.clone(), v.clone()));
@@ -1334,37 +1386,14 @@ impl VaultHandle {
             push_unique_history_snapshot(history, snapshot);
 
             // Merge URLs
-            let mut existing_urls: Vec<String> = Vec::new();
-            if let Some(u) = primary.get_url()
-                && !u.trim().is_empty()
-            {
-                existing_urls.push(u.trim().to_owned());
-            }
-            for (k, v) in &primary.fields {
-                if k.starts_with("KP2A_URL_") && !v.get().trim().is_empty() {
-                    existing_urls.push(v.get().trim().to_owned());
-                }
-            }
+            let mut existing_urls =
+                monica_compat::collect_entry_urls(primary.get_url(), &primary.fields);
             for u in extra_urls {
                 if !existing_urls.iter().any(|e| e.eq_ignore_ascii_case(&u)) {
                     existing_urls.push(u);
                 }
             }
-            let old_kp2a: Vec<String> = primary
-                .fields
-                .keys()
-                .filter(|k| k.starts_with("KP2A_URL_"))
-                .cloned()
-                .collect();
-            for k in old_kp2a {
-                primary.fields.remove(&k);
-            }
-            if let Some(first) = existing_urls.first() {
-                primary.set_unprotected("URL", first);
-            }
-            for (idx, u) in existing_urls.iter().skip(1).enumerate() {
-                primary.set_unprotected(format!("KP2A_URL_{}", idx + 1), u);
-            }
+            monica_compat::write_entry_urls(&mut primary, &existing_urls);
 
             // Merge tags
             for tag in extra_tags {
@@ -1430,7 +1459,7 @@ impl VaultHandle {
         let now = Times::now();
         for sid in secondary_ids {
             if let Some(mut sec) = session.db.entry_mut(sid)
-                && sec.as_ref().parent().id() != recycle_id
+                && !is_entry_in_recycle_bin(&sec.as_ref(), Some(recycle_id))
                 && sec.move_to(recycle_id).is_ok()
             {
                 sec.times.location_changed = Some(now);
@@ -1458,18 +1487,29 @@ impl VaultHandle {
             .entry(entry_id)
             .ok_or(VetraError::EntryNotFound)?;
 
-        let value_opt = match field_key {
-            SecretFieldKey::Password => entry.get_password(),
-            SecretFieldKey::TotpUri => entry.get("otp").or_else(|| entry.get("TOTP Seed")),
-            SecretFieldKey::CardNumber => entry.get(FIELD_CARD_NUMBER),
-            SecretFieldKey::CardCvv => entry.get(FIELD_CARD_CVV),
+        let value_owned: Option<String> = match field_key {
+            SecretFieldKey::Password => entry.get_password().map(ToOwned::to_owned),
+            SecretFieldKey::TotpUri => entry
+                .get("otp")
+                .or_else(|| entry.get("TOTP Seed"))
+                .or_else(|| entry.get("TimeOtp-Secret-Base32"))
+                .or_else(|| entry.get("TimeOtp-Secret-Hex"))
+                .or_else(|| entry.get("TimeOtp-Secret-Base64"))
+                .or_else(|| entry.get("TimeOtp-Secret"))
+                .or_else(|| entry.get("HmacOtp-Secret-Base32"))
+                .or_else(|| entry.get("HmacOtp-Secret-Hex"))
+                .or_else(|| entry.get("HmacOtp-Secret-Base64"))
+                .or_else(|| entry.get("HmacOtp-Secret"))
+                .map(ToOwned::to_owned),
+            SecretFieldKey::CardNumber => monica_compat::read_card_number(&entry),
+            SecretFieldKey::CardCvv => monica_compat::read_card_cvv(&entry),
             SecretFieldKey::CustomProtected => custom_field_name
                 .as_deref()
-                .and_then(|k| entry.get(k)),
+                .and_then(|k| monica_compat::read_protected_field_with_monica_fallback(&entry, k)),
         };
 
         Ok(Zeroizing::new(
-            value_opt.unwrap_or_default().as_bytes().to_vec(),
+            value_owned.unwrap_or_default().into_bytes(),
         ))
     }
 
@@ -1525,7 +1565,7 @@ impl VaultHandle {
 
         let mut matches = Vec::new();
         for entry in session.db.iter_all_entries() {
-            if recycle_id.is_some_and(|rid| entry.parent().id() == rid) {
+            if is_entry_in_recycle_bin(&entry, recycle_id) {
                 continue;
             }
             let Some(cred_id) = entry.get(KPEX_PASSKEY_CREDENTIAL_ID) else {
@@ -1674,8 +1714,16 @@ impl VaultHandle {
             .and_then(|s| URL_SAFE_NO_PAD.decode(s).or_else(|_| BASE64_STD.decode(s)).ok())
             .unwrap_or_default();
 
-        let (authenticator_data, signature) =
-            sign_passkey_assertion(private_key_pem, rp_id, &client_data_hash, user_verified)?;
+        let backup_eligible = parse_passkey_bool_flag(entry.get(KPEX_PASSKEY_FLAG_BE), true);
+        let backup_state = parse_passkey_bool_flag(entry.get(KPEX_PASSKEY_FLAG_BS), true);
+        let (authenticator_data, signature) = sign_passkey_assertion_with_flags(
+            private_key_pem,
+            rp_id,
+            &client_data_hash,
+            user_verified,
+            backup_eligible,
+            backup_state,
+        )?;
 
         Ok(PasskeyAssertionResult {
             authenticator_data,
@@ -1693,17 +1741,7 @@ impl VaultHandle {
             .db
             .entry_mut(entry_id)
             .ok_or(VetraError::EntryNotFound)?;
-        for key in [
-            KPEX_PASSKEY_CREDENTIAL_ID,
-            KPEX_PASSKEY_PRIVATE_KEY_PEM,
-            KPEX_PASSKEY_RELYING_PARTY,
-            KPEX_PASSKEY_USERNAME,
-            KPEX_PASSKEY_USER_HANDLE,
-            KPEX_PASSKEY_USER_DISPLAY_NAME,
-            KPEX_PASSKEY_ORIGIN,
-        ] {
-            entry.fields.remove(key);
-        }
+        clear_passkey_fields(&mut entry);
         entry.times.last_modification = Some(Times::now());
         session.rebuild_search_index();
         self.bump_dirty();
@@ -1746,17 +1784,7 @@ impl VaultHandle {
         let mut removed = 0u32;
         for eid in stale_ids {
             if let Some(mut entry) = session.db.entry_mut(eid) {
-                for key in [
-                    KPEX_PASSKEY_CREDENTIAL_ID,
-                    KPEX_PASSKEY_PRIVATE_KEY_PEM,
-                    KPEX_PASSKEY_RELYING_PARTY,
-                    KPEX_PASSKEY_USERNAME,
-                    KPEX_PASSKEY_USER_HANDLE,
-                    KPEX_PASSKEY_USER_DISPLAY_NAME,
-                    KPEX_PASSKEY_ORIGIN,
-                ] {
-                    entry.fields.remove(key);
-                }
+                clear_passkey_fields(&mut entry);
                 entry.times.last_modification = Some(Times::now());
                 removed += 1;
             }
@@ -1777,27 +1805,68 @@ impl VaultHandle {
         let mut out = Vec::new();
 
         for entry in session.db.iter_all_entries() {
-            if recycle_id.is_some_and(|rid| entry.parent().id() == rid) {
+            if is_entry_in_recycle_bin(&entry, recycle_id) {
                 continue;
             }
-            if entry.get(FIELD_STEAM_SHARED_SECRET).is_none() {
+            let has_vetra_steam = entry.get(FIELD_STEAM_SHARED_SECRET).is_some();
+            let monica_ma = if !has_vetra_steam {
+                monica_compat::extract_steam_mafile_from_entry(&entry)
+            } else {
+                None
+            };
+            if !has_vetra_steam && monica_ma.is_none() {
                 continue;
             }
+            let steam_id = entry
+                .get(FIELD_STEAM_ID)
+                .filter(|s| !s.trim().is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(|| {
+                    monica_ma
+                        .as_ref()
+                        .and_then(|m| m.session.as_ref())
+                        .and_then(SteamMaSession::steam_id_string)
+                })
+                .unwrap_or_default();
+            let account_name = entry
+                .get(FIELD_STEAM_ACCOUNT_NAME)
+                .filter(|s| !s.trim().is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(|| {
+                    monica_ma
+                        .as_ref()
+                        .map(|m| m.account_name.clone())
+                        .filter(|s| !s.trim().is_empty())
+                })
+                .or_else(|| entry.get_username().map(ToOwned::to_owned))
+                .unwrap_or_default();
+            let device_id = entry
+                .get(FIELD_STEAM_DEVICE_ID)
+                .filter(|s| !s.trim().is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(|| monica_ma.as_ref().map(|m| m.device_id.clone()))
+                .unwrap_or_default();
+            let has_identity_secret = entry
+                .get(FIELD_STEAM_IDENTITY_SECRET)
+                .is_some_and(|s| !s.trim().is_empty())
+                || monica_ma
+                    .as_ref()
+                    .is_some_and(|m| !m.identity_secret.trim().is_empty());
+            let has_refresh_token = entry
+                .get(FIELD_STEAM_REFRESH_TOKEN)
+                .is_some_and(|s| !s.trim().is_empty())
+                || monica_ma
+                    .as_ref()
+                    .and_then(|m| m.session.as_ref())
+                    .and_then(|s| s.refresh_token.as_deref())
+                    .is_some_and(|s| !s.trim().is_empty());
             out.push(SteamGuardMetadata {
                 entry_uuid: entry.id().uuid().to_string(),
-                steam_id: entry.get(FIELD_STEAM_ID).unwrap_or_default().to_owned(),
-                account_name: entry
-                    .get(FIELD_STEAM_ACCOUNT_NAME)
-                    .or_else(|| entry.get_username())
-                    .unwrap_or_default()
-                    .to_owned(),
-                device_id: entry.get(FIELD_STEAM_DEVICE_ID).unwrap_or_default().to_owned(),
-                has_identity_secret: entry
-                    .get(FIELD_STEAM_IDENTITY_SECRET)
-                    .is_some_and(|s| !s.trim().is_empty()),
-                has_refresh_token: entry
-                    .get(FIELD_STEAM_REFRESH_TOKEN)
-                    .is_some_and(|s| !s.trim().is_empty()),
+                steam_id,
+                account_name,
+                device_id,
+                has_identity_secret,
+                has_refresh_token,
             });
         }
         Ok(out)
@@ -1894,6 +1963,9 @@ impl VaultHandle {
         entry.set_protected("TOTP Seed", shared_secret_b32.as_str());
         entry.set_unprotected("TOTP Settings", "30;S");
 
+        // Monica bidirectional Steam Guard compatibility (.maFile attachment + type markers)
+        monica_compat::sync_monica_steam_mafile_attachment(&mut entry, &ma, &steam_id);
+
         let new_uuid = entry.id().uuid().to_string();
         session.rebuild_search_index();
         self.bump_dirty();
@@ -1909,57 +1981,9 @@ impl VaultHandle {
             .entry(entry_id)
             .ok_or(VetraError::EntryNotFound)?;
 
-        let shared_secret = entry
-            .get(FIELD_STEAM_SHARED_SECRET)
-            .ok_or_else(|| VetraError::InvalidMaFile("entry is not a Steam Guard account".to_owned()))?;
-
-        let mut ma = entry
-            .get(FIELD_STEAM_RAW_MAFILE)
-            .and_then(|raw| serde_json::from_str::<SteamMaFile>(raw).ok())
-            .unwrap_or_else(|| SteamMaFile {
-                shared_secret: shared_secret.to_owned(),
-                serial_number: entry
-                    .get(FIELD_STEAM_SERIAL_NUMBER)
-                    .unwrap_or_default()
-                    .to_owned(),
-                revocation_code: entry
-                    .get(FIELD_STEAM_REVOCATION_CODE)
-                    .unwrap_or_default()
-                    .to_owned(),
-                uri: entry.get("otp").unwrap_or_default().to_owned(),
-                server_time: None,
-                account_name: entry
-                    .get(FIELD_STEAM_ACCOUNT_NAME)
-                    .unwrap_or_default()
-                    .to_owned(),
-                token_gid: entry.get(FIELD_STEAM_TOKEN_GID).unwrap_or_default().to_owned(),
-                identity_secret: entry
-                    .get(FIELD_STEAM_IDENTITY_SECRET)
-                    .unwrap_or_default()
-                    .to_owned(),
-                secret_1: String::new(),
-                status: 1,
-                device_id: entry.get(FIELD_STEAM_DEVICE_ID).unwrap_or_default().to_owned(),
-                fully_enrolled: true,
-                session: None,
-            });
-
-        // Reflect latest session tokens
-        let access_token = entry.get(FIELD_STEAM_ACCESS_TOKEN).map(ToOwned::to_owned);
-        let refresh_token = entry.get(FIELD_STEAM_REFRESH_TOKEN).map(ToOwned::to_owned);
-        let steam_id = entry
-            .get(FIELD_STEAM_ID)
-            .filter(|s| !s.is_empty())
-            .map(|s| serde_json::Value::String(s.to_owned()));
-        if access_token.is_some() || refresh_token.is_some() || steam_id.is_some() {
-            let sess = ma.session.get_or_insert_with(SteamMaSession::default);
-            if steam_id.is_some() {
-                sess.steam_id = steam_id;
-            }
-            sess.access_token = access_token;
-            sess.refresh_token = refresh_token;
-        }
-
+        let ma = monica_compat::build_steam_mafile_from_entry(&entry).ok_or_else(|| {
+            VetraError::InvalidMaFile("entry is not a Steam Guard account".to_owned())
+        })?;
         export_steam_mafile(&ma).map_err(VetraError::from)
     }
 
@@ -1978,8 +2002,15 @@ impl VaultHandle {
             .ok_or(VetraError::EntryNotFound)?;
         let identity_secret = entry
             .get(FIELD_STEAM_IDENTITY_SECRET)
+            .filter(|s| !s.trim().is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                monica_compat::extract_steam_mafile_from_entry(&entry)
+                    .map(|m| m.identity_secret.clone())
+                    .filter(|s| !s.trim().is_empty())
+            })
             .ok_or_else(|| VetraError::InvalidMaFile("missing identity_secret".to_owned()))?;
-        compute_steam_confirmation_hash(identity_secret, &tag, aligned_steam_time_sec)
+        compute_steam_confirmation_hash(&identity_secret, &tag, aligned_steam_time_sec)
             .map_err(VetraError::from)
     }
 
@@ -1997,8 +2028,15 @@ impl VaultHandle {
             .ok_or(VetraError::EntryNotFound)?;
         let shared_secret = entry
             .get(FIELD_STEAM_SHARED_SECRET)
+            .filter(|s| !s.trim().is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                monica_compat::extract_steam_mafile_from_entry(&entry)
+                    .map(|m| m.shared_secret.clone())
+                    .filter(|s| !s.trim().is_empty())
+            })
             .ok_or_else(|| VetraError::InvalidMaFile("missing shared_secret".to_owned()))?;
-        sign_steam_login_approval(shared_secret, &challenge_payload).map_err(VetraError::from)
+        sign_steam_login_approval(&shared_secret, &challenge_payload).map_err(VetraError::from)
     }
 
     pub fn read_steam_session_tokens(
@@ -2012,13 +2050,28 @@ impl VaultHandle {
             .db
             .entry(entry_id)
             .ok_or(VetraError::EntryNotFound)?;
+        let monica_ma = monica_compat::extract_steam_mafile_from_entry(&entry);
         Ok(SteamSessionTokens {
             access_token_utf8: entry
                 .get(FIELD_STEAM_ACCESS_TOKEN)
-                .map(|s| s.as_bytes().to_vec()),
+                .map(|s| s.as_bytes().to_vec())
+                .or_else(|| {
+                    monica_ma
+                        .as_ref()
+                        .and_then(|m| m.session.as_ref())
+                        .and_then(|s| s.access_token.as_ref())
+                        .map(|s| s.as_bytes().to_vec())
+                }),
             refresh_token_utf8: entry
                 .get(FIELD_STEAM_REFRESH_TOKEN)
-                .map(|s| s.as_bytes().to_vec()),
+                .map(|s| s.as_bytes().to_vec())
+                .or_else(|| {
+                    monica_ma
+                        .as_ref()
+                        .and_then(|m| m.session.as_ref())
+                        .and_then(|s| s.refresh_token.as_ref())
+                        .map(|s| s.as_bytes().to_vec())
+                }),
         })
     }
 
@@ -2038,6 +2091,10 @@ impl VaultHandle {
             .ok_or(VetraError::EntryNotFound)?;
 
         let mut modified = false;
+        let mut new_access: Option<String> = None;
+        let mut new_refresh: Option<String> = None;
+        let mut clear_access = false;
+        let mut clear_refresh = false;
         match access_token {
             SteamTokenPatch::Keep => {}
             SteamTokenPatch::Set(bytes) => {
@@ -2049,10 +2106,12 @@ impl VaultHandle {
                 let s = std::str::from_utf8(&bytes)
                     .map_err(|_| VetraError::InvalidMaFile("access_token not UTF-8".to_owned()))?;
                 entry.set_protected(FIELD_STEAM_ACCESS_TOKEN, s);
+                new_access = Some(s.to_owned());
                 modified = true;
             }
             SteamTokenPatch::Clear => {
                 entry.fields.remove(FIELD_STEAM_ACCESS_TOKEN);
+                clear_access = true;
                 modified = true;
             }
         }
@@ -2067,14 +2126,23 @@ impl VaultHandle {
                 let s = std::str::from_utf8(&bytes)
                     .map_err(|_| VetraError::InvalidMaFile("refresh_token not UTF-8".to_owned()))?;
                 entry.set_protected(FIELD_STEAM_REFRESH_TOKEN, s);
+                new_refresh = Some(s.to_owned());
                 modified = true;
             }
             SteamTokenPatch::Clear => {
                 entry.fields.remove(FIELD_STEAM_REFRESH_TOKEN);
+                clear_refresh = true;
                 modified = true;
             }
         }
         if modified {
+            monica_compat::update_steam_mafile_tokens(
+                &mut entry,
+                new_access.as_deref(),
+                new_refresh.as_deref(),
+                clear_access,
+                clear_refresh,
+            );
             entry.times.last_modification = Some(Times::now());
             self.bump_dirty();
         }
@@ -2241,13 +2309,56 @@ fn write_passkey_fields(
     credential_id_b64url: &str,
     private_key_pem: &str,
 ) {
-    entry.set_unprotected(KPEX_PASSKEY_CREDENTIAL_ID, credential_id_b64url);
+    entry.set_protected(KPEX_PASSKEY_CREDENTIAL_ID, credential_id_b64url);
     entry.set_protected(KPEX_PASSKEY_PRIVATE_KEY_PEM, private_key_pem);
     entry.set_unprotected(KPEX_PASSKEY_RELYING_PARTY, rp_id);
     entry.set_unprotected(KPEX_PASSKEY_USERNAME, user_name);
     entry.set_unprotected(KPEX_PASSKEY_USER_DISPLAY_NAME, user_display_name);
-    entry.set_unprotected(KPEX_PASSKEY_USER_HANDLE, user_handle_b64);
+    entry.set_protected(KPEX_PASSKEY_USER_HANDLE, user_handle_b64);
     entry.set_unprotected(KPEX_PASSKEY_ORIGIN, format!("https://{rp_id}"));
+    if entry.as_ref().get(KPEX_PASSKEY_FLAG_BE).is_none() {
+        entry.set_unprotected(KPEX_PASSKEY_FLAG_BE, "1");
+    }
+    if entry.as_ref().get(KPEX_PASSKEY_FLAG_BS).is_none() {
+        entry.set_unprotected(KPEX_PASSKEY_FLAG_BS, "1");
+    }
+    if entry.as_ref().get(KPEX_PASSKEY_MARKER).is_none() {
+        entry.set_unprotected(KPEX_PASSKEY_MARKER, "");
+    }
+}
+
+fn parse_passkey_bool_flag(raw: Option<&str>, default: bool) -> bool {
+    match raw.map(str::trim) {
+        Some(v) if v == "0" || v.eq_ignore_ascii_case("false") => false,
+        Some(v) if v == "1" || v.eq_ignore_ascii_case("true") => true,
+        _ => default,
+    }
+}
+
+fn clear_passkey_fields(entry: &mut keepass::db::EntryMut<'_>) {
+    for key in [
+        KPEX_PASSKEY_CREDENTIAL_ID,
+        KPEX_PASSKEY_PRIVATE_KEY_PEM,
+        KPEX_PASSKEY_RELYING_PARTY,
+        KPEX_PASSKEY_USERNAME,
+        KPEX_PASSKEY_USER_HANDLE,
+        KPEX_PASSKEY_USER_DISPLAY_NAME,
+        KPEX_PASSKEY_ORIGIN,
+        KPEX_PASSKEY_FLAG_BE,
+        KPEX_PASSKEY_FLAG_BS,
+        KPEX_PASSKEY_MARKER,
+    ] {
+        entry.fields.remove(key);
+    }
+    let monica_pk_keys: Vec<String> = entry
+        .fields
+        .keys()
+        .filter(|k| k.starts_with("MonicaPasskey"))
+        .cloned()
+        .collect();
+    for key in monica_pk_keys {
+        entry.fields.remove(&key);
+    }
 }
 
 fn entry_kind_to_str(kind: EntryKind) -> &'static str {
@@ -2275,15 +2386,31 @@ pub(crate) fn infer_entry_kind(entry: &EntryRef<'_>) -> EntryKind {
             _ => {}
         }
     }
-    if entry.get(FIELD_STEAM_SHARED_SECRET).is_some() {
+    if let Some(monica_type) = entry.get(monica_compat::FIELD_MONICA_ITEM_TYPE) {
+        match monica_type.trim().to_ascii_uppercase().as_str() {
+            "NOTE" => return EntryKind::SecureNote,
+            "BANK_CARD" => return EntryKind::BankCard,
+            "DOCUMENT" => return EntryKind::IdentityDoc,
+            "TOTP" => return EntryKind::TotpOnly,
+            _ => {}
+        }
+    }
+    if entry.get(FIELD_STEAM_SHARED_SECRET).is_some()
+        || monica_compat::is_monica_steam_entry(entry)
+    {
         return EntryKind::SteamGuard;
+    }
+    if entry.fields.contains_key(FIELD_CARD_NUMBER)
+        || entry.fields.contains_key(monica_compat::MONICA_CARD_NUMBER)
+    {
+        return EntryKind::BankCard;
     }
     if entry.get(KPEX_PASSKEY_CREDENTIAL_ID).is_some()
         && entry.get_password().unwrap_or_default().is_empty()
     {
         return EntryKind::Passkey;
     }
-    if (entry.fields.contains_key("otp") || entry.fields.contains_key("TOTP Seed"))
+    if monica_compat::entry_has_otp(entry)
         && entry.get_password().unwrap_or_default().is_empty()
     {
         return EntryKind::TotpOnly;
@@ -2335,8 +2462,10 @@ fn apply_draft_to_entry(
 
     if draft.is_favorite {
         entry.set_unprotected(FIELD_VETRA_FAVORITE, "true");
+        entry.set_unprotected(monica_compat::FIELD_MONICA_IS_FAVORITE, "true");
     } else {
         entry.fields.remove(FIELD_VETRA_FAVORITE);
+        entry.fields.remove(monica_compat::FIELD_MONICA_IS_FAVORITE);
     }
 
     if let Some(pw) = &draft.password_utf8 {
@@ -2348,38 +2477,11 @@ fn apply_draft_to_entry(
     if let Some(totp_raw) = &draft.totp_uri_utf8 {
         let totp_str = std::str::from_utf8(totp_raw)
             .map_err(|_| VetraError::InternalFailure("totp_uri is not valid UTF-8".to_owned()))?;
-        if totp_str.trim().is_empty() {
-            entry.fields.remove("otp");
-            entry.fields.remove("TOTP Seed");
-            entry.fields.remove("TOTP Settings");
-        } else {
-            entry.set_protected("otp", totp_str);
-            if let Ok(cfg) = parse_otpauth_uri(totp_str) {
-                let seed_b32 = encode_base32(&cfg.secret);
-                entry.set_protected("TOTP Seed", seed_b32.as_str());
-                entry.set_unprotected("TOTP Settings", format_keepass_totp_settings(&cfg));
-            }
-        }
+        monica_compat::apply_totp_update(entry, totp_str, draft.kind);
     }
 
-    // Primary URL + additional URLs (KP2A_URL_1..)
-    let old_extra_urls: Vec<String> = entry
-        .fields
-        .keys()
-        .filter(|k| k.starts_with("KP2A_URL_"))
-        .cloned()
-        .collect();
-    for k in old_extra_urls {
-        entry.fields.remove(&k);
-    }
-    if let Some(first) = draft.urls.first() {
-        entry.set_unprotected("URL", first);
-    } else {
-        entry.fields.remove("URL");
-    }
-    for (idx, extra) in draft.urls.iter().skip(1).enumerate() {
-        entry.set_unprotected(format!("KP2A_URL_{}", idx + 1), extra);
-    }
+    // Primary URL + additional URLs (KP2A_URL, KP2A_URL_1..)
+    monica_compat::write_entry_urls(entry, &draft.urls);
 
     entry.tags = draft.tags.clone();
     apply_entry_icon(entry, draft.icon_key.as_deref());
@@ -2422,23 +2524,22 @@ fn apply_draft_to_entry(
         })?;
         entry.set_protected(k, v_str);
     }
+
+    // Bidirectional Monica sync for SecureNote, BankCard, and IdentityDoc
+    monica_compat::sync_monica_secure_note(entry, draft);
+    monica_compat::sync_monica_bank_card(entry, draft);
+    monica_compat::sync_monica_document(entry, draft);
+
     Ok(())
 }
 
 fn is_managed_system_field(key: &str) -> bool {
     matches!(
         key,
-        "Title"
-            | "UserName"
-            | "Password"
-            | "URL"
-            | "Notes"
-            | "otp"
-            | "TOTP Seed"
-            | "TOTP Settings"
-    ) || key.starts_with("KP2A_URL_")
-        || key.starts_with("KPEX_PASSKEY_")
+        "Title" | "UserName" | "Password" | "URL" | "Notes"
+    ) || key.starts_with("KPEX_PASSKEY_")
         || key.starts_with("VETRA_")
+        || monica_compat::is_monica_managed_field(key)
 }
 
 fn entry_to_summary(entry: &EntryRef<'_>) -> EntrySummary {
@@ -2447,11 +2548,16 @@ fn entry_to_summary(entry: &EntryRef<'_>) -> EntrySummary {
     let subtitle = match kind {
         EntryKind::SteamGuard => entry
             .get(FIELD_STEAM_ACCOUNT_NAME)
-            .or_else(|| entry.get_username())
-            .unwrap_or_default()
-            .to_owned(),
-        EntryKind::BankCard => entry
-            .get(FIELD_CARD_NUMBER)
+            .filter(|s| !s.trim().is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                monica_compat::extract_steam_mafile_from_entry(entry)
+                    .map(|m| m.account_name.clone())
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .or_else(|| entry.get_username().map(ToOwned::to_owned))
+            .unwrap_or_default(),
+        EntryKind::BankCard => monica_compat::read_card_number(entry)
             .map(|num| {
                 let digits: String = num.chars().filter(char::is_ascii_digit).collect();
                 if digits.len() >= 4 {
@@ -2464,19 +2570,10 @@ fn entry_to_summary(entry: &EntryRef<'_>) -> EntrySummary {
         _ => entry.get_username().unwrap_or_default().to_owned(),
     };
 
-    let mut urls = Vec::new();
-    if let Some(u) = entry.get_url()
-        && !u.trim().is_empty()
-    {
-        urls.push(u.to_owned());
-    }
-    for (k, v) in &entry.fields {
-        if k.starts_with("KP2A_URL_") && !v.get().trim().is_empty() {
-            urls.push(v.get().to_owned());
-        }
-    }
+    let urls = monica_compat::collect_entry_urls(entry.get_url(), &entry.fields);
 
     let is_favorite = entry.get(FIELD_VETRA_FAVORITE) == Some("true")
+        || monica_compat::is_monica_favorite(entry)
         || entry
             .tags
             .iter()
@@ -2491,7 +2588,7 @@ fn entry_to_summary(entry: &EntryRef<'_>) -> EntrySummary {
         urls,
         tags: entry.tags.clone(),
         is_favorite,
-        has_totp: entry.fields.contains_key("otp") || entry.fields.contains_key("TOTP Seed"),
+        has_totp: monica_compat::entry_has_otp(entry),
         has_passkey: entry.fields.contains_key(KPEX_PASSKEY_CREDENTIAL_ID),
         has_attachments: entry.attachments().next().is_some(),
         icon_key: format_icon_key(entry.icon()),
@@ -2512,14 +2609,14 @@ fn entry_to_summary(entry: &EntryRef<'_>) -> EntrySummary {
 fn entry_to_detail(entry: EntryRef<'_>) -> EntryDetail {
     let summary = entry_to_summary(&entry);
     let username = entry.get_username().unwrap_or_default().to_owned();
-    let notes = entry.get("Notes").unwrap_or_default().to_owned();
+    let notes = monica_compat::read_effective_notes(&entry);
 
     let mut custom_fields = Vec::new();
     for (k, v) in &entry.fields {
         if matches!(
             k.as_str(),
             "Title" | "UserName" | "Password" | "URL" | "Notes"
-        ) || k.starts_with("KP2A_URL_")
+        ) || monica_compat::is_extra_url_field_key(k)
         {
             continue;
         }
@@ -2534,6 +2631,7 @@ fn entry_to_detail(entry: EntryRef<'_>) -> EntryDetail {
             is_protected,
         });
     }
+    monica_compat::augment_detail_custom_fields(&entry, summary.kind, &mut custom_fields);
 
     let attachments = entry
         .attachments_named()
@@ -2576,17 +2674,7 @@ fn entry_to_detail(entry: EntryRef<'_>) -> EntryDetail {
 }
 
 fn resolve_entry_otp_config(entry: EntryRef<'_>) -> Option<vetra_crypto::totp::OtpConfig> {
-    if let Some(otp_uri) = entry.get("otp")
-        && let Ok(cfg) = parse_otpauth_uri(otp_uri)
-    {
-        return Some(cfg);
-    }
-    if let Some(seed) = entry.get("TOTP Seed")
-        && let Ok(cfg) = parse_keepass_totp_fields(seed, entry.get("TOTP Settings"))
-    {
-        return Some(cfg);
-    }
-    None
+    monica_compat::resolve_otp_config(&entry)
 }
 
 fn url_matches_domain(raw_url: &str, domain_lower: &str) -> bool {
@@ -2734,23 +2822,13 @@ fn find_history_entry<'a>(entry: &'a EntryRef<'_>, timestamp_epoch_sec: i64) -> 
 }
 
 fn history_entry_to_detail(hist: &Entry, timestamp_epoch_sec: i64) -> HistoryEntryDetail {
-    let mut urls = Vec::new();
-    if let Some(u) = hist.get_url()
-        && !u.trim().is_empty()
-    {
-        urls.push(u.to_owned());
-    }
-    for (k, v) in &hist.fields {
-        if k.starts_with("KP2A_URL_") && !v.get().trim().is_empty() {
-            urls.push(v.get().to_owned());
-        }
-    }
+    let urls = monica_compat::collect_entry_urls(hist.get_url(), &hist.fields);
     let mut custom_fields = Vec::new();
     for (k, v) in &hist.fields {
         if matches!(
             k.as_str(),
             "Title" | "UserName" | "Password" | "URL" | "Notes"
-        ) || k.starts_with("KP2A_URL_")
+        ) || monica_compat::is_extra_url_field_key(k)
         {
             continue;
         }

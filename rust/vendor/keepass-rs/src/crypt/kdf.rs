@@ -4,6 +4,7 @@ use aes::Aes256;
 use cipher::{BlockCipherEncrypt, KeyInit};
 use hybrid_array::{typenum::U32, Array as GenericArray};
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use super::CryptographyError;
 
@@ -58,6 +59,8 @@ pub struct Argon2Kdf {
     pub parallelism: u32,
     pub version: argon2::Version,
     pub variant: argon2::Variant,
+    pub secret: Zeroizing<Vec<u8>>,
+    pub associated_data: Vec<u8>,
 }
 
 impl Kdf for Argon2Kdf {
@@ -74,11 +77,11 @@ impl Kdf for Argon2Kdf {
 
         let config = argon2::Config {
             thread_mode,
-            ad: &[],
+            ad: &self.associated_data,
             hash_length: 32,
             lanes: self.parallelism,
             mem_cost: (self.memory / 1024) as u32,
-            secret: &[],
+            secret: self.secret.as_slice(),
             time_cost: self.iterations as u32,
             variant: self.variant,
             version: self.version,
@@ -97,6 +100,7 @@ mod tests {
     use argon2::{hash_raw, Config, ThreadMode, Variant, Version};
     use hybrid_array::{typenum::U32, Array as GenericArray};
 
+    use zeroize::Zeroizing;
     use super::{Argon2Kdf, Kdf};
 
     #[test]
@@ -110,6 +114,8 @@ mod tests {
             parallelism: 1,
             version: Version::Version13,
             variant: Variant::Argon2id,
+            secret: Zeroizing::new(Vec::new()),
+            associated_data: Vec::new(),
         };
 
         let expected = hash_raw(

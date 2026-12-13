@@ -9,11 +9,12 @@
 pub const TAG_DELIMITER: &str = ";";
 
 /// Delimiters accepted when parsing a `<Tags>` element value.
-pub const TAG_DELIMITERS: &str = ";,\t";
+/// Includes `:` for Monica/`kotpass` tag-delimiter parity alongside KeePass `;`, `,`, and tab.
+pub const TAG_DELIMITERS: &str = ";,:\t";
 
 /// Parse a `<Tags>` element value into a list of tags.
 ///
-/// Splits on either `;`, `,`, or tab and trims surrounding whitespace.
+/// Splits on `;`, `,`, `:` (Monica/`kotpass` parity), or tab and trims surrounding whitespace.
 pub fn split_tags(raw: &str) -> Vec<String> {
     raw.split(|c| TAG_DELIMITERS.contains(c))
         .map(str::trim)

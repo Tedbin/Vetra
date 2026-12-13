@@ -81,6 +81,20 @@ pub struct Entry {
 }
 
 impl Entry {
+    #[cfg(feature = "save_kdbx4")]
+    pub fn set_timestamp_mode(&mut self, mode: crate::format::xml_db::timestamp::TimestampMode) {
+        if let Some(ref mut t) = self.times {
+            t.set_timestamp_mode(mode);
+        }
+        if let Some(ref mut h) = self.history {
+            for he in &mut h.entries {
+                he.set_timestamp_mode(mode);
+            }
+        }
+        if let Some(ref mut cd) = self.custom_data {
+            cd.set_timestamp_mode(mode);
+        }
+    }
     pub(crate) fn xml_to_db_handle(
         self,
         mut target: crate::db::EntryMut<'_>,

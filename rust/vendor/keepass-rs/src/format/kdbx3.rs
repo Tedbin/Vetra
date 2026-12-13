@@ -338,3 +338,207 @@ pub enum Kdbx3OpenError {
     #[error(transparent)]
     Xml(#[from] crate::format::xml_db::ParseXmlError),
 }
+
+#[cfg(feature = "save_kdbx4")]
+pub(crate) fn dump_kdbx3(
+    db: &Database,
+    db_key: &DatabaseKey,
+    writer: &mut dyn std::io::Write,
+) -> Result<(), crate::db::DatabaseSaveError> {
+    use byteorder::WriteBytesExt;
+    use std::io::Write;
+
+    if !matches!(db.config.version, DatabaseVersion::KDB3(_)) {
+        return Err(crate::db::DatabaseSaveError::UnsupportedVersion(
+            db.config.version.clone(),
+        ));
+    }
+
+    let transform_rounds: u64 = match db.config.kdf_config {
+        KdfConfig::Aes { rounds } => rounds.max(1),
+        _ => 60_000,
+    };
+
+    let mut master_seed = vec![0u8; 32];
+    getrandom::fill(&mut master_seed)?;
+
+    let mut transform_seed = vec![0u8; 32];
+    getrandom::fill(&mut transform_seed)?;
+
+    let mut outer_iv = vec![0u8; db.config.outer_cipher_config.get_iv_size()];
+    getrandom::fill(&mut outer_iv)?;
+
+    let inner_cipher_config = match db.config.inner_cipher_config {
+        InnerCipherConfig::Plain => InnerCipherConfig::Plain,
+        InnerCipherConfig::Salsa20 => InnerCipherConfig::Salsa20,
+        InnerCipherConfig::ChaCha20 => InnerCipherConfig::ChaCha20,
+    };
+    let mut protected_stream_key = Zeroizing::new(vec![0u8; inner_cipher_config.get_key_size().max(32)]);
+    getrandom::fill(&mut protected_stream_key)?;
+
+    let mut stream_start = vec![0u8; 32];
+    getrandom::fill(&mut stream_start)?;
+
+    fn write_kdbx3_field(
+        out: &mut Vec<u8>,
+        field_id: u8,
+        data: &[u8],
+    ) -> Result<(), std::io::Error> {
+        out.write_u8(field_id)?;
+        out.write_u16::<LittleEndian>(data.len() as u16)?;
+        out.write_all(data)?;
+        Ok(())
+    }
+
+    let mut header_data = Vec::new();
+    db.config.version.dump(&mut header_data)?;
+    write_kdbx3_field(&mut header_data, 2, &db.config.outer_cipher_config.dump())?;
+    write_kdbx3_field(&mut header_data, 3, &db.config.compression_config.dump())?;
+    write_kdbx3_field(&mut header_data, 4, &master_seed)?;
+    write_kdbx3_field(&mut header_data, 5, &transform_seed)?;
+    write_kdbx3_field(&mut header_data, 6, &transform_rounds.to_le_bytes())?;
+    write_kdbx3_field(&mut header_data, 7, &outer_iv)?;
+    write_kdbx3_field(&mut header_data, 8, protected_stream_key.as_slice())?;
+    write_kdbx3_field(&mut header_data, 9, &stream_start)?;
+    write_kdbx3_field(&mut header_data, 10, &inner_cipher_config.dump().to_le_bytes())?;
+    write_kdbx3_field(&mut header_data, 0, &[0x0d, 0x0a, 0x0d, 0x0a])?;
+
+    let kdf = KdfConfig::Aes {
+        rounds: transform_rounds,
+    }
+    .get_kdf_seeded(&transform_seed);
+
+    let composite_key = db_key.compute_composite_key()?;
+    let mut composite_arr = GenericArray::<u8, U32>::try_from(composite_key.as_slice())
+        .map_err(|_| DatabaseKeyError::IncorrectKey)?;
+    let transformed_res = kdf.transform_key(&composite_arr);
+    composite_arr.as_mut_slice().zeroize();
+    let transformed_key = Zeroizing::new(transformed_res?.to_vec());
+    let master_key = Zeroizing::new(
+        calculate_sha256(&[master_seed.as_slice(), transformed_key.as_slice()]).to_vec(),
+    );
+
+    use base64::Engine as _;
+    let header_hash_b64 = base64::engine::general_purpose::STANDARD
+        .encode(calculate_sha256(&[header_data.as_slice()]));
+    let mut inner_cipher = inner_cipher_config.get_cipher(protected_stream_key.as_slice())?;
+    let xml = crate::format::xml_db::to_xml_kdbx3(db, &mut *inner_cipher, Some(header_hash_b64))?;
+    let compressed_xml = Zeroizing::new(
+        db.config
+            .compression_config
+            .get_compression()
+            .compress(xml.as_slice())?,
+    );
+
+    // Build KDBX 3.1 hashed block stream prefixed with stream_start
+    const BLOCK_SIZE: usize = 1024 * 1024;
+    let mut payload_plain = Zeroizing::new(Vec::with_capacity(stream_start.len() + compressed_xml.len() + 128));
+    payload_plain.extend_from_slice(&stream_start);
+    let mut block_index: u32 = 0;
+    for chunk in compressed_xml.chunks(BLOCK_SIZE) {
+        let block_hash = calculate_sha256(&[chunk]);
+        payload_plain.extend_from_slice(&block_index.to_le_bytes());
+        payload_plain.extend_from_slice(&block_hash);
+        payload_plain.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
+        payload_plain.extend_from_slice(chunk);
+        block_index = block_index.wrapping_add(1);
+    }
+    // Terminator block (size = 0, hash = all zeros)
+    payload_plain.extend_from_slice(&block_index.to_le_bytes());
+    payload_plain.extend_from_slice(&[0u8; 32]);
+    payload_plain.extend_from_slice(&0u32.to_le_bytes());
+
+    let payload_encrypted = Zeroizing::new(
+        db.config
+            .outer_cipher_config
+            .get_cipher(master_key.as_slice(), outer_iv.as_slice())?
+            .encrypt(payload_plain.as_slice())?,
+    );
+
+    writer.write_all(&header_data)?;
+    writer.write_all(payload_encrypted.as_slice())?;
+    Ok(())
+}
+
+#[cfg(all(test, feature = "save_kdbx4"))]
+mod kdbx3_save_tests {
+    use std::io::Cursor;
+
+    use crate::{
+        config::{CompressionConfig, DatabaseConfig, InnerCipherConfig, KdfConfig, OuterCipherConfig},
+        db::{CustomDataItem, CustomDataValue, Database, Value},
+        format::{kdbx3, xml_db, DatabaseVersion},
+        DatabaseKey,
+    };
+
+    #[test]
+    fn kdbx3_save_protected_binary_header_hash_and_custom_data_timestamps() {
+        let mut cfg = DatabaseConfig::default();
+        cfg.version = DatabaseVersion::KDB3(1);
+        cfg.outer_cipher_config = OuterCipherConfig::AES256;
+        cfg.compression_config = CompressionConfig::GZip;
+        cfg.inner_cipher_config = InnerCipherConfig::Salsa20;
+        cfg.kdf_config = KdfConfig::Aes { rounds: 100 };
+
+        let mut db = Database::with_config(cfg);
+        let ts = chrono::NaiveDate::from_ymd_opt(2026, 3, 15)
+            .unwrap()
+            .and_hms_opt(12, 30, 45)
+            .unwrap();
+        {
+            let mut root = db.root_mut();
+            root.custom_data.insert(
+                "grp_key".to_owned(),
+                CustomDataItem {
+                    value: Some(CustomDataValue::String("grp_val".to_owned())),
+                    last_modification_time: Some(ts),
+                },
+            );
+            let mut e = root.add_entry();
+            e.set_unprotected("Title", "KDBX3 Compat Entry");
+            e.custom_data.insert(
+                "ent_key".to_owned(),
+                CustomDataItem {
+                    value: Some(CustomDataValue::String("ent_val".to_owned())),
+                    last_modification_time: Some(ts),
+                },
+            );
+            e.add_attachment("secret.maFile", Value::protected(br#"{"shared_secret":"xyz"}"#.to_vec()));
+            e.add_attachment("plain.txt", Value::Unprotected(b"hello".to_vec()));
+        }
+
+        // Verify raw XML emitted by to_xml_kdbx3
+        let mut inner = InnerCipherConfig::Salsa20.get_cipher(&[0x42u8; 32]).unwrap();
+        let xml_bytes = xml_db::to_xml_kdbx3(&db, &mut *inner, Some("dGVzdGhhc2g=".to_owned())).unwrap();
+        let xml_str = std::str::from_utf8(xml_bytes.as_slice()).unwrap();
+        assert!(!xml_str.contains(r#"Protected="null""#), "XML must not contain Protected=null: {}", xml_str);
+        assert!(!xml_str.contains(r#"Compressed="null""#), "XML must not contain Compressed=null: {}", xml_str);
+        assert!(xml_str.contains(r#"Protected="True""#), "Protected binary must emit Protected=True");
+        assert!(xml_str.contains("<HeaderHash>dGVzdGhhc2g=</HeaderHash>"), "XML must include <HeaderHash>");
+        assert!(xml_str.contains("2026-03-15T12:30:45Z"), "CustomData timestamps must be ISO-8601 in KDBX 3.1");
+
+        // Full KDBX 3.1 save + reopen round-trip
+        let key = DatabaseKey::new().with_password("pw");
+        let mut buf = Vec::new();
+        kdbx3::dump_kdbx3(&db, &key, &mut buf).expect("dump_kdbx3");
+
+        let reopened = Database::open(&mut Cursor::new(&buf), key).expect("reopen kdbx3");
+        let entry = reopened.iter_all_entries().next().expect("entry");
+        let sec_id = entry.attachment_ids().find(|(n, _)| *n == "secret.maFile").expect("secret.maFile").1;
+        let att_sec = entry.attachment(sec_id).expect("secret.maFile att");
+        assert!(att_sec.data.is_protected(), ".maFile must remain Value::Protected after KDBX 3.1 round-trip");
+        assert_eq!(att_sec.data.get(), br#"{"shared_secret":"xyz"}"#);
+        let plain_id = entry.attachment_ids().find(|(n, _)| *n == "plain.txt").expect("plain.txt").1;
+        let att_plain = entry.attachment(plain_id).expect("plain.txt att");
+        assert!(!att_plain.data.is_protected());
+        assert_eq!(att_plain.data.get(), b"hello");
+        assert_eq!(
+            reopened.root().custom_data.get("grp_key").and_then(|c| c.last_modification_time),
+            Some(ts)
+        );
+        assert_eq!(
+            entry.custom_data.get("ent_key").and_then(|c| c.last_modification_time),
+            Some(ts)
+        );
+    }
+}

@@ -163,12 +163,16 @@ mod kdbx4_tests {
                 memory: 65536,
                 parallelism: 2,
                 version: argon2::Version::Version13,
+                secret: None,
+                associated_data: None,
             },
             KdfConfig::Argon2id {
                 iterations: 10,
                 memory: 65536,
                 parallelism: 2,
                 version: argon2::Version::Version13,
+                secret: None,
+                associated_data: None,
             },
         ];
 
