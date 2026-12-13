@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_screen_title">外观与显示</string>
+    <string name="appearance_back">返回</string>
+    <string name="appearance_preview_light">浅色</string>
+    <string name="appearance_preview_dark">深色</string>
+    <string name="appearance_preview_oled">OLED 纯黑</string>
+    <string name="appearance_seed_colors">强调种子色</string>
+    <string name="appearance_seed_default">配色默认</string>
+    <string name="appearance_seed_teal">青黛</string>
+    <string name="appearance_seed_sapphire">蓝宝石</string>
+    <string name="appearance_seed_mauve">丁香紫</string>
+    <string name="appearance_seed_peach">暖桃</string>
+    <string name="appearance_seed_rose">玫瑰粉</string>
+    <string name="appearance_catppuccin_section">Catppuccin 精选配色</string>
+    <string name="appearance_catppuccin_latte">Latte（浅色）</string>
+    <string name="appearance_catppuccin_frappe">Frappé</string>
+    <string name="appearance_catppuccin_macchiato">Macchiato</string>
+    <string name="appearance_catppuccin_mocha">Mocha</string>
+    <string name="appearance_ui_scale">界面缩放</string>
+    <string name="appearance_haptics_level">触觉反馈强度</string>
+    <string name="appearance_haptics_off">关闭</string>
+    <string name="appearance_haptics_light">轻柔</string>
+    <string name="appearance_haptics_strong">强烈</string>
+    <string name="appearance_reduce_motion">减弱动态效果</string>
+    <string name="appearance_reduce_motion_desc">简化过渡与动效（同时自动跟随系统动画缩放设置）</string>
+    <string name="settings_language_ar">العربية</string>
+</resources>

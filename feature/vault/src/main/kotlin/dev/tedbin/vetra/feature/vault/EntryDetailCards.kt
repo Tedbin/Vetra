@@ -29,6 +29,7 @@ import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraOtpCountdownRing
 import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
@@ -170,11 +171,13 @@ internal fun EntryDetailCredentialsGroup(
                         }
                     }
                     val revealed = if (isScreenRecordingActive) null else revealedPassword
-                    if (revealed == null) {
-                        Text(text = "••••••••••••", style = VetraSecretTypography.passwordMono)
-                    } else {
-                        SelectionContainer {
-                            Text(text = rememberHighlightedPassword(revealed), style = VetraSecretTypography.passwordMono)
+                    VetraForceLtr {
+                        if (revealed == null) {
+                            Text(text = "••••••••••••", style = VetraSecretTypography.passwordMono)
+                        } else {
+                            SelectionContainer {
+                                Text(text = rememberHighlightedPassword(revealed), style = VetraSecretTypography.passwordMono)
+                            }
                         }
                     }
                 }
@@ -219,17 +222,19 @@ internal fun EntryDetailTotpCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isScreenRecordingActive) "••••••" else formatOtpCode(otp.code),
-                            style = VetraSecretTypography.otpHero,
-                            color = if (expiringSoon) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        )
-                        if (expiringSoon && nextOtp != null && !isScreenRecordingActive) {
+                        VetraForceLtr {
                             Text(
-                                text = stringResource(R.string.vault_otp_next_preview, formatOtpCode(nextOtp.code)),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = if (isScreenRecordingActive) "••••••" else formatOtpCode(otp.code),
+                                style = VetraSecretTypography.otpHero,
+                                color = if (expiringSoon) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             )
+                            if (expiringSoon && nextOtp != null && !isScreenRecordingActive) {
+                                Text(
+                                    text = stringResource(R.string.vault_otp_next_preview, formatOtpCode(nextOtp.code)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                     VetraOtpCountdownRing(

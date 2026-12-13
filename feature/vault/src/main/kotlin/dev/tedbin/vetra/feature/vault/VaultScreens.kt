@@ -28,6 +28,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,6 +71,13 @@ fun VaultListScreen(
     onCopySensitive: (label: String, secret: String) -> Unit = { _, _ -> },
     glassState: VetraGlassState = rememberVetraGlassState(),
     onFabExpandedChange: (Boolean) -> Unit = {},
+    initialSortOrder: VaultSortOrder = VaultSortOrder.TITLE_ASC,
+    initialGroupMode: VaultGroupMode = VaultGroupMode.NONE,
+    initialListDensity: VaultListDensity = VaultListDensity.COMFORTABLE,
+    onSortOrderChanged: (VaultSortOrder) -> Unit = {},
+    onGroupModeChanged: (VaultGroupMode) -> Unit = {},
+    onListDensityChanged: (VaultListDensity) -> Unit = {},
+    entryCardModifier: @Composable (String) -> Modifier = { Modifier },
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberVetraHaptics()
@@ -79,9 +87,9 @@ fun VaultListScreen(
     var showGroupSheet by remember { mutableStateOf(false) }
     var showSortSheet by remember { mutableStateOf(false) }
     var isSearchExpanded by remember { mutableStateOf(state.searchQuery.isNotEmpty()) }
-    var sortOrder by remember { mutableStateOf(VaultSortOrder.TITLE_ASC) }
-    var groupMode by remember { mutableStateOf(VaultGroupMode.NONE) }
-    var listDensity by remember { mutableStateOf(VaultListDensity.COMFORTABLE) }
+    var sortOrder by remember(initialSortOrder) { mutableStateOf(initialSortOrder) }
+    var groupMode by remember(initialGroupMode) { mutableStateOf(initialGroupMode) }
+    var listDensity by remember(initialListDensity) { mutableStateOf(initialListDensity) }
     var selectedUuids by remember { mutableStateOf<Set<String>>(emptySet()) }
     var expandedDomains by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchMoveDialog by remember { mutableStateOf(false) }
@@ -282,7 +290,8 @@ fun VaultListScreen(
                     },
                 )
             } else {
-                VaultEntriesListBody(
+                CompositionLocalProvider(LocalVaultEntryCardModifier provides entryCardModifier) {
+                    VaultEntriesListBody(
                     listState = listState,
                     pullToSearchConnection = pullToSearchConnection,
                     groupMode = groupMode,
@@ -313,8 +322,9 @@ fun VaultListScreen(
                         }
                         if (targetIdx >= 0) coroutineScope.launch { listState.scrollToItem(targetIdx) }
                     },
-                    modifier = Modifier.weight(1f),
-                )
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
 
@@ -365,8 +375,10 @@ fun VaultListScreen(
     if (showSortSheet) {
         VaultSortSheet(
             sortOrder = sortOrder, groupMode = groupMode, density = listDensity,
-            onSelectSortOrder = { sortOrder = it }, onSelectGroupMode = { groupMode = it },
-            onSelectDensity = { listDensity = it }, onDismiss = { showSortSheet = false },
+            onSelectSortOrder = { sortOrder = it; onSortOrderChanged(it) },
+            onSelectGroupMode = { groupMode = it; onGroupModeChanged(it) },
+            onSelectDensity = { listDensity = it; onListDensityChanged(it) },
+            onDismiss = { showSortSheet = false },
         )
     }
 

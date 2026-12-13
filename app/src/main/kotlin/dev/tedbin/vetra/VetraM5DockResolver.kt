@@ -1,0 +1,107 @@
+package dev.tedbin.vetra
+
+import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.vector.ImageVector
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.navigation.AuthenticatorKey
+import dev.tedbin.vetra.core.navigation.PasskeyManagerKey
+import dev.tedbin.vetra.core.navigation.SecureNotesKey
+import dev.tedbin.vetra.core.navigation.SecurityCenterKey
+import dev.tedbin.vetra.core.navigation.SettingsKey
+import dev.tedbin.vetra.core.navigation.SteamKey
+import dev.tedbin.vetra.core.navigation.VaultListKey
+import dev.tedbin.vetra.core.navigation.VetraRoute
+import dev.tedbin.vetra.core.navigation.WalletCardsKey
+import dev.tedbin.vetra.core.session.VetraSecurityPreferences
+import dev.tedbin.vetra.feature.vault.VaultGroupMode
+import dev.tedbin.vetra.feature.vault.VaultListDensity
+import dev.tedbin.vetra.feature.vault.VaultSortOrder
+
+/**
+ * Resolved top-level Dock / NavigationRail destination backed by [VetraSecurityPreferences.dockTabIds].
+ */
+internal data class VetraDockDestination(
+    val id: String,
+    val route: VetraRoute,
+    @param:StringRes val labelResId: Int,
+    val icon: ImageVector,
+)
+
+internal fun resolveDockDestinations(rawDockTabIds: List<String>): List<VetraDockDestination> {
+    val sanitized = VetraSecurityPreferences.sanitizeDockTabIds(rawDockTabIds)
+    return sanitized.mapNotNull { id ->
+        when (id) {
+            VetraSecurityPreferences.DOCK_VAULT -> VetraDockDestination(
+                id = id,
+                route = VaultListKey,
+                labelResId = R.string.nav_tab_vault,
+                icon = VetraIcons.Vault,
+            )
+            VetraSecurityPreferences.DOCK_AUTHENTICATOR -> VetraDockDestination(
+                id = id,
+                route = AuthenticatorKey,
+                labelResId = R.string.nav_tab_authenticator,
+                icon = VetraIcons.Authenticator,
+            )
+            VetraSecurityPreferences.DOCK_STEAM -> VetraDockDestination(
+                id = id,
+                route = SteamKey,
+                labelResId = R.string.nav_tab_steam,
+                icon = VetraIcons.Key,
+            )
+            VetraSecurityPreferences.DOCK_WALLET -> VetraDockDestination(
+                id = id,
+                route = WalletCardsKey,
+                labelResId = R.string.nav_tab_wallet,
+                icon = VetraActionIcons.CreditCard,
+            )
+            VetraSecurityPreferences.DOCK_NOTES -> VetraDockDestination(
+                id = id,
+                route = SecureNotesKey,
+                labelResId = R.string.nav_tab_notes,
+                icon = VetraActionIcons.Description,
+            )
+            VetraSecurityPreferences.DOCK_PASSKEY -> VetraDockDestination(
+                id = id,
+                route = PasskeyManagerKey,
+                labelResId = R.string.nav_tab_passkey,
+                icon = VetraActionIcons.Fingerprint,
+            )
+            VetraSecurityPreferences.DOCK_TOOLS -> VetraDockDestination(
+                id = id,
+                route = SecurityCenterKey,
+                labelResId = R.string.nav_tab_security,
+                icon = VetraIcons.Security,
+            )
+            VetraSecurityPreferences.DOCK_SETTINGS -> VetraDockDestination(
+                id = id,
+                route = SettingsKey,
+                labelResId = R.string.nav_tab_settings,
+                icon = VetraIcons.Settings,
+            )
+            else -> null
+        }
+    }
+}
+
+internal fun isDockChromeRoute(
+    route: VetraRoute?,
+    dockTabIds: List<String>,
+): Boolean {
+    if (route == null) return false
+    return resolveDockDestinations(dockTabIds).any { it.route == route }
+}
+
+internal fun resolveVaultSortOrder(raw: String?): VaultSortOrder =
+    VaultSortOrder.entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) }
+        ?: VaultSortOrder.TITLE_ASC
+
+internal fun resolveVaultGroupMode(raw: String?): VaultGroupMode = when (raw?.trim()?.uppercase()) {
+    "BY_KIND", "CATEGORY" -> VaultGroupMode.BY_KIND
+    else -> VaultGroupMode.NONE
+}
+
+internal fun resolveVaultListDensity(raw: String?): VaultListDensity =
+    VaultListDensity.entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) }
+        ?: VaultListDensity.COMFORTABLE

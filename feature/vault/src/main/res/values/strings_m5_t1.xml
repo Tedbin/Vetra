@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_timeline_title">Change Timeline</string>
+    <string name="history_version_badge">v%1$d</string>
+    <string name="history_diff_added">Added</string>
+    <string name="history_diff_removed">Removed</string>
+    <string name="history_diff_modified">Modified</string>
+    <string name="history_diff_no_changes">No field differences compared to current version</string>
+    <string name="history_diff_field_title">Title</string>
+    <string name="history_diff_field_username">Username</string>
+    <string name="history_diff_field_password">Password</string>
+    <string name="history_diff_field_urls">URLs</string>
+    <string name="history_diff_field_tags">Tags</string>
+    <string name="history_diff_field_notes">Notes</string>
+    <string name="history_diff_empty_value">(Empty)</string>
+    <string name="history_diff_reveal_secret">Reveal sensitive diff</string>
+    <string name="history_diff_hide_secret">Hide sensitive diff</string>
+    <string name="history_diff_recording_masked">Screen recording active — sensitive values masked</string>
+    <string name="history_save_as_new">Save as New</string>
+    <string name="history_rollback_action">Roll Back</string>
+    <string name="history_compare_action">Compare</string>
+    <string name="history_hide_diff_action">Hide</string>
+
+    <string name="recycle_bin_title">Recycle Bin</string>
+    <string name="recycle_bin_empty_title">Recycle Bin is empty</string>
+    <string name="recycle_bin_empty_subtitle">Deleted items stay here until permanently removed or expired.</string>
+    <string name="recycle_bin_readonly_notice">Legacy KDBX 3.1 vaults are read-only. Restore and delete actions are disabled.</string>
+    <string name="recycle_bin_retention_label">Auto-empty retention</string>
+    <string name="recycle_bin_retention_days">%1$d days</string>
+    <string name="recycle_bin_deleted_at">Deleted %1$s</string>
+    <string name="recycle_bin_remaining_days">%1$d days left</string>
+    <string name="recycle_bin_expiring_today">Expires today</string>
+    <string name="recycle_bin_select_all">Select all</string>
+    <string name="recycle_bin_clear_selection">Clear</string>
+    <string name="recycle_bin_selected_count">%1$d selected</string>
+    <string name="recycle_bin_restore_selected">Restore (%1$d)</string>
+    <string name="recycle_bin_delete_selected">Delete (%1$d)</string>
+    <string name="recycle_bin_empty_all">Empty</string>
+    <string name="recycle_bin_confirm_delete_title">Permanently Delete</string>
+    <string name="recycle_bin_confirm_delete_single">Permanently delete \"%1$s\"? This cannot be undone.</string>
+    <string name="recycle_bin_confirm_delete_batch">Permanently delete %1$d selected entries? This cannot be undone.</string>
+    <string name="recycle_bin_confirm_empty_all">Permanently delete all %1$d entries in Recycle Bin? This cannot be undone.</string>
+    <string name="recycle_bin_confirm_restore_title">Restore Entries</string>
+    <string name="recycle_bin_confirm_restore_batch">Restore %1$d selected entries back to the vault?</string>
+    <string name="recycle_bin_restore_action">Restore</string>
+</resources>

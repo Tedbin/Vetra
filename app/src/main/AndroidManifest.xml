@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.NFC" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <uses-feature
         android:name="android.hardware.nfc"
@@ -78,6 +80,14 @@
                 android:name="android.credentials.provider"
                 android:resource="@xml/credential_provider_config" />
         </service>
+
+        <receiver
+            android:name=".LiveOtpCopyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="dev.tedbin.vetra.action.COPY_LIVE_OTP" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name=".VetraAttachmentProvider"

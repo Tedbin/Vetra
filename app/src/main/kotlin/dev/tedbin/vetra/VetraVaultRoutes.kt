@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -26,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
@@ -36,12 +38,12 @@ import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
 import dev.tedbin.vetra.core.navigation.EntryEditKey
+import dev.tedbin.vetra.core.navigation.SecureNotesKey
 import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.UnlockKey
-import dev.tedbin.vetra.core.navigation.SecureNotesKey
 import dev.tedbin.vetra.core.navigation.VaultListKey
-import dev.tedbin.vetra.core.navigation.WalletCardsKey
 import dev.tedbin.vetra.core.navigation.VetraRoute
+import dev.tedbin.vetra.core.navigation.WalletCardsKey
 import dev.tedbin.vetra.feature.vault.EntryDetailEvent
 import dev.tedbin.vetra.feature.vault.EntryDetailPresenter
 import dev.tedbin.vetra.feature.vault.EntryDetailScreen
@@ -60,8 +62,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Navigation 3 entries for the core Vault flow: Unlock, VaultList (with adaptive two-pane
- * brand empty state to avoid automatic secret exposure), EntryDetail, and EntryEdit.
+ * Navigation 3 entries for the core Vault flow: Unlock, VaultList (with adaptive two-pane,
+ * M5 persisted sort/group/density), EntryDetail (with shared bounds hero), and EntryEdit.
  */
 internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
     controller: VetraVaultController,
@@ -72,6 +74,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
     onSelectTwoPaneEntry: (String?) -> Unit,
     onVaultFabExpandedChange: (Boolean) -> Unit = {},
     persistMutation: suspend () -> Unit,
+    m5Callbacks: VetraM5Callbacks,
     onUnlockWithPassword: (CharArray) -> Unit,
     onUnlockWithBiometric: () -> Unit,
     onCreateNewVault: (vaultName: String, passwordChars: CharArray, kdfPreset: KdfPreset) -> Unit,
@@ -121,123 +124,128 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             onPersistMutation = persistMutation,
             onVerifyMasterPassword = controller::verifyActiveMasterPassword,
         )
-        VaultAdaptivePaneLayout(
-            hasDetail = false,
-            listPane = { isTwoPane ->
-                VaultListScreen(
-                    state = listState,
-                    onEvent = { listEvents.tryEmit(it) },
-                    onEntryClick = { uuid ->
-                        onSelectTwoPaneEntry(uuid)
-                        if (!isTwoPane) {
-                            backStack.add(EntryDetailKey(uuid))
-                        }
-                    },
-                    onCreateEntryClick = {
-                        val grp = listState.selectedGroupUuid
-                            ?: listState.groups.firstOrNull { !it.isRecycleBin }?.uuid
-                            ?: ""
-                        backStack.add(EntryEditKey(entryUuid = null, groupUuid = grp))
-                    },
-                    onUpgradeKdbx3Click = {
-                        scope.launch {
-                            controller.upgradeKdbx3ToKdbx4()
-                            listEvents.tryEmit(VaultListEvent.Refresh)
-                        }
-                    },
-                    onLockClick = onLockVault,
-                    onOpenSettingsClick = {
-                        backStack.clear()
-                        backStack.add(SettingsKey)
-                    },
-                    onOpenWalletCards = { backStack.add(WalletCardsKey) },
-                    onOpenSecureNotes = { backStack.add(SecureNotesKey) },
-                    isScreenRecordingActive = live.isScreenRecordingActive,
-                    onCopySensitive = onCopySensitive,
-                    glassState = glassState,
-                    onFabExpandedChange = onVaultFabExpandedChange,
-                )
-            },
-            detailPane = {
-                AnimatedContent(
-                    targetState = live.twoPaneSelectedEntryUuid,
-                    transitionSpec = {
-                        val dur = if (reducedMotion) 0 else VetraMotionTokens.TAB_CROSSFADE_MS
-                        fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
-                    },
-                    label = "two_pane_detail_transition",
-                ) { selected ->
-                    if (selected == null) {
-                        Box(
-                            modifier = Modifier.fillMaxSize().padding(32.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+        CompositionLocalProvider(LocalVetraAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current) {
+            VaultAdaptivePaneLayout(
+                hasDetail = false,
+                listPane = { isTwoPane ->
+                    VaultListScreen(
+                        state = listState,
+                        onEvent = { listEvents.tryEmit(it) },
+                        onEntryClick = { uuid ->
+                            onSelectTwoPaneEntry(uuid)
+                            if (!isTwoPane) backStack.add(EntryDetailKey(uuid))
+                        },
+                        onCreateEntryClick = {
+                            val grp = listState.selectedGroupUuid
+                                ?: listState.groups.firstOrNull { !it.isRecycleBin }?.uuid
+                                ?: ""
+                            backStack.add(EntryEditKey(entryUuid = null, groupUuid = grp))
+                        },
+                        onUpgradeKdbx3Click = {
+                            scope.launch {
+                                controller.upgradeKdbx3ToKdbx4()
+                                listEvents.tryEmit(VaultListEvent.Refresh)
+                            }
+                        },
+                        onLockClick = onLockVault,
+                        onOpenSettingsClick = {
+                            backStack.clear()
+                            backStack.add(SettingsKey)
+                        },
+                        onOpenWalletCards = { backStack.add(WalletCardsKey) },
+                        onOpenSecureNotes = { backStack.add(SecureNotesKey) },
+                        isScreenRecordingActive = live.isScreenRecordingActive,
+                        onCopySensitive = onCopySensitive,
+                        glassState = glassState,
+                        onFabExpandedChange = onVaultFabExpandedChange,
+                        initialSortOrder = resolveVaultSortOrder(live.prefs.vaultSortOrder),
+                        initialGroupMode = resolveVaultGroupMode(live.prefs.vaultGroupMode),
+                        initialListDensity = resolveVaultListDensity(live.prefs.vaultListDensity),
+                        onSortOrderChanged = { m5Callbacks.onVaultListPrefsChanged(it.name, null, null) },
+                        onGroupModeChanged = { m5Callbacks.onVaultListPrefsChanged(null, it.name, null) },
+                        onListDensityChanged = { m5Callbacks.onVaultListPrefsChanged(null, null, it.name) },
+                        entryCardModifier = { uuid -> if (isTwoPane) Modifier else Modifier.vetraSharedEntryBounds(uuid) },
+                    )
+                },
+                detailPane = {
+                    AnimatedContent(
+                        targetState = live.twoPaneSelectedEntryUuid,
+                        transitionSpec = {
+                            val dur = if (reducedMotion) 0 else VetraMotionTokens.TAB_CROSSFADE_MS
+                            fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
+                        },
+                        label = "two_pane_detail_transition",
+                    ) { selected ->
+                        if (selected == null) {
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(32.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = VetraIcons.Vault,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(52.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.two_pane_empty_title),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Text(
-                                    text = stringResource(R.string.two_pane_empty_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = VetraIcons.Vault,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(52.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.two_pane_empty_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.two_pane_empty_subtitle),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
                             }
-                        }
-                    } else {
-                        val detailEvents = remember(handle, selected) {
-                            MutableSharedFlow<EntryDetailEvent>(extraBufferCapacity = 16)
-                        }
-                        LaunchedEffect(live.attachmentReloadNonce) {
-                            if (live.attachmentReloadNonce > 0) detailEvents.tryEmit(EntryDetailEvent.Reload)
-                        }
-                        val detailState = EntryDetailPresenter(
-                            entryUuid = selected,
-                            handle = handle,
-                            events = detailEvents,
-                            onPersistMutation = persistMutation,
-                        )
-                        LaunchedEffect(detailState.isDeleted) {
-                            if (detailState.isDeleted) {
-                                onSelectTwoPaneEntry(null)
-                                listEvents.tryEmit(VaultListEvent.Refresh)
+                        } else {
+                            val detailEvents = remember(handle, selected) {
+                                MutableSharedFlow<EntryDetailEvent>(extraBufferCapacity = 16)
                             }
-                        }
-                        LaunchedEffect(
-                            detailState.detail?.summary?.isFavorite,
-                            detailState.detail?.summary?.groupUuid,
-                        ) {
-                            if (detailState.detail != null) {
-                                listEvents.tryEmit(VaultListEvent.Refresh)
+                            LaunchedEffect(live.attachmentReloadNonce) {
+                                if (live.attachmentReloadNonce > 0) detailEvents.tryEmit(EntryDetailEvent.Reload)
                             }
+                            val detailState = EntryDetailPresenter(
+                                entryUuid = selected,
+                                handle = handle,
+                                events = detailEvents,
+                                onPersistMutation = persistMutation,
+                            )
+                            LaunchedEffect(detailState.isDeleted) {
+                                if (detailState.isDeleted) {
+                                    onSelectTwoPaneEntry(null)
+                                    listEvents.tryEmit(VaultListEvent.Refresh)
+                                }
+                            }
+                            LaunchedEffect(
+                                detailState.detail?.summary?.isFavorite,
+                                detailState.detail?.summary?.groupUuid,
+                            ) {
+                                if (detailState.detail != null) listEvents.tryEmit(VaultListEvent.Refresh)
+                            }
+                            EntryDetailScreen(
+                                state = detailState,
+                                isScreenRecordingActive = live.isScreenRecordingActive,
+                                onEvent = { detailEvents.tryEmit(it) },
+                                onEditClick = { uuid ->
+                                    backStack.add(EntryEditKey(uuid, detailState.detail?.summary?.groupUuid))
+                                },
+                                onCopySensitive = onCopySensitive,
+                                onAddAttachment = onAddAttachment,
+                                onPreviewAttachment = onPreviewAttachment,
+                                onBackClick = { onSelectTwoPaneEntry(null) },
+                            )
                         }
-                        EntryDetailScreen(
-                            state = detailState,
-                            isScreenRecordingActive = live.isScreenRecordingActive,
-                            onEvent = { detailEvents.tryEmit(it) },
-                            onEditClick = { uuid ->
-                                backStack.add(EntryEditKey(uuid, detailState.detail?.summary?.groupUuid))
-                            },
-                            onCopySensitive = onCopySensitive,
-                            onAddAttachment = onAddAttachment,
-                            onPreviewAttachment = onPreviewAttachment,
-                            onBackClick = { onSelectTwoPaneEntry(null) },
-                        )
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 
     entry<EntryDetailKey> { key ->
@@ -260,18 +268,21 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                 backStack.removeAt(backStack.lastIndex)
             }
         }
-        EntryDetailScreen(
-            state = detailState,
-            isScreenRecordingActive = live.isScreenRecordingActive,
-            onEvent = { events.tryEmit(it) },
-            onEditClick = { uuid ->
-                backStack.add(EntryEditKey(uuid, detailState.detail?.summary?.groupUuid))
-            },
-            onCopySensitive = onCopySensitive,
-            onAddAttachment = onAddAttachment,
-            onPreviewAttachment = onPreviewAttachment,
-            onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
-        )
+        CompositionLocalProvider(LocalVetraAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current) {
+            EntryDetailScreen(
+                state = detailState,
+                isScreenRecordingActive = live.isScreenRecordingActive,
+                onEvent = { events.tryEmit(it) },
+                onEditClick = { uuid ->
+                    backStack.add(EntryEditKey(uuid, detailState.detail?.summary?.groupUuid))
+                },
+                onCopySensitive = onCopySensitive,
+                onAddAttachment = onAddAttachment,
+                onPreviewAttachment = onPreviewAttachment,
+                onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                heroModifier = Modifier.vetraSharedEntryBounds(key.entryUuid),
+            )
+        }
     }
 
     entry<EntryEditKey> { key ->

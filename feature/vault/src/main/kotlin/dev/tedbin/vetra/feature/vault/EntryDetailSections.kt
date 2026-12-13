@@ -28,6 +28,7 @@ import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.model.CustomFieldMeta
@@ -98,12 +99,14 @@ internal fun EntryDetailCustomFieldsCard(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (revealed != null) {
-                                SelectionContainer {
-                                    Text(text = revealed, style = VetraSecretTypography.passwordMono)
+                            VetraForceLtr {
+                                if (revealed != null) {
+                                    SelectionContainer {
+                                        Text(text = revealed, style = VetraSecretTypography.passwordMono)
+                                    }
+                                } else {
+                                    Text(text = "••••••••••••", style = VetraSecretTypography.passwordMono)
                                 }
-                            } else {
-                                Text(text = "••••••••••••", style = VetraSecretTypography.passwordMono)
                             }
                         }
                         FilledTonalIconButton(

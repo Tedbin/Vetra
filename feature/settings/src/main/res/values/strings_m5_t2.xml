@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="m5_t2_immediate_flush_title">Cross-app Immediate Flush Mode</string>
+    <string name="m5_t2_immediate_flush_desc">Write mutations directly to the primary SAF .kdbx file without deferred WAL batching to minimize concurrent edit conflicts with Monica and other KeePass apps.</string>
+    <string name="m5_t2_conflict_center_title">Field-Level Conflict Merge Center</string>
+    <string name="m5_t2_conflict_center_summary">%1$d entry conflict(s) detected. Choose local or external values per field before merging.</string>
+    <string name="m5_t2_pseudo_conflicts_ignored">Auto-ignored %1$d view-only metadata difference(s) (lastAccessTime / usageCount).</string>
+    <string name="m5_t2_screen_recording_mask_notice">Screen recording detected: sensitive fields remain masked.</string>
+    <string name="m5_t2_select_all_local">All Local</string>
+    <string name="m5_t2_select_all_external">All External</string>
+    <string name="m5_t2_apply_merge">Apply Merged Resolutions</string>
+    <string name="m5_t2_empty_value">(empty)</string>
+    <string name="m5_t2_field_sensitive_badge">Sensitive</string>
+    <string name="m5_t2_reveal_value">Reveal</string>
+    <string name="m5_t2_hide_value">Hide</string>
+    <string name="m5_t2_label_local">Local (WAL)</string>
+    <string name="m5_t2_label_external">External (SAF)</string>
+    <string name="m5_t2_choice_local">Keep Local</string>
+    <string name="m5_t2_choice_external">Use External</string>
+</resources>

@@ -1,31 +1,39 @@
 package dev.tedbin.vetra
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
+import dev.tedbin.vetra.core.designsystem.VetraCatppuccinFlavor
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
+import dev.tedbin.vetra.core.designsystem.VetraSeedColor
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.KdfPreset
+import dev.tedbin.vetra.core.navigation.AppearanceKey
 import dev.tedbin.vetra.core.navigation.AuthenticatorKey
 import dev.tedbin.vetra.core.navigation.DedupKey
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
 import dev.tedbin.vetra.core.navigation.EntryEditKey
+import dev.tedbin.vetra.core.navigation.OnboardingKey
 import dev.tedbin.vetra.core.navigation.PasskeyManagerKey
+import dev.tedbin.vetra.core.navigation.PermissionDiagnosticsKey
+import dev.tedbin.vetra.core.navigation.RecycleBinKey
+import dev.tedbin.vetra.core.navigation.SecureNotesKey
 import dev.tedbin.vetra.core.navigation.SecurityCenterKey
 import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.SteamKey
 import dev.tedbin.vetra.core.navigation.VetraRoute
-import dev.tedbin.vetra.core.navigation.SecureNotesKey
 import dev.tedbin.vetra.core.navigation.WalRecoveryKey
 import dev.tedbin.vetra.core.navigation.WalletCardsKey
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
@@ -35,6 +43,7 @@ import dev.tedbin.vetra.feature.dedup.DedupEvent
 import dev.tedbin.vetra.feature.dedup.DedupPresenter
 import dev.tedbin.vetra.feature.dedup.DedupScreen
 import dev.tedbin.vetra.feature.passkey.PasskeyManagerScreen
+import dev.tedbin.vetra.feature.settings.EntryConflictItem
 import dev.tedbin.vetra.feature.settings.SettingsScreen
 import dev.tedbin.vetra.feature.settings.SettingsUiState
 import dev.tedbin.vetra.feature.settings.WalRecoveryScreen
@@ -51,8 +60,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Navigation 3 entries for Authenticator (TOTP + Steam + Passkey), Security Center,
- * Passkey Manager, Steam Guard, Dedup, Settings, and WAL Recovery.
+ * Navigation 3 entries for Authenticator, Security Center, Wallet Cards, Secure Notes,
+ * Passkey Manager, Steam Guard, Dedup, Settings (with M5 entries), and WAL Recovery.
  */
 internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     controller: VetraVaultController,
@@ -64,6 +73,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     authQrTriggerNonce: Int = 0,
     onConsumeAuthQrTrigger: () -> Unit = {},
     persistMutation: suspend () -> Unit,
+    m5Callbacks: VetraM5Callbacks,
     onCopySensitive: (label: String, secret: String) -> Unit,
     onEnrollBiometric: () -> Unit,
     onDisableBiometric: () -> Unit,
@@ -75,12 +85,6 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     onSelectRecentVault: (String) -> Unit = {},
     onClipboardDelayChanged: (Int) -> Unit,
     onAutoLockTimeoutChanged: (Int) -> Unit,
-    onThemeModeChanged: (VetraThemeMode) -> Unit,
-    onAmoledBlackChanged: (Boolean) -> Unit,
-    onColorPaletteChanged: (VetraColorPalette) -> Unit,
-    onGlassEffectChanged: (Boolean) -> Unit,
-    onLanguageTagChanged: (String) -> Unit,
-    onFaviconFetchChanged: (Boolean) -> Unit,
     onAutofillSubdomainMatchChanged: (Boolean) -> Unit,
     onAutofillAutoCopyTotpChanged: (Boolean) -> Unit,
     onAddExcludedAutofillPackage: (String) -> Unit,
@@ -101,21 +105,27 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     entry<AuthenticatorKey> {
         val live = liveState.value
         val handle = live.unlockedHandle ?: return@entry
-        AuthenticatorTabScreen(
-            controller = controller,
-            handle = handle,
-            glassState = glassState,
-            externalQrTriggerNonce = authQrTriggerNonce,
-            onConsumeQrTrigger = onConsumeAuthQrTrigger,
-            isScreenRecordingActive = live.isScreenRecordingActive,
-            persistMutation = persistMutation,
-            onCopyCode = onCopySensitive,
-            onOpenSteamGuard = { backStack.add(SteamKey) },
-            onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
-            onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
-            onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
-            onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
-        )
+        CompositionLocalProvider(LocalVetraAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current) {
+            AuthenticatorTabScreen(
+                controller = controller,
+                handle = handle,
+                glassState = glassState,
+                twoColumn = live.prefs.authenticatorTwoColumn,
+                onToggleTwoColumn = m5Callbacks.onAuthenticatorTwoColumnChanged,
+                liveNotificationEnabled = live.prefs.authenticatorLiveNotificationEnabled,
+                onLiveNotificationEnabledChanged = m5Callbacks.onAuthenticatorLiveNotificationChanged,
+                externalQrTriggerNonce = authQrTriggerNonce,
+                onConsumeQrTrigger = onConsumeAuthQrTrigger,
+                isScreenRecordingActive = live.isScreenRecordingActive,
+                persistMutation = persistMutation,
+                onCopyCode = onCopySensitive,
+                onOpenSteamGuard = { backStack.add(SteamKey) },
+                onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
+                onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
+                onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
+                onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
+            )
+        }
     }
 
     entry<SecurityCenterKey> {
@@ -224,10 +234,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
         val prefs = live.prefs
         var diagRefreshTick by remember { mutableIntStateOf(0) }
         val preview = remember(diagRefreshTick, live.settingsFeedbackNonce) { diagnosticLog.exportText() }
-        val themeMode = runCatching { VetraThemeMode.valueOf(prefs.themeMode) }
-            .getOrDefault(VetraThemeMode.SYSTEM)
-        val colorPalette = runCatching { VetraColorPalette.valueOf(prefs.colorPalette) }
-            .getOrDefault(VetraColorPalette.DYNAMIC_MONET)
+        val themeMode = VetraThemeMode.fromStored(prefs.themeMode)
+        val colorPalette = VetraColorPalette.fromStored(prefs.colorPalette)
 
         SettingsScreen(
             state = SettingsUiState(
@@ -256,6 +264,11 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 autofillSubdomainMatch = prefs.autofillSubdomainMatch,
                 autofillAutoCopyTotp = prefs.autofillAutoCopyTotp,
                 autofillExcludedPackages = prefs.autofillExcludedPackages,
+                immediateFlushEnabled = prefs.immediateFlushEnabled,
+                recycleBinRetentionDays = prefs.recycleBinRetentionDays,
+                dockTabIds = prefs.dockTabIds,
+                catppuccinFlavor = VetraCatppuccinFlavor.fromStored(prefs.catppuccinFlavorName),
+                seedColor = VetraSeedColor.fromStored(prefs.seedColorName),
                 statusMessage = live.settingsStatusMessage,
                 errorMessage = live.settingsErrorMessage,
                 feedbackNonce = live.settingsFeedbackNonce,
@@ -270,12 +283,12 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onClearRekeyKeyfile = onClearKeyfile,
             onClipboardDelayChanged = onClipboardDelayChanged,
             onAutoLockTimeoutChanged = onAutoLockTimeoutChanged,
-            onThemeModeChanged = onThemeModeChanged,
-            onAmoledBlackChanged = onAmoledBlackChanged,
-            onColorPaletteChanged = onColorPaletteChanged,
-            onGlassEffectChanged = onGlassEffectChanged,
-            onLanguageTagChanged = onLanguageTagChanged,
-            onFaviconFetchChanged = onFaviconFetchChanged,
+            onThemeModeChanged = m5Callbacks.onThemeModeChanged,
+            onAmoledBlackChanged = m5Callbacks.onAmoledBlackChanged,
+            onColorPaletteChanged = m5Callbacks.onColorPaletteChanged,
+            onGlassEffectChanged = m5Callbacks.onGlassEffectChanged,
+            onLanguageTagChanged = m5Callbacks.onLanguageTagChanged,
+            onFaviconFetchChanged = m5Callbacks.onFaviconFetchChanged,
             onAutofillSubdomainMatchChanged = onAutofillSubdomainMatchChanged,
             onAutofillAutoCopyTotpChanged = onAutofillAutoCopyTotpChanged,
             onAddExcludedAutofillPackage = onAddExcludedAutofillPackage,
@@ -285,6 +298,12 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onOpenSteamGuard = { backStack.add(SteamKey) },
             onOpenDedup = { backStack.add(DedupKey) },
             onOpenWalRecovery = { backStack.add(WalRecoveryKey(prefs.activeVaultId)) },
+            onOpenAppearanceScreen = { backStack.add(AppearanceKey) },
+            onDockTabIdsChanged = m5Callbacks.onDockTabIdsChanged,
+            onOpenPermissionDiagnostics = { backStack.add(PermissionDiagnosticsKey) },
+            onOpenRecycleBin = { backStack.add(RecycleBinKey) },
+            onImmediateFlushChanged = m5Callbacks.onImmediateFlushChanged,
+            onRerunOnboarding = { backStack.add(OnboardingKey) },
             onImportCsv = onImportCsv,
             onExportStandardKdbx = onExportStandardKdbx,
             onSwitchVaultFile = onPickExternalKdbx,
@@ -296,9 +315,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             },
             onBackClick = if (backStack.size > 1) {
                 { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
-            } else {
-                null
-            },
+            } else null,
             glassState = glassState,
         )
     }
@@ -312,12 +329,14 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
         var walStatusMsg by remember { mutableStateOf<String?>(null) }
         var walPrivateSpaceIsolated by remember { mutableStateOf(false) }
         var localSnapshotExists by remember(key.vaultId) { mutableStateOf(false) }
+        var conflictItems by remember(key.vaultId) { mutableStateOf<List<EntryConflictItem>>(emptyList()) }
 
-        LaunchedEffect(key.vaultId, reloadWalTick) {
+        LaunchedEffect(key.vaultId, reloadWalTick, live.unlockedHandle) {
             walRecord = controller.readWalStatus(key.vaultId)
             localSnapshotExists = withContext(Dispatchers.IO) {
                 controller.activeVaultFile(key.vaultId).isFile
             }
+            conflictItems = runCatching { controller.loadConflictItemsForRecovery() }.getOrDefault(emptyList())
         }
 
         fun runConflictResolution(strategy: SafConflictResolution) {
@@ -368,6 +387,24 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onOverwriteLocalWithRemote = { runConflictResolution(SafConflictResolution.KEEP_REMOTE_OVERWRITE_LOCAL) },
             onExportLocalSnapshot = onExportLocalSnapshot,
             onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+            conflictItems = conflictItems,
+            onApplyMergedConflicts = { resolved ->
+                scope.launch {
+                    walSyncBusy = true
+                    walStatusMsg = null
+                    val applied = controller.applyMergedConflictResolutions(resolved)
+                    walStatusMsg = if (applied) {
+                        "Merged ${resolved.size} conflicted entries"
+                    } else {
+                        "Conflict merge failed"
+                    }
+                    walSyncBusy = false
+                    reloadWalTick += 1
+                }
+            },
+            immediateFlushEnabled = prefs.immediateFlushEnabled,
+            onToggleImmediateFlush = m5Callbacks.onImmediateFlushChanged,
+            isScreenRecordingActive = live.isScreenRecordingActive,
         )
     }
 }

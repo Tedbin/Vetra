@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings M5-T4 search & entries -->
+    <string name="m5_t4_settings_search_hint">Search settings, dock, permissions, sync…</string>
+    <string name="m5_t4_settings_search_clear">Clear search</string>
+    <string name="m5_t4_settings_search_empty">No matching settings for \"%1$s\"</string>
+    <string name="m5_t4_settings_dock_title">Customize bottom dock</string>
+    <string name="m5_t4_settings_dock_desc">%1$d active tabs · Reorder or toggle modules</string>
+    <string name="m5_t4_settings_permissions_title">Permission &amp; capability diagnostics</string>
+    <string name="m5_t4_settings_permissions_desc">Autofill, passkeys, notifications, SAF, battery, biometrics</string>
+    <string name="m5_t4_settings_recycle_bin_title">Recycle bin &amp; retention</string>
+    <string name="m5_t4_settings_recycle_bin_desc">Auto-purge deleted entries after %1$d days</string>
+    <string name="m5_t4_settings_immediate_flush_title">Immediate cross-device flush</string>
+    <string name="m5_t4_settings_immediate_flush_desc">Write SAF changes immediately instead of waiting for batch sync</string>
+    <string name="m5_t4_settings_rerun_onboarding_title">Re-run setup wizard</string>
+    <string name="m5_t4_settings_rerun_onboarding_desc">Revisit layout presets, bottom dock, security, and theme setup</string>
+
+    <!-- Dock customization sheet -->
+    <string name="m5_t4_dock_sheet_title">Customize bottom dock</string>
+    <string name="m5_t4_dock_sheet_subtitle">Toggle and reorder navigation modules. Vault and Settings stay pinned.</string>
+    <string name="m5_t4_dock_preview_label">Live dock preview (%1$d)</string>
+    <string name="m5_t4_dock_required_badge">Required</string>
+    <string name="m5_t4_dock_move_up">Move up</string>
+    <string name="m5_t4_dock_move_down">Move down</string>
+    <string name="m5_t4_dock_reset_default">Restore defaults</string>
+    <string name="m5_t4_dock_save">Apply layout</string>
+    <string name="m5_t4_dock_mod_vault">Vault</string>
+    <string name="m5_t4_dock_mod_vault_desc">Passwords, accounts, and folders</string>
+    <string name="m5_t4_dock_mod_authenticator">Authenticator</string>
+    <string name="m5_t4_dock_mod_authenticator_desc">TOTP/HOTP 2FA verification codes</string>
+    <string name="m5_t4_dock_mod_steam">Steam Guard</string>
+    <string name="m5_t4_dock_mod_steam_desc">Steam mobile tokens and confirmations</string>
+    <string name="m5_t4_dock_mod_wallet">Wallet</string>
+    <string name="m5_t4_dock_mod_wallet_desc">Payment cards and identity documents</string>
+    <string name="m5_t4_dock_mod_notes">Secure Notes</string>
+    <string name="m5_t4_dock_mod_notes_desc">Encrypted Markdown notes and recovery keys</string>
+    <string name="m5_t4_dock_mod_passkey">Passkeys</string>
+    <string name="m5_t4_dock_mod_passkey_desc">WebAuthn passkeys and hardware keys</string>
+    <string name="m5_t4_dock_mod_tools">Tools</string>
+    <string name="m5_t4_dock_mod_tools_desc">Generator, security audit, dedup, and recovery</string>
+    <string name="m5_t4_dock_mod_settings">Settings</string>
+    <string name="m5_t4_dock_mod_settings_desc">Vault preferences, security, and diagnostics</string>
+
+    <!-- 7-step onboarding wizard -->
+    <string name="m5_t4_onboarding_step_counter">Step %1$d of %2$d</string>
+    <string name="m5_t4_onboarding_skip">Skip</string>
+    <string name="m5_t4_onboarding_prev">Back</string>
+    <string name="m5_t4_onboarding_next">Next</string>
+    <string name="m5_t4_onboarding_finish">Enter Vault</string>
+
+    <string name="m5_t4_onboarding_s1_title">Welcome to Vetra</string>
+    <string name="m5_t4_onboarding_s1_body">Zero-knowledge, offline-first KeePass KDBX4 password management. Your master key never leaves this device, with Argon2id protection and open-format portability.</string>
+    <string name="m5_t4_onboarding_s1_p1">100% offline KDBX4 encryption with zero telemetry</string>
+    <string name="m5_t4_onboarding_s1_p2">Hardware-backed biometric composite key sealing</string>
+    <string name="m5_t4_onboarding_s1_p3">Direct SAF sync with WebDAV, Syncthing, or Drive</string>
+
+    <string name="m5_t4_onboarding_s2_title">Choose your workspace preset</string>
+    <string name="m5_t4_onboarding_s2_body">Pick a starting layout tailored to how you use Vetra. You can adjust every module later.</string>
+    <string name="m5_t4_preset_standard">All-in-One Standard</string>
+    <string name="m5_t4_preset_standard_desc">Vault, Authenticator, Steam, Tools, Settings · Comfortable density</string>
+    <string name="m5_t4_preset_minimal">Minimal Passwords</string>
+    <string name="m5_t4_preset_minimal_desc">Vault &amp; Settings only · Compact high-density list</string>
+    <string name="m5_t4_preset_gaming">Gaming &amp; Security</string>
+    <string name="m5_t4_preset_gaming_desc">Vault, Authenticator, Steam, Passkeys, Settings · Grouped by category</string>
+    <string name="m5_t4_preset_wallet">Wallet &amp; Notes</string>
+    <string name="m5_t4_preset_wallet_desc">Vault, Wallet, Notes, Tools, Settings · Grouped by category</string>
+    <string name="m5_t4_onboarding_preview_title">Live layout preview</string>
+
+    <string name="m5_t4_onboarding_s3_title">Fine-tune bottom dock</string>
+    <string name="m5_t4_onboarding_s3_body">Toggle which tabs appear on your bottom navigation bar. Vault and Settings are always kept.</string>
+
+    <string name="m5_t4_onboarding_s4_title">Unlock &amp; biometric security</string>
+    <string name="m5_t4_onboarding_s4_body">Use StrongBox/TEE hardware-backed biometrics for fast daily unlock while keeping your KDBX master password in control.</string>
+    <string name="m5_t4_onboarding_s4_toggle">Auto-prompt biometric unlock on launch</string>
+    <string name="m5_t4_onboarding_s4_toggle_desc">Immediately request fingerprint or face verification when the vault is locked</string>
+
+    <string name="m5_t4_onboarding_s5_title">Autofill &amp; Passkeys</string>
+    <string name="m5_t4_onboarding_s5_body">Enable Android Autofill and Credential Manager so Vetra can fill passwords, TOTP codes, and FIDO2 passkeys across apps and browsers.</string>
+    <string name="m5_t4_onboarding_s5_autofill_btn">Open Autofill settings</string>
+    <string name="m5_t4_onboarding_s5_passkey_btn">Open Credential Manager settings</string>
+
+    <string name="m5_t4_onboarding_s6_title">Theme, haptics &amp; motion</string>
+    <string name="m5_t4_onboarding_s6_body">Customize your visual mode, tactile feedback intensity, and reduced motion preference.</string>
+    <string name="m5_t4_onboarding_s6_theme">Theme mode</string>
+    <string name="m5_t4_onboarding_s6_haptics">Haptic intensity</string>
+    <string name="m5_t4_onboarding_s6_reduce_motion">Reduce motion</string>
+    <string name="m5_t4_onboarding_s6_reduce_motion_desc">Minimize spring transitions and screen animations</string>
+
+    <string name="m5_t4_onboarding_s7_title">All set for your vault</string>
+    <string name="m5_t4_onboarding_s7_body">Your workspace configuration is ready and will be persisted locally on this device.</string>
+    <string name="m5_t4_onboarding_summary_preset">Preset: %1$s</string>
+    <string name="m5_t4_onboarding_summary_dock">Bottom dock tabs: %1$d</string>
+    <string name="m5_t4_onboarding_summary_density">List density: %1$s</string>
+
+    <!-- Permission diagnostics screen -->
+    <string name="m5_t4_perm_screen_title">Permission Diagnostics</string>
+    <string name="m5_t4_perm_back">Back</string>
+    <string name="m5_t4_perm_refresh">Refresh status</string>
+    <string name="m5_t4_perm_summary_ready">%1$d of %2$d checks ready</string>
+    <string name="m5_t4_perm_status_ok">Ready</string>
+    <string name="m5_t4_perm_status_action">Needs setup</string>
+    <string name="m5_t4_perm_status_unavailable">Unavailable</string>
+    <string name="m5_t4_perm_group_credentials">Credentials &amp; Autofill</string>
+    <string name="m5_t4_perm_group_notifications">Notifications &amp; Live Updates</string>
+    <string name="m5_t4_perm_group_storage">Storage &amp; Background Sync</string>
+    <string name="m5_t4_perm_group_hardware">Biometrics &amp; Hardware Security</string>
+    <string name="m5_t4_perm_autofill_title">Android Autofill Service</string>
+    <string name="m5_t4_perm_autofill_ok">Vetra is active as the system autofill provider</string>
+    <string name="m5_t4_perm_autofill_needed">Select Vetra in system Autofill settings</string>
+    <string name="m5_t4_perm_credman_title">Credential Manager (Passkeys)</string>
+    <string name="m5_t4_perm_credman_ok">Android 14+ Credential Manager supported</string>
+    <string name="m5_t4_perm_credman_needed">Requires Android 14+ or provider activation</string>
+    <string name="m5_t4_perm_notif_title">System Notifications</string>
+    <string name="m5_t4_perm_notif_ok">Notifications enabled for lock and OTP alerts</string>
+    <string name="m5_t4_perm_notif_needed">Enable notifications for live TOTP and sync alerts</string>
+    <string name="m5_t4_perm_live_title">Live Updates / Persistent OTP</string>
+    <string name="m5_t4_perm_live_ok">Supported with notifications enabled</string>
+    <string name="m5_t4_perm_live_needed">Enable notifications to use live OTP status</string>
+    <string name="m5_t4_perm_saf_title">SAF Persistent Vault Grant</string>
+    <string name="m5_t4_perm_saf_ok">Persistent read/write URI permission granted</string>
+    <string name="m5_t4_perm_saf_needed">No persistent SAF vault URI bound yet</string>
+    <string name="m5_t4_perm_battery_title">Battery Optimization</string>
+    <string name="m5_t4_perm_battery_ok">Unrestricted background sync allowed</string>
+    <string name="m5_t4_perm_battery_needed">Allow unrestricted battery for reliable SAF sync</string>
+    <string name="m5_t4_perm_bio_title">Biometric Hardware &amp; Enrollment</string>
+    <string name="m5_t4_perm_bio_ok">Strong biometric hardware ready and enrolled</string>
+    <string name="m5_t4_perm_bio_needed">Enroll fingerprint or face unlock in system settings</string>
+    <string name="m5_t4_perm_bio_unavail">No compatible biometric hardware detected</string>
+    <string name="m5_t4_perm_nfc_title">NFC Hardware Security Key</string>
+    <string name="m5_t4_perm_nfc_ok">NFC enabled for FIDO2 / YubiKey tap</string>
+    <string name="m5_t4_perm_nfc_needed">Turn on NFC in system settings for tap keys</string>
+    <string name="m5_t4_perm_nfc_unavail">Device does not include NFC hardware</string>
+    <string name="m5_t4_perm_usb_title">USB OTG Security Key</string>
+    <string name="m5_t4_perm_usb_ok">USB Host mode supported for FIDO2 / CTAP2 keys</string>
+    <string name="m5_t4_perm_usb_unavail">USB Host mode not reported by device</string>
+    <string name="m5_t4_perm_open_settings">Open Settings</string>
+    <string name="m5_t4_perm_rebind_saf">Bind Vault</string>
+</resources>

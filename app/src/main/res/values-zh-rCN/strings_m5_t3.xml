@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="authenticator_copied_next_code">已复制下一周期验证码</string>
+    <string name="authenticator_layout_list">列表视图</string>
+    <string name="authenticator_layout_tiles">双列磁贴视图</string>
+    <string name="authenticator_pin_live_notification">常驻通知栏显示</string>
+    <string name="authenticator_unpin_live_notification">取消通知栏常驻</string>
+    <string name="authenticator_live_notification_channel_name">实时 2FA 验证码</string>
+    <string name="authenticator_live_notification_channel_desc">在通知栏常驻展示当前选中的验证码与剩余倒计时</string>
+    <string name="authenticator_live_notification_text">%1$s · 剩余 %2$d 秒</string>
+</resources>

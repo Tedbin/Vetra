@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_screen_title">المظهر</string>
+    <string name="appearance_back">رجوع</string>
+    <string name="appearance_preview_light">فاتح</string>
+    <string name="appearance_preview_dark">داكن</string>
+    <string name="appearance_preview_oled">أسود OLED</string>
+    <string name="appearance_seed_colors">لون التمييز</string>
+    <string name="appearance_seed_default">افتراضي اللوحة</string>
+    <string name="appearance_seed_teal">فيروزي</string>
+    <string name="appearance_seed_sapphire">ياقوتي</string>
+    <string name="appearance_seed_mauve">بنفسجي</string>
+    <string name="appearance_seed_peach">خوخي</string>
+    <string name="appearance_seed_rose">وردي</string>
+    <string name="appearance_catppuccin_section">سمات Catppuccin</string>
+    <string name="appearance_catppuccin_latte">Latte</string>
+    <string name="appearance_catppuccin_frappe">Frappé</string>
+    <string name="appearance_catppuccin_macchiato">Macchiato</string>
+    <string name="appearance_catppuccin_mocha">Mocha</string>
+    <string name="appearance_ui_scale">حجم الواجهة</string>
+    <string name="appearance_haptics_level">الاهتزاز اللمسي</string>
+    <string name="appearance_haptics_off">إيقاف</string>
+    <string name="appearance_haptics_light">خفيف</string>
+    <string name="appearance_haptics_strong">قوي</string>
+    <string name="appearance_reduce_motion">تقليل الحركة</string>
+    <string name="appearance_reduce_motion_desc">تقليل الرسوم المتحركة والانتقالات مع احترام إعدادات النظام</string>
+    <string name="settings_language_ar">العربية</string>
+</resources>

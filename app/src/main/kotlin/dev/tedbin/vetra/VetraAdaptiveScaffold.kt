@@ -42,7 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,25 +53,24 @@ import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.designsystem.vetraGlassBackground
-import dev.tedbin.vetra.core.navigation.VetraTopLevelTab
+import dev.tedbin.vetra.core.navigation.VetraRoute
 
 /**
- * 3-tier adaptive edge-to-edge navigation scaffold (Blueprint Section 3.1):
+ * 3-tier adaptive edge-to-edge navigation scaffold driven dynamically by [dockDestinations]:
  * - Always paints [MaterialTheme.colorScheme.background] edge-to-edge behind status bar,
- *   display cutout, and navigation bar (eliminating top black bars on Android 15–17).
- * - Keeps [content] in a single stable composition slot across chrome visibility changes so
- *   Navigation 3 backstack transitions from Settings to sub-screens never reset state.
+ *   display cutout, and navigation bar.
+ * - Renders customizable 2–5 destinations in compact BottomBar and tablet NavigationRail.
+ * - Keeps [content] in a single stable composition slot across chrome visibility changes.
  */
 @Composable
-fun VetraAdaptiveScaffold(
+internal fun VetraAdaptiveScaffold(
     showChrome: Boolean,
     isFullBleedScreen: Boolean,
-    activeTab: VetraTopLevelTab?,
+    currentRoute: VetraRoute?,
+    dockDestinations: List<VetraDockDestination>,
     glassState: VetraGlassState,
     fabLabel: String?,
-    onSelectTab: (VetraTopLevelTab) -> Unit,
-    isSteamTabSelected: Boolean = false,
-    onSelectSteamTab: () -> Unit = {},
+    onSelectRoute: (VetraRoute) -> Unit,
     onFabClick: (() -> Unit)?,
     onLockVault: () -> Unit,
     fabExpanded: Boolean = true,
@@ -85,12 +83,6 @@ fun VetraAdaptiveScaffold(
     val haptics = rememberVetraHaptics()
     val reducedMotion = isVetraReducedMotionEnabled
     val microDur = if (reducedMotion) 0 else VetraMotionTokens.FAST_MICRO_MS
-    val navEntries = buildTopLevelNavEntries(
-        activeTab = activeTab,
-        isSteamTabSelected = isSteamTabSelected,
-        onSelectTab = onSelectTab,
-        onSelectSteamTab = onSelectSteamTab,
-    )
 
     BoxWithConstraints(
         modifier = Modifier
@@ -175,9 +167,9 @@ fun VetraAdaptiveScaffold(
                 ) {
                     VetraGlassBottomBar(glassState = glassState) {
                         val animDur = if (reducedMotion) 0 else VetraMotionTokens.TAB_CROSSFADE_MS
-                        navEntries.forEach { entry ->
-                            val selected = entry.selected
-                            val label = entry.label
+                        dockDestinations.forEach { dest ->
+                            val selected = currentRoute == dest.route
+                            val label = stringResource(dest.labelResId)
                             val tint by animateColorAsState(
                                 targetValue = if (selected) {
                                     MaterialTheme.colorScheme.primary
@@ -185,7 +177,7 @@ fun VetraAdaptiveScaffold(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                                 animationSpec = tween(animDur),
-                                label = "tab_tint_${entry.id}",
+                                label = "tab_tint_${dest.id}",
                             )
                             val indicatorColor by animateColorAsState(
                                 targetValue = if (selected) {
@@ -194,12 +186,12 @@ fun VetraAdaptiveScaffold(
                                     MaterialTheme.colorScheme.surface.copy(alpha = 0f)
                                 },
                                 animationSpec = tween(animDur),
-                                label = "tab_indicator_${entry.id}",
+                                label = "tab_indicator_${dest.id}",
                             )
                             val indicatorHorizontalPad by animateDpAsState(
                                 targetValue = if (selected) 2.dp else 4.dp,
                                 animationSpec = tween(animDur),
-                                label = "tab_pad_${entry.id}",
+                                label = "tab_pad_${dest.id}",
                             )
                             Surface(
                                 color = indicatorColor,
@@ -211,7 +203,7 @@ fun VetraAdaptiveScaffold(
                                     .clip(RoundedCornerShape(20.dp))
                                     .clickable {
                                         if (!selected) haptics.tabSwitch()
-                                        entry.onClick()
+                                        onSelectRoute(dest.route)
                                     },
                             ) {
                                 Column(
@@ -220,7 +212,7 @@ fun VetraAdaptiveScaffold(
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     Icon(
-                                        imageVector = entry.icon,
+                                        imageVector = dest.icon,
                                         contentDescription = label,
                                         tint = tint,
                                         modifier = Modifier.size(22.dp),
@@ -266,15 +258,17 @@ fun VetraAdaptiveScaffold(
                             },
                             modifier = Modifier.fillMaxHeight(),
                         ) {
-                            navEntries.forEach { entry ->
+                            dockDestinations.forEach { dest ->
+                                val selected = currentRoute == dest.route
+                                val label = stringResource(dest.labelResId)
                                 NavigationRailItem(
-                                    selected = entry.selected,
+                                    selected = selected,
                                     onClick = {
-                                        if (!entry.selected) haptics.tabSwitch()
-                                        entry.onClick()
+                                        if (!selected) haptics.tabSwitch()
+                                        onSelectRoute(dest.route)
                                     },
-                                    icon = { Icon(entry.icon, contentDescription = entry.label) },
-                                    label = { Text(entry.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    icon = { Icon(dest.icon, contentDescription = label) },
+                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 )
                             }
                             Spacer(modifier = Modifier.weight(1f))
@@ -337,50 +331,3 @@ fun VetraAdaptiveScaffold(
         }
     }
 }
-
-@Composable
-private fun tabLabel(tab: VetraTopLevelTab): String = stringResource(
-    when (tab) {
-        VetraTopLevelTab.VAULT -> R.string.nav_tab_vault
-        VetraTopLevelTab.AUTHENTICATOR -> R.string.nav_tab_authenticator
-        VetraTopLevelTab.SECURITY -> R.string.nav_tab_security
-        VetraTopLevelTab.SETTINGS -> R.string.nav_tab_settings
-    },
-)
-
-private fun tabIcon(tab: VetraTopLevelTab): ImageVector = when (tab) {
-    VetraTopLevelTab.VAULT -> VetraIcons.Vault
-    VetraTopLevelTab.AUTHENTICATOR -> VetraIcons.Authenticator
-    VetraTopLevelTab.SECURITY -> VetraIcons.Security
-    VetraTopLevelTab.SETTINGS -> VetraIcons.Settings
-}
-
-private data class TopLevelNavEntry(
-    val id: String,
-    val label: String,
-    val icon: ImageVector,
-    val selected: Boolean,
-    val onClick: () -> Unit,
-)
-
-@Composable
-private fun buildTopLevelNavEntries(
-    activeTab: VetraTopLevelTab?,
-    isSteamTabSelected: Boolean,
-    onSelectTab: (VetraTopLevelTab) -> Unit,
-    onSelectSteamTab: () -> Unit,
-): List<TopLevelNavEntry> = listOf(
-    TopLevelNavEntry("vault", tabLabel(VetraTopLevelTab.VAULT), tabIcon(VetraTopLevelTab.VAULT), !isSteamTabSelected && activeTab == VetraTopLevelTab.VAULT) {
-        onSelectTab(VetraTopLevelTab.VAULT)
-    },
-    TopLevelNavEntry("auth", tabLabel(VetraTopLevelTab.AUTHENTICATOR), tabIcon(VetraTopLevelTab.AUTHENTICATOR), !isSteamTabSelected && activeTab == VetraTopLevelTab.AUTHENTICATOR) {
-        onSelectTab(VetraTopLevelTab.AUTHENTICATOR)
-    },
-    TopLevelNavEntry("steam", stringResource(R.string.nav_tab_steam), VetraIcons.Key, isSteamTabSelected, onSelectSteamTab),
-    TopLevelNavEntry("security", tabLabel(VetraTopLevelTab.SECURITY), tabIcon(VetraTopLevelTab.SECURITY), !isSteamTabSelected && activeTab == VetraTopLevelTab.SECURITY) {
-        onSelectTab(VetraTopLevelTab.SECURITY)
-    },
-    TopLevelNavEntry("settings", tabLabel(VetraTopLevelTab.SETTINGS), tabIcon(VetraTopLevelTab.SETTINGS), !isSteamTabSelected && activeTab == VetraTopLevelTab.SETTINGS) {
-        onSelectTab(VetraTopLevelTab.SETTINGS)
-    },
-)

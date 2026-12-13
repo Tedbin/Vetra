@@ -36,6 +36,7 @@ import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
@@ -194,17 +195,18 @@ internal fun VaultEntryOtpBadge(
     modifier: Modifier = Modifier,
 ) {
     val canCopy = !isScreenRecordingActive && !isMultiSelectActive
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = canCopy, role = Role.Button) { onCopyOtp(otpSnapshot.code) },
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+    VetraForceLtr {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+            modifier = modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = canCopy, role = Role.Button) { onCopyOtp(otpSnapshot.code) },
         ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -230,11 +232,12 @@ internal fun VaultEntryOtpBadge(
                     )
                 }
             }
-            VetraOtpLinearProgress(
-                remainingSeconds = otpSnapshot.remainingSec,
-                periodSeconds = otpSnapshot.periodSec,
-                modifier = Modifier.width(72.dp),
-            )
+                VetraOtpLinearProgress(
+                    remainingSeconds = otpSnapshot.remainingSec,
+                    periodSeconds = otpSnapshot.periodSec,
+                    modifier = Modifier.width(72.dp),
+                )
+            }
         }
     }
 }

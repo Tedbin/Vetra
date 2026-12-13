@@ -50,7 +50,7 @@ data class UnlockSourcePlan(
 
 /**
  * Coordinates SAF CAS WAL priority unlock, remote ETag/SHA-256 drift detection,
- * and bidirectional lossless KDBX conflict resolution (P0-3).
+ * cross-app immediate flush mode (M5-T2), and bidirectional lossless KDBX conflict resolution.
  */
 class VetraSyncCoordinator(
     private val appContext: Context,
@@ -65,6 +65,14 @@ class VetraSyncCoordinator(
 
     private val _activeConflict = MutableStateFlow<SafConflictBanner?>(null)
     val activeConflict: StateFlow<SafConflictBanner?> = _activeConflict.asStateFlow()
+
+    private val _immediateFlushEnabled = MutableStateFlow(false)
+    val immediateFlushEnabled: StateFlow<Boolean> = _immediateFlushEnabled.asStateFlow()
+
+    fun setImmediateFlushMode(enabled: Boolean) {
+        _immediateFlushEnabled.value = enabled
+        diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Cross-app immediate flush mode set to $enabled")
+    }
 
     fun clearConflictBanner() {
         _activeConflict.value = null
@@ -179,6 +187,11 @@ class VetraSyncCoordinator(
         }
     }
 
+    /**
+     * Records a durable local WAL snapshot and enqueues WorkManager expedited sync.
+     * NEVER invokes [retrySafSync] here so callers holding `localWriteLock` or `safSyncMutex`
+     * cannot trigger AB-BA or self-reentrancy deadlocks.
+     */
     suspend fun enqueueSafWalIfBound(prefs: VetraSecurityPreferences, localFile: File) {
         val boundSaf = prefs.boundSafUri ?: return
         val txId = "tx_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
@@ -191,6 +204,17 @@ class VetraSyncCoordinator(
             snapshotPath = snapshotPath,
         )
         WorkManagerSafSyncScheduler(appContext).enqueueExpeditedSync(prefs.activeVaultId)
+    }
+
+    /**
+     * Flushes pending WAL directly to SAF when cross-app immediate flush mode is enabled.
+     * Callers MUST invoke this ONLY after releasing `localWriteLock` and while NOT holding `safSyncMutex`.
+     */
+    suspend fun flushImmediateIfEnabled(
+        vaultId: String = prefsStore.read().activeVaultId,
+    ): SafSyncResult? {
+        if (!_immediateFlushEnabled.value) return null
+        return runCatching { retrySafSync(vaultId) }.getOrNull()
     }
 
     suspend fun retrySafSync(vaultId: String = prefsStore.read().activeVaultId): SafSyncResult =
@@ -243,7 +267,7 @@ class VetraSyncCoordinator(
                                 try {
                                     uploadVerifiedAndCommitBaseline(prefs.activeVaultId, boundSaf, mergedTmp, localFile)
                                 } catch (uploadErr: Throwable) {
-                                    // Keep local disk & WAL in sync with the already-merged in-memory handle.
+                                    // Keep local disk & WAL in sync without re-entering safSyncMutex.
                                     replaceFileAtomically(mergedTmp, localFile)
                                     enqueueSafWalIfBound(prefs, localFile)
                                     throw uploadErr

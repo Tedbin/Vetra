@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_screen_title">Appearance</string>
+    <string name="appearance_back">Back</string>
+    <string name="appearance_preview_light">Light</string>
+    <string name="appearance_preview_dark">Dark</string>
+    <string name="appearance_preview_oled">OLED Black</string>
+    <string name="appearance_seed_colors">Accent seed color</string>
+    <string name="appearance_seed_default">Palette default</string>
+    <string name="appearance_seed_teal">Teal</string>
+    <string name="appearance_seed_sapphire">Sapphire</string>
+    <string name="appearance_seed_mauve">Mauve</string>
+    <string name="appearance_seed_peach">Peach</string>
+    <string name="appearance_seed_rose">Rose</string>
+    <string name="appearance_catppuccin_section">Catppuccin themes</string>
+    <string name="appearance_catppuccin_latte">Latte</string>
+    <string name="appearance_catppuccin_frappe">Frappé</string>
+    <string name="appearance_catppuccin_macchiato">Macchiato</string>
+    <string name="appearance_catppuccin_mocha">Mocha</string>
+    <string name="appearance_ui_scale">Interface scale</string>
+    <string name="appearance_haptics_level">Haptic feedback</string>
+    <string name="appearance_haptics_off">Off</string>
+    <string name="appearance_haptics_light">Light</string>
+    <string name="appearance_haptics_strong">Strong</string>
+    <string name="appearance_reduce_motion">Reduce motion</string>
+    <string name="appearance_reduce_motion_desc">Minimize animations and glass transitions (also honors system animator scale)</string>
+    <string name="settings_language_ar">العربية</string>
+</resources>

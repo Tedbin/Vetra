@@ -28,6 +28,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,6 +192,8 @@ internal fun EntryDetailHeroCard(
     }
 }
 
+internal val LocalVaultEntryCardModifier = compositionLocalOf<@Composable (String) -> Modifier> { { Modifier } }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun VaultEntryRow(
@@ -212,6 +215,7 @@ internal fun VaultEntryRow(
     onToggleFavorite: () -> Unit,
     onSwipeDelete: () -> Unit,
     onRestoreClick: () -> Unit,
+    cardModifier: Modifier = Modifier,
 ) {
     val haptics = rememberVetraHaptics()
     val position = ConnectedCardPosition.fromIndex(index = index, count = totalCount)
@@ -242,6 +246,7 @@ internal fun VaultEntryRow(
         }
     }
 
+    val sharedCardModifier = LocalVaultEntryCardModifier.current(entry.uuid)
     val rowCard: @Composable () -> Unit = {
         Surface(
             shape = shape,
@@ -249,6 +254,8 @@ internal fun VaultEntryRow(
             tonalElevation = 1.dp,
             border = VetraM3eTokens.cardBorderStroke(),
             modifier = Modifier
+                .then(sharedCardModifier)
+                .then(cardModifier)
                 .fillMaxWidth()
                 .clip(shape)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),

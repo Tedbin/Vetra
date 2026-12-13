@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="authenticator_copied_next_code">Copied next verification code</string>
+    <string name="authenticator_layout_list">List view</string>
+    <string name="authenticator_layout_tiles">Tile grid view</string>
+    <string name="authenticator_pin_live_notification">Pin to notification bar</string>
+    <string name="authenticator_unpin_live_notification">Unpin from notification bar</string>
+    <string name="authenticator_live_notification_channel_name">Live 2FA Code</string>
+    <string name="authenticator_live_notification_channel_desc">Shows a pinned verification code and countdown in the notification bar</string>
+    <string name="authenticator_live_notification_text">%1$s · %2$ds left</string>
+</resources>

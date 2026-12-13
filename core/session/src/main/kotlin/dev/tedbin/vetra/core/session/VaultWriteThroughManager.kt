@@ -50,8 +50,8 @@ sealed interface SwitchVaultDecision {
 
 /**
  * Coordinates foreground write-through, WAL-first unlock with conflict merge and torn-write
- * CorruptedKdbx recovery, cross-layer atomic rekeyVault, and single-vault switch isolation
- * (Blueprint Section 4.2).
+ * CorruptedKdbx recovery, cross-layer atomic rekeyVault, single-vault switch isolation,
+ * and cross-app immediate flush mode (Blueprint Section 4.2 & M5-T2).
  */
 class VaultWriteThroughManager(
     private val vaultEngine: VaultEngine,
@@ -59,13 +59,22 @@ class VaultWriteThroughManager(
     private val storageEngine: SafStorageEngine,
     private val gateway: SafDocumentGateway,
     private val syncScheduler: SafSyncScheduler,
+    immediateFlushMode: Boolean = false,
 ) {
+    @Volatile
+    var immediateFlushEnabled: Boolean = immediateFlushMode
+        private set
+
+    fun setImmediateFlushMode(enabled: Boolean) {
+        immediateFlushEnabled = enabled
+    }
 
     /**
      * Executes a vault mutation in the foreground under [WriteCoordinator.withLocalWriteLock],
-     * encodes + self-verifies a local ciphertext snapshot, atomically updates the single-slot
-     * PENDING_SAF_COMMIT WAL via [SafStorageEngine.recordPendingWalFromCurrentState], and
-     * schedules expedited WorkManager upload.
+     * encodes + self-verifies a local ciphertext snapshot, and atomically records the WAL.
+     * When [immediateFlushEnabled] is true, releases `localWriteMutex` first and immediately
+     * flushes to SAF under `safSyncMutex` (preserving global lock order `safSyncMutex -> localWriteMutex`),
+     * falling back to expedited background sync on transient I/O errors.
      */
     suspend fun <T> commitLocalMutation(
         vaultId: String,
@@ -73,37 +82,83 @@ class VaultWriteThroughManager(
         handle: VaultHandle,
         cancelToken: VaultCancelToken,
         mutate: (VaultHandle) -> T,
-    ): Pair<T, WalRecord> = writeCoordinator.withLocalWriteLock {
-        val result = mutate(handle)
-        val txId = "tx_${UUID.randomUUID()}"
-        val snapshotPath = storageEngine.allocateSnapshotPath(vaultId, txId)
+    ): Pair<T, WalRecord> {
+        val (result, wal) = writeCoordinator.withLocalWriteLock {
+            val mutated = mutate(handle)
+            val txId = "tx_${UUID.randomUUID()}"
+            val snapshotPath = storageEngine.allocateSnapshotPath(vaultId, txId)
 
-        val wal = try {
-            handle.encodeKdbxToPath(snapshotPath, cancelToken)
-            handle.verifyEncodedKdbxFile(snapshotPath, cancelToken)
-            storageEngine.recordPendingWalFromCurrentState(
-                txId = txId,
-                vaultId = vaultId,
-                targetSafUri = targetSafUri,
-                snapshotPath = snapshotPath,
-            )
-        } catch (t: Throwable) {
-            File(snapshotPath).delete()
-            throw t
+            val recordedWal = try {
+                handle.encodeKdbxToPath(snapshotPath, cancelToken)
+                handle.verifyEncodedKdbxFile(snapshotPath, cancelToken)
+                storageEngine.recordPendingWalFromCurrentState(
+                    txId = txId,
+                    vaultId = vaultId,
+                    targetSafUri = targetSafUri,
+                    snapshotPath = snapshotPath,
+                )
+            } catch (t: Throwable) {
+                File(snapshotPath).delete()
+                throw t
+            }
+            mutated to recordedWal
         }
 
-        syncScheduler.enqueueExpeditedSync(vaultId)
-        result to wal
+        if (!immediateFlushEnabled) {
+            syncScheduler.enqueueExpeditedSync(vaultId)
+            return result to wal
+        }
+
+        val finalWal = flushPendingWalImmediately(vaultId, wal)
+        return result to finalWal
+    }
+
+    private suspend fun flushPendingWalImmediately(
+        vaultId: String,
+        wal: WalRecord,
+    ): WalRecord = writeCoordinator.withSafSyncLock {
+        val snapshotFile = File(wal.snapshotPath)
+        if (!snapshotFile.isFile) {
+            syncScheduler.enqueueExpeditedSync(vaultId)
+            return@withSafSyncLock wal
+        }
+        try {
+            val remoteMeta = gateway.inspectRemote(wal.targetSafUri)
+            if (wal.expectedBaseSha256.isNotBlank() &&
+                !remoteMeta.sha256Hex.equals(wal.expectedBaseSha256, ignoreCase = true)
+            ) {
+                storageEngine.markConflictPendingUnlock(vaultId, wal.txId)
+                return@withSafSyncLock storageEngine.readActiveWal(vaultId)
+                    ?: wal.copy(state = WalState.CONFLICT_PENDING_UNLOCK)
+            }
+            val expectedSha = sha256FileHex(snapshotFile)
+            val written = gateway.writeLocalToRemoteAndVerify(wal.snapshotPath, wal.targetSafUri)
+            if (!written.sha256Hex.equals(expectedSha, ignoreCase = true)) {
+                syncScheduler.enqueueExpeditedSync(vaultId)
+                return@withSafSyncLock wal
+            }
+            when (
+                storageEngine.casCommitWalSuccess(
+                    vaultId = vaultId,
+                    committedTxId = wal.txId,
+                    newRemoteSha256 = written.sha256Hex,
+                    newEtag = written.etag,
+                    newLastModifiedEpochMs = written.lastModifiedEpochMs,
+                )
+            ) {
+                is CasCommitOutcome.Completed -> storageEngine.pruneSnapshots(vaultId)
+                is CasCommitOutcome.AdvancedNextTx -> syncScheduler.enqueueExpeditedSync(vaultId)
+                is CasCommitOutcome.VaultSwitched -> Unit
+            }
+            wal
+        } catch (_: Throwable) {
+            syncScheduler.enqueueExpeditedSync(vaultId)
+            wal
+        }
     }
 
     /**
-     * WAL-first unlock (Blueprint Section 4.2):
-     * - If any active WAL exists (PENDING_SAF_COMMIT or CONFLICT_PENDING_UNLOCK), opens
-     *   wal.snapshotPath as the primary vault.
-     * - When in CONFLICT_PENDING_UNLOCK, downloads remote ciphertext to staging and invokes
-     *   mergeKdbxFromPath(); if remote is corrupted (torn write), returns
-     *   [UnlockOutcome.RemoteCorruptedRecoveryAvailable] so the user can restore remote from WAL.
-     * - Guarantees any opened [VaultHandle] is locked & closed if post-open steps fail.
+     * WAL-first unlock (Blueprint Section 4.2).
      */
     suspend fun unlockVault(
         vaultId: String,
@@ -139,13 +194,11 @@ class VaultWriteThroughManager(
                                 throw ve
                             }
 
-                            // Persist merged vault into a new WAL snapshot based on remoteMeta.sha256Hex
                             val mergedTxId = "tx_merge_${UUID.randomUUID()}"
                             val mergedSnapshot = storageEngine.allocateSnapshotPath(vaultId, mergedTxId)
                             val newWal = try {
                                 handle.encodeKdbxToPath(mergedSnapshot, cancelToken)
                                 handle.verifyEncodedKdbxFile(mergedSnapshot, cancelToken)
-
                                 val record = WalRecord(
                                     txId = mergedTxId,
                                     vaultId = vaultId,
@@ -183,7 +236,6 @@ class VaultWriteThroughManager(
                 }
             }
 
-            // No active WAL: pull remote SAF ciphertext into staging, open, and record baseline
             val stagingPath = storageEngine.allocateStagingPath("unlock_remote")
             try {
                 val remoteMeta = gateway.copyRemoteToLocal(targetSafUri, stagingPath)
@@ -216,9 +268,7 @@ class VaultWriteThroughManager(
     }
 
     /**
-     * One-click recovery when remote SAF file suffered a torn write (`CorruptedKdbx`):
-     * overwrites remote directly with the intact local WAL snapshot and advances baseline
-     * via CAS so any concurrent foreground tx2 or vault switch is never clobbered.
+     * One-click recovery when remote SAF file suffered a torn write (`CorruptedKdbx`).
      */
     suspend fun overwriteCorruptedRemoteWithWal(
         vaultId: String,
@@ -251,13 +301,7 @@ class VaultWriteThroughManager(
     }
 
     /**
-     * Cross-layer atomic rekey_vault transaction (Blueprint Section 4.2):
-     * Acquires locks in strict global order: `safSyncMutex -> localWriteMutex -> kdfMutex`.
-     * 1. Verify remote SHA-256 and merge with old key if diverged.
-     * 2. Encode + self-verify rekeyed ciphertext snapshot with new credentials before remote write.
-     * 3. Write directly to targetSafUri in foreground and verify read-back SHA-256.
-     * 4. Commit in memory (zeroing old key); once committed, never roll back or delete new snapshot.
-     * 5. Clear old-key snapshots (keeping 1 new baseline) and invoke [onRekeyCommitted].
+     * Cross-layer atomic rekey_vault transaction (`safSyncMutex -> localWriteMutex -> kdfMutex`).
      */
     suspend fun rekeyVault(
         vaultId: String,
@@ -330,7 +374,6 @@ class VaultWriteThroughManager(
                             ),
                         )
                         storageEngine.clearWal(vaultId)
-                        // Wipe old-key snapshots, keeping only the 1 new-key baseline snapshot
                         storageEngine.clearVaultSnapshots(vaultId, keepPaths = setOf(newSnapshotPath))
                         onRekeyCommitted()
                         written
@@ -346,12 +389,6 @@ class VaultWriteThroughManager(
         }
     }
 
-    /**
-     * Single-vault switch guard executed under [WriteCoordinator.withLocalWriteLock]:
-     * blocks switching if an active WAL exists unless [force] is true.
-     * On forced switch, cancels in-flight UniqueWork and clears the old vault's baseline &
-     * biometric slot so any in-flight worker can never pollute the new vault.
-     */
     suspend fun prepareSwitchVault(
         currentVaultId: String,
         force: Boolean,
@@ -367,11 +404,6 @@ class VaultWriteThroughManager(
         SwitchVaultDecision.ReadyToSwitch
     }
 
-    /**
-     * Standard KDBX export to an arbitrary SAF destination URI (e.g. from `ACTION_CREATE_DOCUMENT`).
-     * Uses an isolated `kdbx_staging/` ciphertext file and releases it in `finally`, never
-     * touching or polluting the active vault's WAL or baseline hash.
-     */
     suspend fun exportStandardKdbx(
         handle: VaultHandle,
         destinationSafUri: String,

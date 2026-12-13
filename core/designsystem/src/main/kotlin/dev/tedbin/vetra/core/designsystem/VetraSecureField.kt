@@ -151,43 +151,45 @@ fun VetraSecurePasswordField(
                             color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
-                    InterceptPlatformTextInput(
-                        interceptor = { request, nextHandler ->
-                            val hardenedRequest = PlatformTextInputMethodRequest { outAttributes ->
-                                val connection: InputConnection = request.createInputConnection(outAttributes)
-                                outAttributes.imeOptions = outAttributes.imeOptions or
-                                    EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
-                                    EditorInfo.IME_FLAG_NO_EXTRACT_UI
-                                connection
+                    VetraForceLtr {
+                        InterceptPlatformTextInput(
+                            interceptor = { request, nextHandler ->
+                                val hardenedRequest = PlatformTextInputMethodRequest { outAttributes ->
+                                    val connection: InputConnection = request.createInputConnection(outAttributes)
+                                    outAttributes.imeOptions = outAttributes.imeOptions or
+                                        EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
+                                        EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                                    connection
+                                }
+                                nextHandler.startInputMethod(hardenedRequest)
+                            },
+                        ) {
+                            if (!singleLine && effectiveRevealed) {
+                                BasicTextField(
+                                    state = state,
+                                    enabled = enabled,
+                                    textStyle = textStyle,
+                                    keyboardOptions = keyboardOptions,
+                                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
+                                    cursorBrush = SolidColor(scheme.primary),
+                                    modifier = fieldModifier,
+                                )
+                            } else {
+                                BasicSecureTextField(
+                                    state = state,
+                                    enabled = enabled,
+                                    textStyle = textStyle,
+                                    keyboardOptions = keyboardOptions,
+                                    onKeyboardAction = onKeyboardAction?.let { handler -> { handler() } },
+                                    textObfuscationMode = when {
+                                        isScreenRecordingActive -> TextObfuscationMode.Hidden
+                                        effectiveRevealed -> TextObfuscationMode.Visible
+                                        else -> TextObfuscationMode.RevealLastTyped
+                                    },
+                                    cursorBrush = SolidColor(scheme.primary),
+                                    modifier = fieldModifier,
+                                )
                             }
-                            nextHandler.startInputMethod(hardenedRequest)
-                        },
-                    ) {
-                        if (!singleLine && effectiveRevealed) {
-                            BasicTextField(
-                                state = state,
-                                enabled = enabled,
-                                textStyle = textStyle,
-                                keyboardOptions = keyboardOptions,
-                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
-                                cursorBrush = SolidColor(scheme.primary),
-                                modifier = fieldModifier,
-                            )
-                        } else {
-                            BasicSecureTextField(
-                                state = state,
-                                enabled = enabled,
-                                textStyle = textStyle,
-                                keyboardOptions = keyboardOptions,
-                                onKeyboardAction = onKeyboardAction?.let { handler -> { handler() } },
-                                textObfuscationMode = when {
-                                    isScreenRecordingActive -> TextObfuscationMode.Hidden
-                                    effectiveRevealed -> TextObfuscationMode.Visible
-                                    else -> TextObfuscationMode.RevealLastTyped
-                                },
-                                cursorBrush = SolidColor(scheme.primary),
-                                modifier = fieldModifier,
-                            )
                         }
                     }
                 }

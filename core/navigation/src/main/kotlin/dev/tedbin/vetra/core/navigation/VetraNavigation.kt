@@ -42,6 +42,11 @@ data class UnlockKey(val pendingTargetUuid: String? = null) : VetraRoute {
 }
 
 @Serializable
+data object OnboardingKey : VetraRoute {
+    override val requiresUnlockedVault: Boolean = false
+}
+
+@Serializable
 data object VaultListKey : VetraRoute
 
 @Serializable
@@ -82,6 +87,15 @@ data object DedupKey : VetraRoute
 data object SettingsKey : VetraRoute
 
 @Serializable
+data object RecycleBinKey : VetraRoute
+
+@Serializable
+data object AppearanceKey : VetraRoute
+
+@Serializable
+data object PermissionDiagnosticsKey : VetraRoute
+
+@Serializable
 data class WalRecoveryKey(val vaultId: String) : VetraRoute {
     override val requiresUnlockedVault: Boolean = false
 }
@@ -90,7 +104,7 @@ fun VetraRoute.toTopLevelTabOrNull(): VetraTopLevelTab? = when (this) {
     VaultListKey, WalletCardsKey, SecureNotesKey -> VetraTopLevelTab.VAULT
     AuthenticatorKey, SteamKey -> VetraTopLevelTab.AUTHENTICATOR
     SecurityCenterKey, DedupKey, PasskeyManagerKey -> VetraTopLevelTab.SECURITY
-    SettingsKey -> VetraTopLevelTab.SETTINGS
+    SettingsKey, RecycleBinKey, AppearanceKey, PermissionDiagnosticsKey -> VetraTopLevelTab.SETTINGS
     else -> null
 }
 
@@ -122,6 +136,7 @@ fun sanitizeBackStackForLockState(
 
 internal fun encodeVetraRoute(route: VetraRoute): String = when (route) {
     is UnlockKey -> "unlock:${route.pendingTargetUuid.orEmpty()}"
+    OnboardingKey -> "onboarding"
     VaultListKey -> "vault_list"
     WalletCardsKey -> "wallet_cards"
     SecureNotesKey -> "secure_notes"
@@ -134,10 +149,14 @@ internal fun encodeVetraRoute(route: VetraRoute): String = when (route) {
     SteamKey -> "steam"
     DedupKey -> "dedup"
     SettingsKey -> "settings"
+    RecycleBinKey -> "recycle_bin"
+    AppearanceKey -> "appearance"
+    PermissionDiagnosticsKey -> "permission_diagnostics"
     is WalRecoveryKey -> "wal_recovery:${route.vaultId}"
 }
 
 internal fun decodeVetraRoute(token: String): VetraRoute? = when {
+    token == "onboarding" -> OnboardingKey
     token == "vault_list" -> VaultListKey
     token == "wallet_cards" -> WalletCardsKey
     token == "secure_notes" -> SecureNotesKey
@@ -148,6 +167,9 @@ internal fun decodeVetraRoute(token: String): VetraRoute? = when {
     token == "steam" -> SteamKey
     token == "dedup" -> DedupKey
     token == "settings" -> SettingsKey
+    token == "recycle_bin" -> RecycleBinKey
+    token == "appearance" -> AppearanceKey
+    token == "permission_diagnostics" -> PermissionDiagnosticsKey
     token.startsWith("unlock:") -> UnlockKey(token.removePrefix("unlock:").ifEmpty { null })
     token.startsWith("entry_detail:") -> {
         val uuid = token.removePrefix("entry_detail:")

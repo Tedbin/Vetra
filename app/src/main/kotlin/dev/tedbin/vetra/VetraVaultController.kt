@@ -18,6 +18,8 @@ import dev.tedbin.vetra.core.storagesaf.SafSyncResult
 import dev.tedbin.vetra.core.storagesaf.SafSyncRuntime
 import dev.tedbin.vetra.core.storagesaf.WalRecord
 import dev.tedbin.vetra.core.vaultapi.VaultEngine
+import dev.tedbin.vetra.feature.settings.EntryConflictItem
+import dev.tedbin.vetra.feature.settings.ResolvedEntryConflict
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,7 +43,7 @@ sealed interface UnlockOutcome {
 class VetraVaultController(
     internal val appContext: Context,
     internal val vaultEngine: VaultEngine,
-    private val writeCoordinator: WriteCoordinator,
+    internal val writeCoordinator: WriteCoordinator,
     internal val sessionController: VaultSessionController,
     internal val diagnosticLog: SanitizedDiagnosticLog,
 ) {
@@ -79,19 +81,15 @@ class VetraVaultController(
             val plan = syncCoordinator.prepareUnlockSource(prefs.activeVaultId, prefs.boundSafUri, vaultFile)
             val sourceFile = plan.fileToOpen
             if (sourceFile.exists()) {
-                val header = withContext(Dispatchers.IO) {
-                    vaultEngine.inspectKdbxHeader(sourceFile.absolutePath)
-                }
+                val header = withContext(Dispatchers.IO) { vaultEngine.inspectKdbxHeader(sourceFile.absolutePath) }
                 when (val preflight = KdfMemoryGuard.evaluateForContext(appContext, header)) {
                     is KdfMemoryPreflightResult.HardReject -> {
                         diagnosticLog.record(DiagnosticCategory.KDF, preflight.reason)
                         return UnlockOutcome.Failure(preflight.reason)
                     }
-                    is KdfMemoryPreflightResult.HighMemoryWarning -> {
-                        if (!highMemoryAcknowledged) {
-                            diagnosticLog.record(DiagnosticCategory.KDF, preflight.reason)
-                            return UnlockOutcome.HighMemoryWarning(preflight.reason)
-                        }
+                    is KdfMemoryPreflightResult.HighMemoryWarning -> if (!highMemoryAcknowledged) {
+                        diagnosticLog.record(DiagnosticCategory.KDF, preflight.reason)
+                        return UnlockOutcome.HighMemoryWarning(preflight.reason)
                     }
                     KdfMemoryPreflightResult.Safe -> Unit
                 }
@@ -138,9 +136,7 @@ class VetraVaultController(
         val plan = syncCoordinator.prepareUnlockSource(prefs.activeVaultId, prefs.boundSafUri, vaultFile)
         val sourceFile = plan.fileToOpen
         require(sourceFile.isFile) { "Vault file not found on device" }
-        val header = withContext(Dispatchers.IO) {
-            vaultEngine.inspectKdbxHeader(sourceFile.absolutePath)
-        }
+        val header = withContext(Dispatchers.IO) { vaultEngine.inspectKdbxHeader(sourceFile.absolutePath) }
         val preflight = KdfMemoryGuard.evaluateForContext(appContext, header)
         if (preflight is KdfMemoryPreflightResult.HardReject) {
             diagnosticLog.record(DiagnosticCategory.KDF, preflight.reason)
@@ -236,6 +232,10 @@ class VetraVaultController(
                     throw t
                 }
             }
+            // P0-1: Invoke immediate SAF flush strictly AFTER releasing localWriteLock.
+            if (!prefs.boundSafUri.isNullOrBlank()) {
+                syncCoordinator.flushImmediateIfEnabled(prefs.activeVaultId)
+            }
             diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Vault persisted via write-through")
         }
     }
@@ -259,6 +259,12 @@ class VetraVaultController(
         )
     }
 
+    suspend fun loadConflictItemsForRecovery(): List<EntryConflictItem> =
+        loadConflictItemsForRecoveryImpl()
+
+    suspend fun applyMergedConflictResolutions(resolved: List<ResolvedEntryConflict>): Boolean =
+        applyMergedConflictResolutionsImpl(resolved)
+
     suspend fun upgradeKdbx3ToKdbx4(): Result<Unit> = withContext(Dispatchers.IO) {
         val handle = sessionController.session.value?.vaultHandle
             ?: return@withContext Result.failure(IllegalStateException("Vault is locked"))
@@ -269,15 +275,9 @@ class VetraVaultController(
                 val tmpFile = File(localFile.parentFile, "${localFile.name}.upgrade.tmp")
                 val backupFile = File(localFile.parentFile, "${localFile.name}.kdbx3.bak")
                 try {
-                    if (localFile.isFile && !backupFile.isFile) {
-                        localFile.copyTo(backupFile, overwrite = false)
-                    }
+                    if (localFile.isFile && !backupFile.isFile) localFile.copyTo(backupFile, overwrite = false)
                     vaultEngine.newCancelToken().use { token ->
-                        handle.upgradeLegacyKdbx3ToKdbx4Path(
-                            outputCiphertextPath = tmpFile.absolutePath,
-                            kdfPreset = KdfPreset.Argon2idBalanced,
-                            cancelToken = token,
-                        )
+                        handle.upgradeLegacyKdbx3ToKdbx4Path(tmpFile.absolutePath, KdfPreset.Argon2idBalanced, token)
                         handle.verifyEncodedKdbxFile(tmpFile.absolutePath, token)
                     }
                     syncCoordinator.replaceFileAtomically(tmpFile, localFile)
@@ -287,6 +287,9 @@ class VetraVaultController(
                     tmpFile.delete()
                     throw t
                 }
+            }
+            if (!prefs.boundSafUri.isNullOrBlank()) {
+                syncCoordinator.flushImmediateIfEnabled(prefs.activeVaultId)
             }
             diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Upgraded legacy KDBX 3.1 to KDBX 4.1")
         }
@@ -313,29 +316,13 @@ class VetraVaultController(
                 var committed = false
                 try {
                     vaultEngine.newCancelToken().use { token ->
-                        handle.encodeRekeyedKdbxToPath(
-                            outputCiphertextPath = tmpFile.absolutePath,
-                            newPasswordUtf8 = pwBytes,
-                            newKeyfileBytes = newKeyfileBytes,
-                            kdfPreset = kdfPreset,
-                            cancelToken = token,
-                        )
-                        val verified = vaultEngine.verifyKdbxPasswordFromPath(
-                            ciphertextKdbxPath = tmpFile.absolutePath,
-                            passwordUtf8 = pwBytes,
-                            cancelToken = token,
-                            keyfileBytes = newKeyfileBytes,
-                        )
+                        handle.encodeRekeyedKdbxToPath(tmpFile.absolutePath, pwBytes, newKeyfileBytes, kdfPreset, token)
+                        val verified = vaultEngine.verifyKdbxPasswordFromPath(tmpFile.absolutePath, pwBytes, token, newKeyfileBytes)
                         require(verified) { "Rekey ciphertext verification failed before commit" }
                     }
                     val boundSaf = prefs.boundSafUri
                     if (boundSaf != null) {
-                        syncCoordinator.uploadVerifiedAndCommitBaseline(
-                            vaultId = prefs.activeVaultId,
-                            boundSaf = boundSaf,
-                            candidateFile = tmpFile,
-                            localFile = localFile,
-                        )
+                        syncCoordinator.uploadVerifiedAndCommitBaseline(prefs.activeVaultId, boundSaf, tmpFile, localFile)
                     } else {
                         syncCoordinator.replaceFileAtomically(tmpFile, localFile)
                     }
@@ -360,11 +347,6 @@ class VetraVaultController(
         }
     }
 
-
-    /**
-     * Verifies the active vault's master password (and bound keyfile if configured) without
-     * unlocking or mutating session state. Always zeroizes input and temporary buffers.
-     */
     suspend fun verifyActiveMasterPassword(passwordUtf8: ByteArray): Boolean {
         val pwCopy = passwordUtf8.copyOf()
         var keyfileBytes: ByteArray? = null
@@ -376,8 +358,7 @@ class VetraVaultController(
             val sourceFile = if (localFile.isFile) {
                 localFile
             } else {
-                readWalStatus(prefs.activeVaultId)?.snapshotPath?.let(::File)?.takeIf { it.isFile }
-                    ?: return false
+                readWalStatus(prefs.activeVaultId)?.snapshotPath?.let(::File)?.takeIf { it.isFile } ?: return false
             }
             val keyfileUri = prefs.boundKeyfileUri
             if (!keyfileUri.isNullOrBlank()) {
@@ -386,12 +367,7 @@ class VetraVaultController(
             withContext(writeCoordinator.kdfDispatcher) {
                 writeCoordinator.withKdfLock {
                     vaultEngine.newCancelToken().use { token ->
-                        vaultEngine.verifyKdbxPasswordFromPath(
-                            ciphertextKdbxPath = sourceFile.absolutePath,
-                            passwordUtf8 = pwCopy,
-                            cancelToken = token,
-                            keyfileBytes = keyfileBytes,
-                        )
+                        vaultEngine.verifyKdbxPasswordFromPath(sourceFile.absolutePath, pwCopy, token, keyfileBytes)
                     }
                 }
             }
@@ -412,14 +388,8 @@ class VetraVaultController(
     }.getOrNull()
 
     internal fun sanitizeDisplayName(rawName: String?, fallback: String): String {
-        val cleaned = rawName
-            ?.substringAfterLast('/')
-            ?.substringAfterLast('\\')
-            ?.replace("..", "_")
-            ?.filter { ch -> ch.code > 0x1F && ch.code != 0x7F && ch != '/' && ch != '\\' }
-            ?.trim()
-            ?.take(128)
+        val cleaned = rawName?.substringAfterLast('/')?.substringAfterLast('\\')?.replace("..", "_")
+            ?.filter { ch -> ch.code > 0x1F && ch.code != 0x7F && ch != '/' && ch != '\\' }?.trim()?.take(128)
         return if (cleaned.isNullOrBlank()) fallback else cleaned
     }
-
 }

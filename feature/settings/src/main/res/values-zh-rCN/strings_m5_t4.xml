@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 设置页 M5-T4 搜索与入口 -->
+    <string name="m5_t4_settings_search_hint">搜索设置、底栏、权限、同步、回收站…</string>
+    <string name="m5_t4_settings_search_clear">清除搜索</string>
+    <string name="m5_t4_settings_search_empty">未找到与「%1$s」匹配的设置项</string>
+    <string name="m5_t4_settings_dock_title">自定义底栏模块</string>
+    <string name="m5_t4_settings_dock_desc">已启用 %1$d 个标签 · 自由开关与调整顺序</string>
+    <string name="m5_t4_settings_permissions_title">分组权限与能力诊断</string>
+    <string name="m5_t4_settings_permissions_desc">自动填充、通行密钥、通知、SAF 持久授权、电池、生物识别</string>
+    <string name="m5_t4_settings_recycle_bin_title">回收站管理与保留周期</string>
+    <string name="m5_t4_settings_recycle_bin_desc">已删除条目将在 %1$d 天后自动清理</string>
+    <string name="m5_t4_settings_immediate_flush_title">跨端变更立即刷盘</string>
+    <string name="m5_t4_settings_immediate_flush_desc">修改条目后立即写入 SAF 文件，减少多端同步延迟</string>
+    <string name="m5_t4_settings_rerun_onboarding_title">重新运行初始化向导</string>
+    <string name="m5_t4_settings_rerun_onboarding_desc">重新配置场景预设、底栏模块、解锁安全与主题外观</string>
+
+    <!-- 底栏定制面板 -->
+    <string name="m5_t4_dock_sheet_title">自定义底栏</string>
+    <string name="m5_t4_dock_sheet_subtitle">自由开关并排序底部导航模块，密码库与设置默认常驻防迷失。</string>
+    <string name="m5_t4_dock_preview_label">当前底栏预览（%1$d 项）</string>
+    <string name="m5_t4_dock_required_badge">必选常驻</string>
+    <string name="m5_t4_dock_move_up">上移</string>
+    <string name="m5_t4_dock_move_down">下移</string>
+    <string name="m5_t4_dock_reset_default">恢复默认</string>
+    <string name="m5_t4_dock_save">应用底栏</string>
+    <string name="m5_t4_dock_mod_vault">密码库</string>
+    <string name="m5_t4_dock_mod_vault_desc">账号密码与分组目录</string>
+    <string name="m5_t4_dock_mod_authenticator">验证器</string>
+    <string name="m5_t4_dock_mod_authenticator_desc">TOTP/HOTP 两步验证码</string>
+    <string name="m5_t4_dock_mod_steam">Steam 令牌</string>
+    <string name="m5_t4_dock_mod_steam_desc">Steam 手机令牌与交易确认</string>
+    <string name="m5_t4_dock_mod_wallet">卡包</string>
+    <string name="m5_t4_dock_mod_wallet_desc">银行卡与证件信息</string>
+    <string name="m5_t4_dock_mod_notes">安全笔记</string>
+    <string name="m5_t4_dock_mod_notes_desc">加密 Markdown 笔记与恢复码</string>
+    <string name="m5_t4_dock_mod_passkey">通行密钥</string>
+    <string name="m5_t4_dock_mod_passkey_desc">WebAuthn 通行密钥与硬件安全密钥</string>
+    <string name="m5_t4_dock_mod_tools">工具箱</string>
+    <string name="m5_t4_dock_mod_tools_desc">生成器、安全体检、去重与灾难恢复</string>
+    <string name="m5_t4_dock_mod_settings">设置</string>
+    <string name="m5_t4_dock_mod_settings_desc">外观、安全守卫、同步与诊断</string>
+
+    <!-- 7步快速初始化向导 -->
+    <string name="m5_t4_onboarding_step_counter">第 %1$d / %2$d 步</string>
+    <string name="m5_t4_onboarding_skip">跳过</string>
+    <string name="m5_t4_onboarding_prev">上一步</string>
+    <string name="m5_t4_onboarding_next">下一步</string>
+    <string name="m5_t4_onboarding_finish">进入密码库</string>
+
+    <string name="m5_t4_onboarding_s1_title">欢迎使用 Vetra</string>
+    <string name="m5_t4_onboarding_s1_body">离线优先的零知识 KeePass KDBX4 密码管理器。主密码永不离开设备，采用 Argon2id 抗暴力破解与开放格式存储。</string>
+    <string name="m5_t4_onboarding_s1_p1">纯本地 KDBX4 加密，零云端锁定与零遥测</string>
+    <string name="m5_t4_onboarding_s1_p2">StrongBox / TEE 硬件级生物识别密钥封装</string>
+    <string name="m5_t4_onboarding_s1_p3">直连 SAF，兼容 WebDAV、Syncthing 与网盘同步</string>
+
+    <string name="m5_t4_onboarding_s2_title">选择场景布局预设</string>
+    <string name="m5_t4_onboarding_s2_body">根据日常使用场景快速匹配底栏与列表密度，后续可随时在设置中微调。</string>
+    <string name="m5_t4_preset_standard">标准全能</string>
+    <string name="m5_t4_preset_standard_desc">密码库、验证器、Steam、工具、设置 · 舒适密度</string>
+    <string name="m5_t4_preset_minimal">极简密码</string>
+    <string name="m5_t4_preset_minimal_desc">仅保留密码库与设置 · 紧凑高密度列表</string>
+    <string name="m5_t4_preset_gaming">游戏安全</string>
+    <string name="m5_t4_preset_gaming_desc">密码库、验证器、Steam、通行密钥、设置 · 按分类分组</string>
+    <string name="m5_t4_preset_wallet">卡包笔记</string>
+    <string name="m5_t4_preset_wallet_desc">密码库、卡包、笔记、工具、设置 · 按分类分组</string>
+    <string name="m5_t4_onboarding_preview_title">实时布局预览</string>
+
+    <string name="m5_t4_onboarding_s3_title">底栏模块定制预览</string>
+    <string name="m5_t4_onboarding_s3_body">点击开关自由增减底部导航标签，密码库与设置保持常驻。</string>
+
+    <string name="m5_t4_onboarding_s4_title">解锁与生物识别安全</string>
+    <string name="m5_t4_onboarding_s4_body">开启硬件级生物识别以便日常秒开密码库，同时始终保留主密码最高控制权。</string>
+    <string name="m5_t4_onboarding_s4_toggle">启动时自动呼出生物识别解锁</string>
+    <string name="m5_t4_onboarding_s4_toggle_desc">密码库处于锁定状态时自动请求指纹或面容验证</string>
+
+    <string name="m5_t4_onboarding_s5_title">自动填充与通行密钥</string>
+    <string name="m5_t4_onboarding_s5_body">在系统设置中启用 Android 自动填充与凭据管理器，即可在应用和浏览器中一键填充密码、TOTP 与 Passkey。</string>
+    <string name="m5_t4_onboarding_s5_autofill_btn">前往自动填充设置</string>
+    <string name="m5_t4_onboarding_s5_passkey_btn">前往凭据管理器设置</string>
+
+    <string name="m5_t4_onboarding_s6_title">主题外观与触觉动效</string>
+    <string name="m5_t4_onboarding_s6_body">设定深浅色模式、触觉反馈强度以及减弱动态效果偏好。</string>
+    <string name="m5_t4_onboarding_s6_theme">主题模式</string>
+    <string name="m5_t4_onboarding_s6_haptics">触觉反馈强度</string>
+    <string name="m5_t4_onboarding_s6_reduce_motion">减弱动态效果</string>
+    <string name="m5_t4_onboarding_s6_reduce_motion_desc">降低弹簧过渡与界面动效幅度</string>
+
+    <string name="m5_t4_onboarding_s7_title">配置完成，准备进入密码库</string>
+    <string name="m5_t4_onboarding_s7_body">你的专属布局与安全偏好将在本地持久保存，随时可在设置中修改。</string>
+    <string name="m5_t4_onboarding_summary_preset">已选预设：%1$s</string>
+    <string name="m5_t4_onboarding_summary_dock">底栏模块数：%1$d 项</string>
+    <string name="m5_t4_onboarding_summary_density">列表密度：%1$s</string>
+
+    <!-- 分组权限诊断页 -->
+    <string name="m5_t4_perm_screen_title">权限与能力诊断</string>
+    <string name="m5_t4_perm_back">返回</string>
+    <string name="m5_t4_perm_refresh">刷新状态</string>
+    <string name="m5_t4_perm_summary_ready">已就绪 %1$d / %2$d 项检测</string>
+    <string name="m5_t4_perm_status_ok">已就绪</string>
+    <string name="m5_t4_perm_status_action">待配置</string>
+    <string name="m5_t4_perm_status_unavailable">硬件不支持</string>
+    <string name="m5_t4_perm_group_credentials">凭据与填充</string>
+    <string name="m5_t4_perm_group_notifications">通知与常驻提醒</string>
+    <string name="m5_t4_perm_group_storage">存储与后台同步</string>
+    <string name="m5_t4_perm_group_hardware">生物识别与硬件安全</string>
+    <string name="m5_t4_perm_autofill_title">Android 自动填充服务</string>
+    <string name="m5_t4_perm_autofill_ok">Vetra 已设为当前系统自动填充服务</string>
+    <string name="m5_t4_perm_autofill_needed">请在系统自动填充设置中启用 Vetra</string>
+    <string name="m5_t4_perm_credman_title">凭据管理器（通行密钥）</string>
+    <string name="m5_t4_perm_credman_ok">系统支持 Android 14+ 凭据管理器</string>
+    <string name="m5_t4_perm_credman_needed">需 Android 14+ 并在系统中勾选 Vetra</string>
+    <string name="m5_t4_perm_notif_title">系统通知权限</string>
+    <string name="m5_t4_perm_notif_ok">已允许锁定提醒与验证码通知</string>
+    <string name="m5_t4_perm_notif_needed">开启通知以接收实时验证码与同步状态</string>
+    <string name="m5_t4_perm_live_title">实时活动 / 常驻验证码提醒</string>
+    <string name="m5_t4_perm_live_ok">已具备常驻倒计时提醒条件</string>
+    <string name="m5_t4_perm_live_needed">需先开启系统通知权限</string>
+    <string name="m5_t4_perm_saf_title">SAF 持久文件授权</string>
+    <string name="m5_t4_perm_saf_ok">已持有外部 KDBX 文件的持久读写权限</string>
+    <string name="m5_t4_perm_saf_needed">尚未绑定外部 SAF 密码库文件</string>
+    <string name="m5_t4_perm_battery_title">电池优化白名单</string>
+    <string name="m5_t4_perm_battery_ok">已允许无限制后台同步与安全刷盘</string>
+    <string name="m5_t4_perm_battery_needed">建议忽略电池优化以保障后台 SAF 同步</string>
+    <string name="m5_t4_perm_bio_title">生物识别硬件与录入</string>
+    <string name="m5_t4_perm_bio_ok">强生物识别传感器可用且已录入凭据</string>
+    <string name="m5_t4_perm_bio_needed">请在系统安全设置中录入指纹或面容</string>
+    <string name="m5_t4_perm_bio_unavail">未检测到可用的生物识别硬件</string>
+    <string name="m5_t4_perm_nfc_title">NFC 硬件安全密钥</string>
+    <string name="m5_t4_perm_nfc_ok">NFC 已开启，支持触碰 FIDO2 / YubiKey</string>
+    <string name="m5_t4_perm_nfc_needed">请在系统设置中开启 NFC</string>
+    <string name="m5_t4_perm_nfc_unavail">当前设备不包含 NFC 硬件</string>
+    <string name="m5_t4_perm_usb_title">USB OTG 安全密钥</string>
+    <string name="m5_t4_perm_usb_ok">支持 USB Host 模式连接 FIDO2 / CTAP2 密钥</string>
+    <string name="m5_t4_perm_usb_unavail">设备未声明 USB Host 能力</string>
+    <string name="m5_t4_perm_open_settings">前往设置</string>
+    <string name="m5_t4_perm_rebind_saf">绑定密码库</string>
+</resources>

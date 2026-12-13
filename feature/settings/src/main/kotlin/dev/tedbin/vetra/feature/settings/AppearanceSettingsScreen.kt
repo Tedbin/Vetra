@@ -1,0 +1,339 @@
+package dev.tedbin.vetra.feature.settings
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraHapticsLevel
+import dev.tedbin.vetra.core.designsystem.VetraAmbientBackdrop
+import dev.tedbin.vetra.core.designsystem.VetraCatppuccinFlavor
+import dev.tedbin.vetra.core.designsystem.VetraColorPalette
+import dev.tedbin.vetra.core.designsystem.VetraGlassState
+import dev.tedbin.vetra.core.designsystem.VetraHapticIntent
+import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
+import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraSeedColor
+import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
+import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.designsystem.VetraUiScale
+import dev.tedbin.vetra.core.designsystem.performVetraHaptic
+import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
+
+@Composable
+fun AppearanceSettingsScreen(
+    themeMode: VetraThemeMode,
+    amoledBlack: Boolean,
+    colorPalette: VetraColorPalette,
+    glassEffectEnabled: Boolean,
+    languageTag: String,
+    faviconFetchEnabled: Boolean,
+    onThemeModeChanged: (VetraThemeMode) -> Unit,
+    onAmoledBlackChanged: (Boolean) -> Unit,
+    onColorPaletteChanged: (VetraColorPalette) -> Unit,
+    onGlassEffectChanged: (Boolean) -> Unit,
+    onLanguageTagChanged: (String) -> Unit,
+    onFaviconFetchChanged: (Boolean) -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    seedColor: VetraSeedColor? = null,
+    onSeedColorChanged: (VetraSeedColor?) -> Unit = {},
+    catppuccinFlavor: VetraCatppuccinFlavor? = null,
+    onCatppuccinFlavorChanged: (VetraCatppuccinFlavor?) -> Unit = {},
+    uiScale: VetraUiScale = VetraUiScale.STANDARD,
+    onUiScaleChanged: (VetraUiScale) -> Unit = {},
+    hapticsLevel: VetraHapticsLevel = LocalVetraHapticsLevel.current,
+    onHapticsLevelChanged: (VetraHapticsLevel) -> Unit = {},
+    reduceMotion: Boolean = false,
+    onReduceMotionChanged: (Boolean) -> Unit = {},
+    glassState: VetraGlassState = rememberVetraGlassState(),
+) {
+    VetraAmbientBackdrop(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            VetraSimpleGlassTopBar(
+                glassState = glassState,
+                title = stringResource(R.string.appearance_screen_title),
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = VetraIcons.Back,
+                            contentDescription = stringResource(R.string.appearance_back),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                },
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                AppearanceSettingsContent(
+                    themeMode = themeMode,
+                    amoledBlack = amoledBlack,
+                    colorPalette = colorPalette,
+                    glassEffectEnabled = glassEffectEnabled,
+                    languageTag = languageTag,
+                    faviconFetchEnabled = faviconFetchEnabled,
+                    seedColor = seedColor,
+                    catppuccinFlavor = catppuccinFlavor,
+                    uiScale = uiScale,
+                    hapticsLevel = hapticsLevel,
+                    reduceMotion = reduceMotion,
+                    onThemeModeChanged = onThemeModeChanged,
+                    onAmoledBlackChanged = onAmoledBlackChanged,
+                    onColorPaletteChanged = onColorPaletteChanged,
+                    onSeedColorChanged = onSeedColorChanged,
+                    onCatppuccinFlavorChanged = onCatppuccinFlavorChanged,
+                    onUiScaleChanged = onUiScaleChanged,
+                    onHapticsLevelChanged = onHapticsLevelChanged,
+                    onReduceMotionChanged = onReduceMotionChanged,
+                    onGlassEffectChanged = onGlassEffectChanged,
+                    onLanguageTagChanged = onLanguageTagChanged,
+                    onFaviconFetchChanged = onFaviconFetchChanged,
+                )
+                Spacer(modifier = Modifier.navigationBarsPadding().height(16.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AppearanceSettingsContent(
+    themeMode: VetraThemeMode,
+    amoledBlack: Boolean,
+    colorPalette: VetraColorPalette,
+    glassEffectEnabled: Boolean,
+    languageTag: String,
+    faviconFetchEnabled: Boolean,
+    seedColor: VetraSeedColor?,
+    catppuccinFlavor: VetraCatppuccinFlavor?,
+    uiScale: VetraUiScale,
+    hapticsLevel: VetraHapticsLevel,
+    reduceMotion: Boolean,
+    onThemeModeChanged: (VetraThemeMode) -> Unit,
+    onAmoledBlackChanged: (Boolean) -> Unit,
+    onColorPaletteChanged: (VetraColorPalette) -> Unit,
+    onSeedColorChanged: (VetraSeedColor?) -> Unit,
+    onCatppuccinFlavorChanged: (VetraCatppuccinFlavor?) -> Unit,
+    onUiScaleChanged: (VetraUiScale) -> Unit,
+    onHapticsLevelChanged: (VetraHapticsLevel) -> Unit,
+    onReduceMotionChanged: (Boolean) -> Unit,
+    onGlassEffectChanged: (Boolean) -> Unit,
+    onLanguageTagChanged: (String) -> Unit,
+    onFaviconFetchChanged: (Boolean) -> Unit,
+) {
+    val view = LocalView.current
+    val scheme = MaterialTheme.colorScheme
+
+    AppearanceDualPreviewRow(
+        colorPalette = colorPalette,
+        catppuccinFlavor = catppuccinFlavor,
+        seedColor = seedColor,
+        oledPureBlack = amoledBlack,
+    )
+
+    Text(
+        text = stringResource(R.string.settings_theme_mode),
+        style = MaterialTheme.typography.labelLarge,
+        color = scheme.primary,
+    )
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(
+            VetraThemeMode.SYSTEM to R.string.settings_theme_system,
+            VetraThemeMode.LIGHT to R.string.settings_theme_light,
+            VetraThemeMode.DARK to R.string.settings_theme_dark,
+        ).forEach { (mode, labelRes) ->
+            FilterChip(
+                selected = themeMode == mode,
+                onClick = {
+                    performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                    onThemeModeChanged(mode)
+                },
+                label = { Text(stringResource(labelRes)) },
+            )
+        }
+    }
+
+    AppearanceToggleRow(
+        title = stringResource(R.string.settings_amoled_black),
+        subtitle = stringResource(R.string.settings_amoled_black_desc),
+        checked = amoledBlack,
+        onCheckedChange = onAmoledBlackChanged,
+    )
+
+    AppearanceSeedColorSelector(
+        selectedSeed = seedColor,
+        onSelectSeed = { seed ->
+            performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+            onSeedColorChanged(seed)
+        },
+    )
+
+    AppearancePaletteGrid(
+        selectedPalette = colorPalette,
+        selectedCatppuccin = catppuccinFlavor,
+        selectedSeed = seedColor,
+        oledPureBlack = amoledBlack,
+        onSelectPalette = { palette ->
+            performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+            onCatppuccinFlavorChanged(null)
+            onColorPaletteChanged(palette)
+        },
+        onSelectCatppuccin = { flavor ->
+            performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+            onCatppuccinFlavorChanged(flavor)
+        },
+    )
+
+    Text(
+        text = stringResource(R.string.appearance_ui_scale),
+        style = MaterialTheme.typography.labelLarge,
+        color = scheme.primary,
+    )
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        VetraUiScale.entries.forEachIndexed { idx, scale ->
+            SegmentedButton(
+                selected = uiScale == scale,
+                onClick = {
+                    performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                    onUiScaleChanged(scale)
+                },
+                shape = SegmentedButtonDefaults.itemShape(index = idx, count = VetraUiScale.entries.size),
+                label = { Text(scale.percentLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+    }
+
+    Text(
+        text = stringResource(R.string.appearance_haptics_level),
+        style = MaterialTheme.typography.labelLarge,
+        color = scheme.primary,
+    )
+    val hapticsOptions = listOf(
+        VetraHapticsLevel.OFF to R.string.appearance_haptics_off,
+        VetraHapticsLevel.LIGHT to R.string.appearance_haptics_light,
+        VetraHapticsLevel.STRONG to R.string.appearance_haptics_strong,
+    )
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        hapticsOptions.forEachIndexed { idx, (level, labelRes) ->
+            SegmentedButton(
+                selected = hapticsLevel == level,
+                onClick = {
+                    performVetraHaptic(view, level, VetraHapticIntent.SEGMENT_TICK)
+                    onHapticsLevelChanged(level)
+                },
+                shape = SegmentedButtonDefaults.itemShape(index = idx, count = hapticsOptions.size),
+                label = { Text(stringResource(labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+    }
+
+    AppearanceToggleRow(
+        title = stringResource(R.string.appearance_reduce_motion),
+        subtitle = stringResource(R.string.appearance_reduce_motion_desc),
+        checked = reduceMotion,
+        onCheckedChange = onReduceMotionChanged,
+    )
+
+    AppearanceToggleRow(
+        title = stringResource(R.string.settings_glass_effect),
+        subtitle = stringResource(R.string.settings_glass_effect_desc),
+        checked = glassEffectEnabled,
+        onCheckedChange = onGlassEffectChanged,
+    )
+
+    Text(
+        text = stringResource(R.string.settings_language),
+        style = MaterialTheme.typography.labelLarge,
+        color = scheme.primary,
+    )
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(
+            "" to R.string.settings_language_system,
+            "en" to R.string.settings_language_en,
+            "zh-CN" to R.string.settings_language_zh,
+            "ar" to R.string.settings_language_ar,
+        ).forEach { (tag, labelRes) ->
+            FilterChip(
+                selected = languageTag.equals(tag, ignoreCase = true),
+                onClick = {
+                    performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                    onLanguageTagChanged(tag)
+                },
+                label = { Text(stringResource(labelRes)) },
+            )
+        }
+    }
+
+    AppearanceToggleRow(
+        title = stringResource(R.string.settings_favicon_fetch),
+        subtitle = stringResource(R.string.settings_favicon_fetch_desc),
+        checked = faviconFetchEnabled,
+        onCheckedChange = onFaviconFetchChanged,
+    )
+}
+
+@Composable
+internal fun AppearanceToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}

@@ -55,6 +55,7 @@ fun EntryDetailScreen(
     onPreviewAttachment: (entryUuid: String, attachmentName: String) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    heroModifier: Modifier = Modifier,
     clipboardClearDelaySec: Int = 30,
 ) {
     val context = LocalContext.current
@@ -97,16 +98,8 @@ fun EntryDetailScreen(
 
     LaunchedEffect(state.pendingUndoTrash) {
         if (state.pendingUndoTrash) {
-            val result = snackbarHostState.showSnackbar(
-                message = trashedMsg,
-                actionLabel = undoLabel,
-                duration = SnackbarDuration.Short,
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                onEvent(EntryDetailEvent.RestoreFromRecycleBin)
-            } else {
-                onEvent(EntryDetailEvent.ConfirmTrashLeave)
-            }
+            val result = snackbarHostState.showSnackbar(trashedMsg, undoLabel, duration = SnackbarDuration.Short)
+            onEvent(if (result == SnackbarResult.ActionPerformed) EntryDetailEvent.RestoreFromRecycleBin else EntryDetailEvent.ConfirmTrashLeave)
         }
     }
 
@@ -213,7 +206,7 @@ fun EntryDetailScreen(
             val kind = detail.summary.kind
             val groupName = state.groups.firstOrNull { it.uuid == detail.summary.groupUuid }?.name
                 ?: stringResource(R.string.vault_group_root)
-            Box(modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
+            Box(modifier = heroModifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
                 EntryDetailHeroCard(
                     detail = detail,
                     groupName = groupName,
@@ -388,12 +381,20 @@ fun EntryDetailScreen(
                 onPreviewAttachment = onPreviewAttachment,
                 onDeleteAttachment = { pendingDeleteAttachmentName = it },
             )
-            EntryDetailHistorySection(
+            EntryHistoryTimelineSection(
                 detail = detail,
+                previewingHistory = state.previewingHistory,
+                historyPasswordChanged = state.historyPasswordChanged,
+                revealedHistoryPassword = state.revealedHistoryPassword,
+                revealedCurrentPassword = state.revealedPassword,
+                isScreenRecordingActive = isScreenRecordingActive,
                 isBusy = state.isBusy,
                 isReadOnly = state.isReadOnlyLegacyKdbx3,
                 onPreviewHistory = { onEvent(EntryDetailEvent.PreviewHistory(it)) },
+                onDismissPreview = { onEvent(EntryDetailEvent.DismissHistoryPreview) },
+                onToggleRevealHistoryPassword = { onEvent(EntryDetailEvent.ToggleRevealHistoryPassword(it)) },
                 onRestoreHistory = { onEvent(EntryDetailEvent.RestoreHistory(it)) },
+                onSaveAsNewEntry = { onEvent(EntryDetailEvent.SaveHistoryAsNewEntry(it)) },
             )
             Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp))
         }
@@ -419,7 +420,7 @@ fun EntryDetailScreen(
     }
 
     EntryDetailDialogs(
-        previewingHistory = state.previewingHistory,
+        previewingHistory = null,
         showMoveGroupDialog = showMoveGroupDialog && detail != null,
         showPermanentDeleteDialog = showPermanentDeleteDialog && detail != null,
         entryTitle = detail?.summary?.title.orEmpty(),

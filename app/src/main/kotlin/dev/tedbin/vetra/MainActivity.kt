@@ -19,9 +19,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import dev.tedbin.vetra.core.designsystem.VetraCatppuccinFlavor
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
+import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
+import dev.tedbin.vetra.core.designsystem.VetraSeedColor
 import dev.tedbin.vetra.core.designsystem.VetraTheme
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.designsystem.VetraUiScale
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.DiagnosticCategory
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
@@ -58,7 +62,7 @@ class MainActivity(
         activity = this,
         vetraAppProvider = { vetraApp },
         controllerProvider = { controller },
-        onPrefsUpdated = { prefsState.value = controller.prefsStore.read() },
+        onPrefsUpdated = { refreshPrefs() },
         onResetHighMemoryAck = { highMemoryAcknowledged = false },
         onUnlockBusyChanged = { isUnlockingState.value = it },
         onUnlockError = { unlockErrorState.value = it },
@@ -74,7 +78,8 @@ class MainActivity(
 
         vetraApp = application as VetraApplication
         controller = vetraApp.vaultController
-        prefsState.value = controller.prefsStore.read()
+        refreshPrefs()
+        controller.syncCoordinator.setImmediateFlushMode(prefsState.value.immediateFlushEnabled)
         controller.recordActiveVaultInRecent()
         docLaunchers.restorePersistedKeyfileIfBound()
         clipboardManager = SensitiveClipboardManager(applicationContext)
@@ -82,20 +87,23 @@ class MainActivity(
         applyScreenCaptureProtection(prefsState.value.screenCaptureProtectionEnabled, updateGuard = false)
         diagnosticLog.record(DiagnosticCategory.LIFECYCLE, "MainActivity created")
 
+        val m5Callbacks = createVetraM5Callbacks(controller, ::refreshPrefs, ::applyAppLanguage)
+
         setContent {
             val isScreenRecording by screenRecordingGuard.isScreenRecording.collectAsState()
             val prefs = prefsState.value
             val effectiveScreenRecording = prefs.screenCaptureProtectionEnabled && isScreenRecording
-            val themeMode = runCatching { VetraThemeMode.valueOf(prefs.themeMode) }
-                .getOrDefault(VetraThemeMode.SYSTEM)
-            val colorPalette = runCatching { VetraColorPalette.valueOf(prefs.colorPalette) }
-                .getOrDefault(VetraColorPalette.DYNAMIC_MONET)
 
             VetraTheme(
-                themeMode = themeMode,
+                themeMode = VetraThemeMode.fromStored(prefs.themeMode),
                 amoledBlack = prefs.amoledBlack,
-                colorPalette = colorPalette,
+                colorPalette = VetraColorPalette.fromStored(prefs.colorPalette),
                 glassEnabled = prefs.glassEffectEnabled,
+                seedColor = VetraSeedColor.fromStored(prefs.seedColorName),
+                catppuccinFlavor = VetraCatppuccinFlavor.fromStored(prefs.catppuccinFlavorName),
+                uiScale = VetraUiScale.fromStored("${prefs.uiScalePercent}%"),
+                hapticsLevel = VetraHapticsLevel.fromStored(prefs.hapticsLevelName),
+                reduceMotion = prefs.reduceMotionEnabled,
             ) {
                 VetraNavHost(
                     controller = controller,
@@ -111,11 +119,12 @@ class MainActivity(
                     settingsStatusMessage = settingsStatusState.value,
                     settingsErrorMessage = settingsErrorState.value,
                     settingsFeedbackNonce = settingsFeedbackNonce.intValue,
+                    m5Callbacks = m5Callbacks,
                     isUnlocking = isUnlockingState.value,
                     unlockError = unlockErrorState.value,
-                    onUnlockWithPassword = { chars -> handleUnlockWithPassword(chars) },
-                    onUnlockWithBiometric = { handleUnlockWithBiometric() },
-                    onCreateNewVault = { name, chars, preset -> handleCreateNewVault(name, chars, preset) },
+                    onUnlockWithPassword = ::handleUnlockWithPassword,
+                    onUnlockWithBiometric = ::handleUnlockWithBiometric,
+                    onCreateNewVault = ::handleCreateNewVault,
                     onPickKeyfile = { docLaunchers.launchPickKeyfile() },
                     onClearKeyfile = { docLaunchers.clearSelectedKeyfile(clearPersisted = true) },
                     onPickExternalKdbx = { docLaunchers.launchPickExternalKdbx() },
@@ -128,64 +137,41 @@ class MainActivity(
                             overrideDelayMs = prefsState.value.clipboardClearDelaySec * 1000L,
                         )
                     },
-                    onEnrollBiometric = { handleEnrollBiometric() },
-                    onDisableBiometric = { handleDisableBiometric() },
-                    onRekeyMasterPassword = { newChars, preset -> handleRekey(newChars, preset) },
+                    onEnrollBiometric = ::handleEnrollBiometric,
+                    onDisableBiometric = ::handleDisableBiometric,
+                    onRekeyMasterPassword = ::handleRekey,
                     onScreenCaptureProtectionChanged = { enabled ->
                         controller.prefsStore.updateScreenCaptureProtectionEnabled(enabled)
-                        prefsState.value = controller.prefsStore.read()
+                        refreshPrefs()
                         applyScreenCaptureProtection(enabled, updateGuard = true)
                     },
                     onClipboardDelayChanged = { sec ->
                         controller.prefsStore.updateClipboardClearDelaySec(sec)
-                        prefsState.value = controller.prefsStore.read()
+                        refreshPrefs()
                     },
                     onAutoLockTimeoutChanged = { sec ->
                         controller.prefsStore.updateAutoLockBackgroundTimeoutSec(sec)
-                        prefsState.value = controller.prefsStore.read()
-                    },
-                    onThemeModeChanged = { mode ->
-                        controller.prefsStore.updateAppearance(themeMode = mode.name)
-                        prefsState.value = controller.prefsStore.read()
-                    },
-                    onAmoledBlackChanged = { enabled ->
-                        controller.prefsStore.updateAppearance(amoledBlack = enabled)
-                        prefsState.value = controller.prefsStore.read()
-                    },
-                    onColorPaletteChanged = { palette ->
-                        controller.prefsStore.updateAppearance(colorPalette = palette.name)
-                        prefsState.value = controller.prefsStore.read()
-                    },
-                    onGlassEffectChanged = { enabled ->
-                        controller.prefsStore.updateAppearance(glassEffectEnabled = enabled)
-                        prefsState.value = controller.prefsStore.read()
-                    },
-                    onLanguageTagChanged = { tag -> applyAppLanguage(tag) },
-                    onFaviconFetchChanged = { enabled ->
-                        controller.prefsStore.updateFaviconFetchEnabled(enabled)
-                        prefsState.value = controller.prefsStore.read()
+                        refreshPrefs()
                     },
                     onAutofillSubdomainMatchChanged = { enabled ->
                         controller.prefsStore.updateAutofillRules(subdomainMatch = enabled)
-                        prefsState.value = controller.prefsStore.read()
+                        refreshPrefs()
                     },
                     onAutofillAutoCopyTotpChanged = { enabled ->
                         controller.prefsStore.updateAutofillRules(autoCopyTotp = enabled)
-                        prefsState.value = controller.prefsStore.read()
+                        refreshPrefs()
                     },
                     onAddExcludedAutofillPackage = { pkg ->
-                        val updated = prefsState.value.autofillExcludedPackages + pkg
-                        controller.prefsStore.updateAutofillRules(excludedPackages = updated)
-                        prefsState.value = controller.prefsStore.read()
+                        controller.prefsStore.updateAutofillRules(excludedPackages = prefsState.value.autofillExcludedPackages + pkg)
+                        refreshPrefs()
                         postSettingsStatus(getString(R.string.settings_feedback_excluded_added, pkg))
                     },
                     onRemoveExcludedAutofillPackage = { pkg ->
-                        val updated = prefsState.value.autofillExcludedPackages - pkg
-                        controller.prefsStore.updateAutofillRules(excludedPackages = updated)
-                        prefsState.value = controller.prefsStore.read()
+                        controller.prefsStore.updateAutofillRules(excludedPackages = prefsState.value.autofillExcludedPackages - pkg)
+                        refreshPrefs()
                     },
-                    onOpenAutofillSettings = { openSystemAutofillSettings() },
-                    onOpenCredentialProviderSettings = { openSystemCredentialProviderSettings() },
+                    onOpenAutofillSettings = ::openSystemAutofillSettings,
+                    onOpenCredentialProviderSettings = ::openSystemCredentialProviderSettings,
                     onImportCsv = { fmt -> docLaunchers.launchImportCsv(fmt) },
                     onExportStandardKdbx = { docLaunchers.launchExportStandardKdbx() },
                     onExportLocalSnapshot = { docLaunchers.launchExportLocalSnapshot() },
@@ -193,11 +179,10 @@ class MainActivity(
                     onAddAttachment = { uuid -> docLaunchers.launchAddAttachment(uuid) },
                     onPreviewAttachment = { uuid, name ->
                         lifecycleScope.launch {
-                            controller.issueAttachmentPreviewIntent(uuid, name)
-                                .onSuccess { viewIntent ->
-                                    vetraApp.suppressNextBackgroundLockOnce()
-                                    runCatching { startActivity(viewIntent) }.onFailure { vetraApp.clearBackgroundLockSuppression() }
-                                }
+                            controller.issueAttachmentPreviewIntent(uuid, name).onSuccess { viewIntent ->
+                                vetraApp.suppressNextBackgroundLockOnce()
+                                runCatching { startActivity(viewIntent) }.onFailure { vetraApp.clearBackgroundLockSuppression() }
+                            }
                         }
                     },
                     onImportSteamMaFile = { docLaunchers.launchImportSteamMaFile() },
@@ -207,6 +192,10 @@ class MainActivity(
                 )
             }
         }
+    }
+
+    private fun refreshPrefs() {
+        prefsState.value = controller.prefsStore.read()
     }
 
     override fun onStart() {
@@ -258,7 +247,8 @@ class MainActivity(
 
     private fun applyAppLanguage(languageTag: String) {
         controller.prefsStore.updateAppearance(languageTag = languageTag)
-        prefsState.value = controller.prefsStore.read()
+        controller.prefsStore.updateDisplayAndMotion(appLocaleTag = languageTag)
+        refreshPrefs()
         val localeManager = getSystemService(LocaleManager::class.java)
         if (localeManager != null) {
             localeManager.applicationLocales = if (languageTag.isBlank()) {
@@ -274,10 +264,7 @@ class MainActivity(
             isUnlockingState.value = true
             unlockErrorState.value = null
             controller.createNewVault(name, chars, docLaunchers.selectedKeyfileBytes, preset)
-                .onSuccess {
-                    prefsState.value = controller.prefsStore.read()
-                    docLaunchers.clearSelectedKeyfile()
-                }
+                .onSuccess { refreshPrefs(); docLaunchers.clearSelectedKeyfile() }
                 .onFailure { err -> unlockErrorState.value = err.message ?: getString(R.string.error_create_vault_failed) }
             isUnlockingState.value = false
         }
@@ -285,9 +272,7 @@ class MainActivity(
 
     private fun handleDisableBiometric() {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                controller.biometricKeyStore.clearSlot(prefsState.value.activeVaultId)
-            }
+            withContext(Dispatchers.IO) { controller.biometricKeyStore.clearSlot(prefsState.value.activeVaultId) }
             biometricRefreshNonce.intValue += 1
             postSettingsStatus(getString(R.string.settings_feedback_biometric_disabled))
         }
@@ -311,10 +296,7 @@ class MainActivity(
             isUnlockingState.value = true
             unlockErrorState.value = null
             when (val outcome = controller.unlockWithPassword(chars, docLaunchers.selectedKeyfileBytes, highMemoryAcknowledged)) {
-                UnlockOutcome.Success -> {
-                    highMemoryAcknowledged = false
-                    docLaunchers.clearSelectedKeyfile()
-                }
+                UnlockOutcome.Success -> { highMemoryAcknowledged = false; docLaunchers.clearSelectedKeyfile() }
                 is UnlockOutcome.HighMemoryWarning -> {
                     highMemoryAcknowledged = true
                     unlockErrorState.value = getString(R.string.error_high_memory_retry, outcome.reason)
@@ -352,10 +334,7 @@ class MainActivity(
         if (!capability.systemEnrolled) {
             vetraApp.suppressNextBackgroundLockOnce()
             val enrollIntent = Intent(Settings.ACTION_BIOMETRIC_ENROLL).apply {
-                putExtra(
-                    Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG,
-                )
+                putExtra(Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED, BiometricManager.Authenticators.BIOMETRIC_STRONG)
             }
             val launched = listOf(enrollIntent, Intent(Settings.ACTION_SECURITY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
                 .any { runCatching { startActivity(it); true }.getOrDefault(false) }
@@ -387,23 +366,13 @@ class MainActivity(
             return
         }
         vetraApp.suppressNextBackgroundLockOnce()
-        val requestIntent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
-            data = Uri.parse("package:$packageName")
-        }
+        val requestIntent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply { data = Uri.parse("package:$packageName") }
         val launched = runCatching {
-            if (requestIntent.resolveActivity(packageManager) != null) {
-                startActivity(requestIntent)
-                true
-            } else {
-                false
-            }
+            if (requestIntent.resolveActivity(packageManager) != null) { startActivity(requestIntent); true } else false
         }.getOrDefault(false)
         if (!launched) {
-            val fallbackLaunched = runCatching {
-                startActivity(Intent(Settings.ACTION_SETTINGS))
-                true
-            }.getOrDefault(false)
-            if (!fallbackLaunched) {
+            val fallback = runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)); true }.getOrDefault(false)
+            if (!fallback) {
                 vetraApp.clearBackgroundLockSuppression()
                 postSettingsError(getString(R.string.settings_feedback_system_settings_failed))
             }
@@ -419,12 +388,7 @@ class MainActivity(
         )
         val launched = intents.any { intent ->
             runCatching {
-                if (intent.resolveActivity(packageManager) != null) {
-                    startActivity(intent)
-                    true
-                } else {
-                    false
-                }
+                if (intent.resolveActivity(packageManager) != null) { startActivity(intent); true } else false
             }.getOrDefault(false)
         }
         if (!launched) {
@@ -437,7 +401,7 @@ class MainActivity(
         lifecycleScope.launch {
             controller.switchToRecentVault(vaultId)
                 .onSuccess {
-                    prefsState.value = controller.prefsStore.read()
+                    refreshPrefs()
                     docLaunchers.clearSelectedKeyfile(clearPersisted = false)
                     unlockErrorState.value = null
                     biometricRefreshNonce.intValue += 1

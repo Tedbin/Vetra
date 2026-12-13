@@ -1,6 +1,8 @@
 package dev.tedbin.vetra.core.navigation
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VetraNavigationTest {
@@ -16,10 +18,18 @@ class VetraNavigationTest {
     }
 
     @Test
-    fun sanitizeBackStackPreservesWalRecoveryWhenLockedAndLeavesStackUntouchedWhenUnlocked() {
+    fun sanitizeBackStackPreservesWalRecoveryAndOnboardingWhenLocked() {
         val walStack = mutableListOf<VetraRoute>(WalRecoveryKey("default"))
         sanitizeBackStackForLockState(walStack, isVaultUnlocked = false)
         assertEquals(listOf(WalRecoveryKey("default")), walStack)
+
+        val onboardingStack = mutableListOf<VetraRoute>(OnboardingKey)
+        sanitizeBackStackForLockState(onboardingStack, isVaultUnlocked = false)
+        assertEquals(listOf(OnboardingKey), onboardingStack)
+        assertFalse(OnboardingKey.requiresUnlockedVault)
+        assertTrue(RecycleBinKey.requiresUnlockedVault)
+        assertTrue(AppearanceKey.requiresUnlockedVault)
+        assertTrue(PermissionDiagnosticsKey.requiresUnlockedVault)
 
         val unlockedStack = mutableListOf<VetraRoute>(VaultListKey, SettingsKey)
         sanitizeBackStackForLockState(unlockedStack, isVaultUnlocked = true)
@@ -30,6 +40,7 @@ class VetraNavigationTest {
     fun routeTokenRoundTripPreservesOnlyOpaqueIds() {
         val routes = listOf(
             UnlockKey("target-1"),
+            OnboardingKey,
             VaultListKey,
             WalletCardsKey,
             SecureNotesKey,
@@ -40,6 +51,9 @@ class VetraNavigationTest {
             SteamKey,
             DedupKey,
             SettingsKey,
+            RecycleBinKey,
+            AppearanceKey,
+            PermissionDiagnosticsKey,
             WalRecoveryKey("default"),
         )
         for (route in routes) {
@@ -54,9 +68,12 @@ class VetraNavigationTest {
     }
 
     @Test
-    fun walletCardsAndSecureNotesMapToVaultTopLevelTab() {
+    fun routesMapToExpectedTopLevelTabs() {
         assertEquals(VetraTopLevelTab.VAULT, WalletCardsKey.toTopLevelTabOrNull())
         assertEquals(VetraTopLevelTab.VAULT, SecureNotesKey.toTopLevelTabOrNull())
         assertEquals(VetraTopLevelTab.AUTHENTICATOR, SteamKey.toTopLevelTabOrNull())
+        assertEquals(VetraTopLevelTab.SETTINGS, RecycleBinKey.toTopLevelTabOrNull())
+        assertEquals(VetraTopLevelTab.SETTINGS, AppearanceKey.toTopLevelTabOrNull())
+        assertEquals(VetraTopLevelTab.SETTINGS, PermissionDiagnosticsKey.toTopLevelTabOrNull())
     }
 }

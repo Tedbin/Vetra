@@ -12,10 +12,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -42,6 +45,11 @@ fun WalRecoveryScreen(
     onOverwriteLocalWithRemote: () -> Unit = {},
     onExportLocalSnapshot: () -> Unit,
     onBackClick: () -> Unit,
+    conflictItems: List<EntryConflictItem> = emptyList(),
+    onApplyMergedConflicts: (List<ResolvedEntryConflict>) -> Unit = {},
+    immediateFlushEnabled: Boolean = false,
+    onToggleImmediateFlush: (Boolean) -> Unit = {},
+    isScreenRecordingActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -127,6 +135,42 @@ fun WalRecoveryScreen(
                     }
                 }
             }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.m5_t2_immediate_flush_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.m5_t2_immediate_flush_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = immediateFlushEnabled,
+                    enabled = !state.isBusy,
+                    onCheckedChange = onToggleImmediateFlush,
+                )
+            }
+        }
+
+        if (conflictItems.isNotEmpty()) {
+            ConflictMergeCenter(
+                conflictItems = conflictItems,
+                onApplyMergedConflicts = onApplyMergedConflicts,
+                isScreenRecordingActive = isScreenRecordingActive,
+                isBusy = state.isBusy,
+            )
         }
     }
 }

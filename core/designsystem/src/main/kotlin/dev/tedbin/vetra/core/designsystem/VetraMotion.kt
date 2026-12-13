@@ -1,6 +1,5 @@
 package dev.tedbin.vetra.core.designsystem
 
-import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -37,40 +36,42 @@ val isVetraReducedMotionEnabled: Boolean
     get() = LocalVetraVisualPolicy.current.isReducedMotionEnabled
 
 /**
- * Semantic haptic feedback wrapper mapping high-frequency vault actions to
- * Android 15+ standard [HapticFeedbackConstants].
+ * Semantic haptic feedback wrapper routing all vault actions through [performVetraHaptic]
+ * so [VetraHapticsLevel.OFF] stays silent and LIGHT/STRONG apply tiered intensity globally.
  */
 class VetraHaptics internal constructor(
     private val view: View,
+    private val level: VetraHapticsLevel = VetraHapticsLevel.LIGHT,
 ) {
     /** Copy secret, unlock vault, or save entry. */
     fun confirm() {
-        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        performVetraHaptic(view, level, VetraHapticIntent.CONFIRM)
     }
 
     /** Wrong password, validation error, or rejected action. */
     fun reject() {
-        view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+        performVetraHaptic(view, level, VetraHapticIntent.REJECT)
     }
 
     /** Password generator length slider ticks, tab switches, or segmented switch changes. */
     fun segmentTick() {
-        view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK)
+        performVetraHaptic(view, level, VetraHapticIntent.SEGMENT_TICK)
     }
 
     /** Top-level tab switch or filter toggle. */
     fun tabSwitch() {
-        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        performVetraHaptic(view, level, VetraHapticIntent.SEGMENT_TICK)
     }
 
     /** Long-press multi-select activation. */
     fun longPress() {
-        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        performVetraHaptic(view, level, VetraHapticIntent.LONG_PRESS)
     }
 }
 
 @Composable
 fun rememberVetraHaptics(): VetraHaptics {
     val view = LocalView.current
-    return remember(view) { VetraHaptics(view) }
+    val level = LocalVetraHapticsLevel.current
+    return remember(view, level) { VetraHaptics(view, level) }
 }
