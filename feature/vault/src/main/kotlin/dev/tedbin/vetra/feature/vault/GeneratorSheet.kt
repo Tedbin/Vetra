@@ -261,7 +261,7 @@ fun GeneratorSheet(
                             },
                         ) {
                             Icon(
-                                imageVector = VetraActionIcons.Refresh,
+                                imageVector = VetraActionIcons.Sync,
                                 contentDescription = stringResource(R.string.gen_regenerate),
                                 modifier = Modifier.size(18.dp),
                             )
