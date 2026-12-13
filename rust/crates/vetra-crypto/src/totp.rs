@@ -94,7 +94,7 @@ pub fn encode_base32(data: &[u8]) -> Zeroizing<String> {
 
 fn decode_hex_bytes(input: &str) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
     let clean: String = input.chars().filter(|c| !c.is_whitespace()).collect();
-    if clean.is_empty() || clean.len() % 2 != 0 {
+    if clean.is_empty() || !clean.len().is_multiple_of(2) {
         return Err(CryptoError::InvalidInput("invalid hex OTP secret".to_owned()));
     }
     let mut out = Zeroizing::new(Vec::with_capacity(clean.len() / 2));
@@ -784,7 +784,7 @@ fn md5_digest(input: &[u8]) -> [u8; 16] {
     let mut c0: u32 = 0x98ba_dcfe;
     let mut d0: u32 = 0x1032_5476;
 
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut m = [0u32; 16];
         for (i, word) in m.iter_mut().enumerate() {
             let o = i * 4;
@@ -929,16 +929,18 @@ mod tests {
         m1.insert("TimeOtp-Length", "8");
         m1.insert("TimeOtp-Period", "30");
         m1.insert("TimeOtp-Algorithm", "HMAC-SHA-1");
-        let c1 = parse_keepass_entry_otp_fields(|k| m1.get(k).copied()).unwrap();
-        assert_eq!(generate_totp(&c1, 59, 0).unwrap().0, "94287082");
+        let c1 = parse_keepass_entry_otp_fields(|k| m1.get(k).copied())
+            .unwrap_or_else(|| panic!("TimeOtp-Secret should parse"));
+        assert_eq!(generate_totp(&c1, 59, 0).unwrap_or_else(|e| panic!("{e}")).0, "94287082");
 
         // TimeOtp-Secret-Base64
         let mut m2 = HashMap::new();
         let b64 = BASE64_STD.encode(b"12345678901234567890");
         m2.insert("TimeOtp-Secret-Base64", b64.as_str());
         m2.insert("TimeOtp-Length", "8");
-        let c2 = parse_keepass_entry_otp_fields(|k| m2.get(k).copied()).unwrap();
-        assert_eq!(generate_totp(&c2, 59, 0).unwrap().0, "94287082");
+        let c2 = parse_keepass_entry_otp_fields(|k| m2.get(k).copied())
+            .unwrap_or_else(|| panic!("TimeOtp-Secret-Base64 should parse"));
+        assert_eq!(generate_totp(&c2, 59, 0).unwrap_or_else(|e| panic!("{e}")).0, "94287082");
 
         // TimeOtp-Secret-Base32 + HMAC-SHA-256
         let mut m3 = HashMap::new();
@@ -946,20 +948,23 @@ mod tests {
         m3.insert("TimeOtp-Secret-Base32", b32.as_str());
         m3.insert("TimeOtp-Length", "8");
         m3.insert("TimeOtp-Algorithm", "HMAC-SHA-256");
-        let c3 = parse_keepass_entry_otp_fields(|k| m3.get(k).copied()).unwrap();
-        assert_eq!(generate_totp(&c3, 59, 0).unwrap().0, "46119246");
+        let c3 = parse_keepass_entry_otp_fields(|k| m3.get(k).copied())
+            .unwrap_or_else(|| panic!("TimeOtp-Secret-Base32 should parse"));
+        assert_eq!(generate_totp(&c3, 59, 0).unwrap_or_else(|e| panic!("{e}")).0, "46119246");
 
         // yaotp
         let ya = parse_otpauth_uri("otpauth://yaotp/Yandex:user?secret=JBSWY3DPEHPK3PXP&pin=1234")
-            .unwrap();
+            .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(ya.kind, OtpKind::Yandex);
         assert_eq!(ya.pin.as_str(), "1234");
-        assert_eq!(generate_totp(&ya, 1_700_000_000, 0).unwrap().0.len(), 8);
+        assert_eq!(generate_totp(&ya, 1_700_000_000, 0).unwrap_or_else(|e| panic!("{e}")).0.len(), 8);
 
         // motp (Monica TotpGenerator.kt digits-only parity)
-        let motp = parse_otpauth_uri("motp://Corp:alice?secret=deadbeef01234567&pin=1234").unwrap();
+        let motp = parse_otpauth_uri("motp://Corp:alice?secret=deadbeef01234567&pin=1234")
+            .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(motp.kind, OtpKind::Motp);
-        let (motp_code, period, _) = generate_totp(&motp, 1_700_000_000, 0).unwrap();
+        let (motp_code, period, _) =
+            generate_totp(&motp, 1_700_000_000, 0).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(period, 10);
         assert_eq!(motp_code.len(), 6);
         assert!(motp_code.chars().all(|c| c.is_ascii_digit()));
