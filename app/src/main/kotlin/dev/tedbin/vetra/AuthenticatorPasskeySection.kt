@@ -45,6 +45,7 @@ import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
+import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.PasskeyMatch
 import java.text.DateFormat
 import java.util.Date

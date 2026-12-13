@@ -54,7 +54,7 @@
     <string name="settings_apply_master_key">Apply New Master Key</string>
     <string name="settings_anti_surveillance_title">Anti-Surveillance &amp; Auto-Lock</string>
     <string name="settings_screen_recording_active">Screen Recording: ACTIVE (secrets masked)</string>
-    <string name="settings_screen_recording_armed">Screen Recording Shield: Armed (FLAG_SECURE)</string>
+    <string name="settings_screen_recording_armed">Screen Recording Shield: Armed</string>
     <string name="settings_clipboard_delay">Clipboard Auto-Clear</string>
     <string name="settings_autolock_timeout">Background Auto-Lock Timeout</string>
     <string name="settings_timeout_immediate">Immediate</string>
@@ -96,7 +96,7 @@
     <string name="settings_biometric_system_unenrolled">Hardware ready · Enroll fingerprint/face in Android Settings first</string>
     <string name="settings_biometric_open_system">Set Up in System</string>
     <string name="settings_screen_capture_title">Block Screenshots &amp; Recording</string>
-    <string name="settings_screen_capture_on_desc">Enabled (FLAG_SECURE): blocks screenshots, recording, and recents preview</string>
+    <string name="settings_screen_capture_on_desc">Enabled: blocks screenshots, recording, and recents preview</string>
     <string name="settings_screen_capture_off_desc">Disabled: screenshots and screen recording are currently allowed</string>
     <string name="settings_autofill_desc">Configure Vetra as your Android Autofill provider</string>
     <string name="settings_passkeys_desc">Manage Android Credential Provider &amp; Passkey sync</string>

@@ -82,6 +82,8 @@ internal fun AuthenticatorTabScreen(
     onOpenSteamGuard: () -> Unit,
     onOpenEntry: (String) -> Unit,
     onOpenCredentialProviderSettings: () -> Unit,
+    onBeforeLaunchExternalPicker: () -> Unit = {},
+    onExternalPickerLaunchFailed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptics = rememberVetraHaptics()

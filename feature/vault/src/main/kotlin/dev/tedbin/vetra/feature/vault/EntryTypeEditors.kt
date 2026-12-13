@@ -16,6 +16,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material3.Button
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Icon
@@ -368,6 +371,33 @@ internal fun EntryTotpQrInputRow(
                 imageVector = VetraIcons.QrCode,
                 contentDescription = stringResource(R.string.edit_scan_qr),
             )
+        }
+    }
+}
+
+@Composable
+internal fun EntryEditTopBar(
+    isEditing: Boolean,
+    isSaving: Boolean,
+    isLoadingExisting: Boolean,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilledTonalIconButton(enabled = !isSaving, onClick = onCancel) {
+            Icon(VetraIcons.Close, contentDescription = stringResource(R.string.edit_cancel))
+        }
+        Text(
+            text = stringResource(if (isEditing) R.string.edit_edit_entry else R.string.edit_new_entry),
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        Button(enabled = !isSaving && !isLoadingExisting, onClick = onSave) {
+            Text(stringResource(R.string.edit_save))
         }
     }
 }

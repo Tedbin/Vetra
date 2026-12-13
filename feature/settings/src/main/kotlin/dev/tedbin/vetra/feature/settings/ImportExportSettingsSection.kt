@@ -139,7 +139,7 @@ internal fun SettingsCsvImportRow(
             enabled = enabled,
             onClick = { onImportCsv(selectedFormat) },
         ) {
-            Text(stringResource(R.string.settings_import_csv_action, selectedFormat.name))
+            Text(stringResource(R.string.settings_import_csv_action, csvFormatDisplayName(selectedFormat)))
         }
     }
 }

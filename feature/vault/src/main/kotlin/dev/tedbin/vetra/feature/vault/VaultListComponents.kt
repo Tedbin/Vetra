@@ -299,7 +299,7 @@ internal fun VaultEntryRow(
                                 )
                             }
                         }
-                        if (entry.hasPasskey) VetraStatusPill(text = "Passkey")
+                        if (entry.hasPasskey) VetraStatusPill(text = stringResource(R.string.vault_kind_passkey))
                         if (entry.hasAttachments) VetraStatusPill(text = "📎")
                     }
                 }

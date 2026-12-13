@@ -54,7 +54,7 @@
     <string name="settings_apply_master_key">应用新主密钥</string>
     <string name="settings_anti_surveillance_title">防偷窥与自动锁库</string>
     <string name="settings_screen_recording_active">录屏状态：正在录屏（敏感内容已遮蔽）</string>
-    <string name="settings_screen_recording_armed">防录屏护盾：已启用（FLAG_SECURE）</string>
+    <string name="settings_screen_recording_armed">防录屏护盾：已启用</string>
     <string name="settings_clipboard_delay">剪贴板自动清空</string>
     <string name="settings_autolock_timeout">后台自动锁库超时</string>
     <string name="settings_timeout_immediate">立即锁库</string>
@@ -96,7 +96,7 @@
     <string name="settings_biometric_system_unenrolled">硬件就绪 · 请先在系统设置中录入指纹或人脸</string>
     <string name="settings_biometric_open_system">前往系统录入</string>
     <string name="settings_screen_capture_title">防截屏与防录屏</string>
-    <string name="settings_screen_capture_on_desc">已启用（FLAG_SECURE）：禁止截屏、录屏及最近任务预览</string>
+    <string name="settings_screen_capture_on_desc">已启用：禁止截屏、录屏及最近任务预览</string>
     <string name="settings_screen_capture_off_desc">已关闭：当前允许截屏与录屏，请留意隐私安全</string>
     <string name="settings_autofill_desc">将 Vetra 设为系统自动填充服务</string>
     <string name="settings_passkeys_desc">管理系统通行密钥（Passkey）凭据提供程序</string>

@@ -113,19 +113,22 @@ object VetraBiometricHelper {
                                     } finally {
                                         Arrays.fill(rawKey, 0.toByte())
                                     }
+                                }.onFailure {
+                                    keyStore.abortPendingEnrollment(vaultId)
                                 }
                             }
                             sealOutcome
                                 .onSuccess { onSuccess(prep.tier) }
                                 .onFailure { err ->
-                                    keyStore.abortPendingEnrollment(vaultId)
                                     onError(friendlyErrorMessage(activity, err))
                                 }
                         }
                     }
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                        keyStore.abortPendingEnrollment(vaultId)
+                        activity.lifecycleScope.launch(Dispatchers.IO) {
+                            keyStore.abortPendingEnrollment(vaultId)
+                        }
                         if (errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
                             errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
                             errorCode == BiometricPrompt.ERROR_CANCELED

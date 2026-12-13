@@ -91,7 +91,7 @@ fun EntryDetailScreen(
                             IconButtonDefaults.filledTonalIconButtonColors()
                         },
                     ) {
-                        Icon(VetraIcons.Star, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(VetraIcons.Star, contentDescription = stringResource(R.string.detail_toggle_favorite), modifier = Modifier.size(20.dp))
                     }
                     FilledTonalIconButton(onClick = { onEditClick(detail.summary.uuid) }) {
                         Icon(
@@ -151,7 +151,7 @@ fun EntryDetailScreen(
             return@Column
         }
 
-        val groupName = state.groups.firstOrNull { it.uuid == detail.summary.groupUuid }?.name ?: "Root"
+        val groupName = state.groups.firstOrNull { it.uuid == detail.summary.groupUuid }?.name ?: stringResource(R.string.vault_group_root)
         EntryDetailHeroCard(
             detail = detail,
             groupName = groupName,

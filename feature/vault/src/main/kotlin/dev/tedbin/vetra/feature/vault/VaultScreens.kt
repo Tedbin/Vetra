@@ -194,7 +194,7 @@ fun VaultListScreen(
                 trailingIcon = if (state.searchQuery.isNotEmpty()) {
                     {
                         IconButton(onClick = { onEvent(VaultListEvent.SearchQueryChanged("")) }) {
-                            Icon(VetraIcons.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(VetraIcons.Close, contentDescription = stringResource(R.string.vault_clear_search), modifier = Modifier.size(18.dp))
                         }
                     }
                 } else {

@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -60,6 +61,8 @@ fun EntryEditScreen(
     state: EntryEditUiState,
     onEvent: (EntryEditEvent) -> Unit,
     onCancelClick: () -> Unit,
+    onBeforeLaunchExternalPicker: () -> Unit = {},
+    onExternalPickerLaunchFailed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isLoadingExisting = existingEntryUuid != null && existingDetail == null
@@ -208,26 +211,13 @@ fun EntryEditScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilledTonalIconButton(
-                enabled = !state.isSaving,
-                onClick = { clearAllSecretStates(); onCancelClick() },
-            ) {
-                Icon(VetraIcons.Close, contentDescription = stringResource(R.string.edit_cancel))
-            }
-            Text(
-                text = stringResource(if (existingEntryUuid == null) R.string.edit_new_entry else R.string.edit_edit_entry),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-            Button(enabled = !state.isSaving && !isLoadingExisting, onClick = ::submitSave) {
-                Text(stringResource(R.string.edit_save))
-            }
-        }
+        EntryEditTopBar(
+            isEditing = existingEntryUuid != null,
+            isSaving = state.isSaving,
+            isLoadingExisting = isLoadingExisting,
+            onCancel = { clearAllSecretStates(); onCancelClick() },
+            onSave = ::submitSave,
+        )
 
         state.errorMessage?.let { err ->
             VaultBannerCard(

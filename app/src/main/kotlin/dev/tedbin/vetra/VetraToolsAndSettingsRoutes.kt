@@ -99,6 +99,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onOpenSteamGuard = { backStack.add(SteamKey) },
             onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
             onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
+            onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
+            onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
         )
     }
 
@@ -231,7 +233,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 diagRefreshTick += 1
             },
             onBackClick = if (backStack.size > 1) {
-                { backStack.removeAt(backStack.lastIndex) }
+                { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
             } else {
                 null
             },

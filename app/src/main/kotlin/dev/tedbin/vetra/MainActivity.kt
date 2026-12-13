@@ -194,7 +194,7 @@ class MainActivity(
                             controller.issueAttachmentPreviewIntent(uuid, name)
                                 .onSuccess { viewIntent ->
                                     vetraApp.suppressNextBackgroundLockOnce()
-                                    runCatching { startActivity(viewIntent) }
+                                    runCatching { startActivity(viewIntent) }.onFailure { vetraApp.clearBackgroundLockSuppression() }
                                 }
                         }
                     },

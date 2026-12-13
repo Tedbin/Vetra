@@ -89,6 +89,7 @@ class CredentialHardwareHostActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val prefs = VetraPreferencesStore(this).read()
         screenCaptureProtectionEnabled = prefs.screenCaptureProtectionEnabled
         if (screenCaptureProtectionEnabled) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -99,7 +100,6 @@ class CredentialHardwareHostActivity : ComponentActivity() {
         nfcAdapter = getSystemService(NfcManager::class.java)?.defaultAdapter
         statusText.value = getString(R.string.passkey_host_status_ready)
 
-        val prefs = VetraPreferencesStore(this).read()
         val themeMode = runCatching { VetraThemeMode.valueOf(prefs.themeMode) }.getOrDefault(VetraThemeMode.SYSTEM)
         val palette = runCatching { VetraColorPalette.valueOf(prefs.colorPalette) }.getOrDefault(VetraColorPalette.DYNAMIC_MONET)
 

@@ -218,7 +218,7 @@ internal fun SettingsSecuritySection(
                 ) {
                     listOf(
                         0 to stringResource(R.string.settings_timeout_immediate),
-                        30 to "30s",
+                        30 to stringResource(R.string.settings_seconds_format, 30),
                         60 to stringResource(R.string.settings_timeout_1m),
                         300 to stringResource(R.string.settings_timeout_5m),
                     ).forEach { (sec, label) ->

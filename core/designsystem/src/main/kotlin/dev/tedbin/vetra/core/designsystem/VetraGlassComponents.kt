@@ -279,7 +279,8 @@ fun VetraSheet(
         androidx.compose.foundation.layout.Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .imePadding(),
             content = content,
         )
     }

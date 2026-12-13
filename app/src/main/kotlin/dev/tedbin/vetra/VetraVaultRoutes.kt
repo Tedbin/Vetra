@@ -279,6 +279,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             state = editState,
             onEvent = { events.tryEmit(it) },
             onCancelClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+            onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
+            onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
         )
     }
 }

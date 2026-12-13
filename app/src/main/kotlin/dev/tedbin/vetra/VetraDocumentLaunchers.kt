@@ -236,6 +236,7 @@ class VetraDocumentLaunchers(
     private fun safeLaunch(action: () -> Unit) {
         vetraAppProvider().suppressNextBackgroundLockOnce()
         runCatching(action).onFailure { err ->
+            vetraAppProvider().clearBackgroundLockSuppression()
             onSettingsError(err.message ?: "Unable to open system file picker")
         }
     }

@@ -73,6 +73,7 @@ class AutofillPickerActivity : FragmentActivity() {
     private var screenCaptureProtectionEnabled: Boolean = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val prefs = VetraPreferencesStore(this).read()
         screenCaptureProtectionEnabled = prefs.screenCaptureProtectionEnabled
         if (screenCaptureProtectionEnabled) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -87,7 +88,6 @@ class AutofillPickerActivity : FragmentActivity() {
         passwordIds = intent.getParcelableArrayListExtra(EXTRA_PASSWORD_IDS, AutofillId::class.java).orEmpty()
         otpIds = intent.getParcelableArrayListExtra(EXTRA_OTP_IDS, AutofillId::class.java).orEmpty()
 
-        val prefs = VetraPreferencesStore(this).read()
         val themeMode = runCatching { VetraThemeMode.valueOf(prefs.themeMode) }.getOrDefault(VetraThemeMode.SYSTEM)
         val palette = runCatching { VetraColorPalette.valueOf(prefs.colorPalette) }.getOrDefault(VetraColorPalette.DYNAMIC_MONET)
         val targetDomain = targetWebDomain ?: targetPackage ?: "App"
