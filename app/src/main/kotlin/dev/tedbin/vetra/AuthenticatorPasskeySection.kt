@@ -21,10 +21,10 @@ import androidx.compose.runtime.Composable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import java.net.URLDecoder
-import dev.tedbin.vetra.core.vault.VaultHandle
-import dev.tedbin.vetra.core.vault.EntryKind
-import dev.tedbin.vetra.core.vault.EntryDraft
-import dev.tedbin.vetra.core.crypto.toZeroizableUtf8Bytes
+import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import dev.tedbin.vetra.core.model.EntryKind
+import dev.tedbin.vetra.core.model.EntryDraft
+import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf

@@ -353,7 +353,7 @@ internal fun AuthenticatorTabScreen(
                                         Text(
                                             text = displayCode.ifBlank { "••• •••" },
                                             style = VetraSecretTypography.otpHero,
-                                            color = if (isWarning) extendedColors.warning else MaterialTheme.colorScheme.primary,
+                                            color = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.primary,
                                         )
                                     }
                                     Column(
