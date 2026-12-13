@@ -276,7 +276,7 @@ class MainActivity(
                     prefsState.value = controller.prefsStore.read()
                     docLaunchers.clearSelectedKeyfile()
                 }
-                .onFailure { err -> unlockErrorState.value = err.message ?: "Create failed" }
+                .onFailure { err -> unlockErrorState.value = err.message ?: getString(R.string.error_create_vault_failed) }
             isUnlockingState.value = false
         }
     }
@@ -300,7 +300,7 @@ class MainActivity(
                     biometricRefreshNonce.intValue += 1
                     postSettingsStatus(getString(R.string.settings_feedback_rekey_success))
                 }
-                .onFailure { err -> postSettingsError(err.message ?: "Rekey failed") }
+                .onFailure { err -> postSettingsError(err.message ?: getString(R.string.error_rekey_failed)) }
         }
     }
 
@@ -315,7 +315,7 @@ class MainActivity(
                 }
                 is UnlockOutcome.HighMemoryWarning -> {
                     highMemoryAcknowledged = true
-                    unlockErrorState.value = "${outcome.reason}. Tap Unlock again to proceed."
+                    unlockErrorState.value = getString(R.string.error_high_memory_retry, outcome.reason)
                 }
                 is UnlockOutcome.Failure -> unlockErrorState.value = outcome.message
             }
@@ -344,7 +344,7 @@ class MainActivity(
     private fun handleEnrollBiometric() {
         val capability = VetraBiometricHelper.inspectDeviceCapability(this)
         if (!capability.hardwareAvailable) {
-            postSettingsError(capability.unavailableReason ?: "Biometric hardware unavailable")
+            postSettingsError(capability.unavailableReason ?: getString(R.string.biometric_err_hardware_unavailable))
             return
         }
         if (!capability.systemEnrolled) {
@@ -355,12 +355,13 @@ class MainActivity(
                     BiometricManager.Authenticators.BIOMETRIC_STRONG,
                 )
             }
-            runCatching { startActivity(enrollIntent) }
-                .onFailure {
-                    runCatching { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
-                        .onFailure { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
-                }
-            postSettingsStatus(getString(R.string.settings_feedback_biometric_enroll_system))
+            val launched = listOf(enrollIntent, Intent(Settings.ACTION_SECURITY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+                .any { runCatching { startActivity(it); true }.getOrDefault(false) }
+            if (launched) postSettingsStatus(getString(R.string.settings_feedback_biometric_enroll_system))
+            else {
+                vetraApp.clearBackgroundLockSuppression()
+                postSettingsError(getString(R.string.settings_feedback_system_settings_failed))
+            }
             return
         }
         val handle = sessionController.session.value?.vaultHandle ?: return
@@ -401,6 +402,7 @@ class MainActivity(
                 true
             }.getOrDefault(false)
             if (!fallbackLaunched) {
+                vetraApp.clearBackgroundLockSuppression()
                 postSettingsError(getString(R.string.settings_feedback_system_settings_failed))
             }
         }
@@ -424,6 +426,7 @@ class MainActivity(
             }.getOrDefault(false)
         }
         if (!launched) {
+            vetraApp.clearBackgroundLockSuppression()
             postSettingsError(getString(R.string.settings_feedback_system_settings_failed))
         }
     }

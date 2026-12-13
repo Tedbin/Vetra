@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
@@ -45,6 +49,7 @@ import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.contentEqualsConstantTime
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VaultUnlockScreen(
     glassState: VetraGlassState,
@@ -73,7 +78,9 @@ fun VaultUnlockScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
+                .displayCutoutPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 24.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -171,7 +178,10 @@ fun VaultUnlockScreen(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedButton(enabled = !isUnlocking, onClick = onPickVaultFile) {
                     Text(stringResource(R.string.unlock_open_external))
                 }
@@ -200,7 +210,11 @@ private fun CreateVaultDialog(
     onDismiss: () -> Unit,
     onConfirm: (vaultName: String, passwordChars: CharArray, kdfPreset: KdfPreset) -> Unit,
 ) {
-    var vaultName by remember { mutableStateOf("Personal Vault") }
+    val defaultVaultName = stringResource(R.string.unlock_default_vault_name)
+    val errNameRequired = stringResource(R.string.unlock_err_name_required)
+    val errPwRequired = stringResource(R.string.unlock_err_password_required)
+    val errPwMismatch = stringResource(R.string.unlock_err_password_mismatch)
+    var vaultName by remember { mutableStateOf(defaultVaultName) }
     var selectedPreset by remember { mutableStateOf(KdfPreset.Argon2idBalanced) }
     var localError by remember { mutableStateOf<String?>(null) }
     val pwState = remember { TextFieldState() }
@@ -229,7 +243,7 @@ private fun CreateVaultDialog(
                 )
                 VetraSecurePasswordField(
                     state = confirmState,
-                    label = stringResource(R.string.unlock_master_password),
+                    label = stringResource(R.string.unlock_confirm_master_password),
                     isScreenRecordingActive = isScreenRecordingActive,
                 )
                 Row(
@@ -240,7 +254,17 @@ private fun CreateVaultDialog(
                         FilterChip(
                             selected = selectedPreset == preset,
                             onClick = { selectedPreset = preset },
-                            label = { Text(preset.name.removePrefix("Argon2")) },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        when (preset) {
+                                            KdfPreset.Argon2idBalanced -> R.string.unlock_kdf_balanced
+                                            KdfPreset.Argon2idHigh -> R.string.unlock_kdf_high
+                                            KdfPreset.Argon2dCompat -> R.string.unlock_kdf_compat
+                                        },
+                                    ),
+                                )
+                            },
                         )
                     }
                 }
@@ -259,9 +283,9 @@ private fun CreateVaultDialog(
                     val pwSeq = pwState.text
                     val confirmSeq = confirmState.text
                     when {
-                        vaultName.isBlank() -> localError = "Vault name is required"
-                        pwSeq.isEmpty() -> localError = "Master password is required"
-                        !pwSeq.contentEqualsConstantTime(confirmSeq) -> localError = "Passwords do not match"
+                        vaultName.isBlank() -> localError = errNameRequired
+                        pwSeq.isEmpty() -> localError = errPwRequired
+                        !pwSeq.contentEqualsConstantTime(confirmSeq) -> localError = errPwMismatch
                         else -> {
                             val chars = pwSeq.toZeroizableCharArray()
                             pwState.clearText()

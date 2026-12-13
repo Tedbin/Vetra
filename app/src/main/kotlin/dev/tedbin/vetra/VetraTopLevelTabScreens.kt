@@ -1,6 +1,8 @@
 package dev.tedbin.vetra
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,19 +55,17 @@ import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.designsystem.formatOtpCode
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
-import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.model.PasskeyMatch
-import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.feature.vault.QrScannerSheet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.URLDecoder
 
 /**
  * Unified Authenticator & Passkey management tab:
@@ -90,8 +91,9 @@ internal fun AuthenticatorTabScreen(
     val passkeyDeletedMsg = stringResource(R.string.authenticator_passkey_deleted)
     val extendedColors = LocalVetraExtendedColors.current
 
-    var activeSegment by remember { mutableIntStateOf(0) } // 0 = TOTP/Steam, 1 = Passkeys
-    var filter by remember { mutableStateOf("ALL") }
+    var activeSegment by rememberSaveable { mutableIntStateOf(0) } // 0 = TOTP/Steam, 1 = Passkeys
+    var filter by rememberSaveable { mutableStateOf("ALL") }
+    var isImportingQr by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<EntrySummary>>(emptyList()) }
     var passkeys by remember { mutableStateOf<List<PasskeyMatch>>(emptyList()) }
     var otpByUuid by remember { mutableStateOf<Map<String, OtpCodeSnapshot>>(emptyMap()) }
@@ -103,13 +105,26 @@ internal fun AuthenticatorTabScreen(
     val isReadOnly = remember(handle) { runCatching { handle.isReadOnlyLegacyKdbx3() }.getOrDefault(false) }
 
     LaunchedEffect(handle, reloadNonce) {
-        withContext(Dispatchers.IO) {
-            entries = runCatching {
+        val (loadedEntries, loadedPasskeys) = withContext(Dispatchers.IO) {
+            val e = try {
                 handle.listEntries(includeRecycleBin = false)
                     .filter { it.hasTotp || it.kind == EntryKind.SteamGuard }
-            }.getOrDefault(emptyList())
-            passkeys = runCatching { handle.listAllPasskeys() }.getOrDefault(emptyList())
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val p = try {
+                handle.listAllPasskeys()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                emptyList()
+            }
+            e to p
         }
+        entries = loadedEntries
+        passkeys = loadedPasskeys
     }
 
     LaunchedEffect(handle, entries) {
@@ -142,75 +157,19 @@ internal fun AuthenticatorTabScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.authenticator_title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    val totalBadge = if (activeSegment == 0) entries.size else passkeys.size
-                    if (totalBadge > 0) {
-                        VetraStatusPill(text = "$totalBadge")
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (activeSegment == 0) {
-                        FilledTonalIconButton(
-                            onClick = {
-                                qrStatus = null
-                                qrError = null
-                                showQrSheet = true
-                            },
-                        ) {
-                            Icon(
-                                imageVector = VetraIcons.QrCode,
-                                contentDescription = stringResource(R.string.authenticator_import_qr),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        FilledTonalIconButton(onClick = onOpenSteamGuard) {
-                            Icon(
-                                imageVector = VetraIcons.Key,
-                                contentDescription = stringResource(R.string.authenticator_open_steam_guard),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    } else {
-                        FilledTonalIconButton(onClick = onOpenCredentialProviderSettings) {
-                            Icon(
-                                imageVector = VetraActionIcons.Tune,
-                                contentDescription = stringResource(R.string.authenticator_passkey_open_settings),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = activeSegment == 0,
-                    onClick = { activeSegment = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                ) {
-                    Text(stringResource(R.string.authenticator_segment_otp, entries.size))
-                }
-                SegmentedButton(
-                    selected = activeSegment == 1,
-                    onClick = { activeSegment = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                ) {
-                    Text(stringResource(R.string.authenticator_segment_passkeys, passkeys.size))
-                }
-            }
+            AuthenticatorHeaderAndSegments(
+                activeSegment = activeSegment,
+                otpCount = entries.size,
+                passkeyCount = passkeys.size,
+                onSelectSegment = { activeSegment = it },
+                onOpenSteamGuard = onOpenSteamGuard,
+                onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
+                onOpenQrScanner = {
+                    qrStatus = null
+                    qrError = null
+                    showQrSheet = true
+                },
+            )
 
             if (activeSegment == 1) {
                 AuthenticatorPasskeySection(
@@ -221,22 +180,35 @@ internal fun AuthenticatorTabScreen(
                     onDeletePasskey = { target ->
                         scope.launch {
                             isDeletingPasskey = true
-                            runCatching {
+                            val outcome = try {
                                 withContext(Dispatchers.IO) { handle.deletePasskey(target.entryUuid) }
                                 persistMutation()
                                 reloadNonce += 1
-                                snackbarHostState.showSnackbar(passkeyDeletedMsg)
-                            }.onFailure { err ->
-                                snackbarHostState.showSnackbar(err.message ?: "Delete failed")
+                                Result.success(Unit)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (err: Exception) {
+                                Result.failure(err)
+                            } finally {
+                                isDeletingPasskey = false
                             }
-                            isDeletingPasskey = false
+                            if (outcome.isSuccess) {
+                                snackbarHostState.showSnackbar(passkeyDeletedMsg)
+                            } else {
+                                snackbarHostState.showSnackbar(
+                                    outcome.exceptionOrNull()?.message ?: context.getString(R.string.error_delete_failed),
+                                )
+                            }
                         }
                     },
                     onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
                     modifier = Modifier.weight(1f),
                 )
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     listOf(
                         Triple("ALL", R.string.authenticator_filter_all, entries.size),
                         Triple("TOTP", R.string.authenticator_filter_totp, totpCount),
@@ -372,12 +344,11 @@ internal fun AuthenticatorTabScreen(
                                                     scope.launch { snackbarHostState.showSnackbar("$copiedMsg · ${entry.title}") }
                                                 }
                                             },
-                                            modifier = Modifier.size(34.dp),
                                         ) {
                                             Icon(
                                                 imageVector = VetraIcons.Copy,
-                                                contentDescription = copiedMsg,
-                                                modifier = Modifier.size(16.dp),
+                                                contentDescription = stringResource(R.string.authenticator_copy_code),
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
                                     }
@@ -404,11 +375,23 @@ internal fun AuthenticatorTabScreen(
             isScreenRecordingActive = isScreenRecordingActive,
             statusMessage = qrStatus,
             errorMessage = qrError,
+            isBusy = isImportingQr,
+            onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
+            onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
             onSubmitUri = { chars ->
+                if (isImportingQr) {
+                    chars.fill('\u0000')
+                    return@QrScannerSheet
+                }
                 scope.launch {
+                    isImportingQr = true
                     qrError = null
                     qrStatus = null
-                    val result = importOtpUriIntoVault(context, controller, handle, chars, persistMutation)
+                    val result = try {
+                        importOtpUriIntoVault(context, controller, handle, chars, persistMutation)
+                    } finally {
+                        isImportingQr = false
+                    }
                     result.onSuccess { count ->
                         reloadNonce += 1
                         val msg = context.getString(R.string.authenticator_import_success, count)

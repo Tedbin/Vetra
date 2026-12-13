@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,6 +56,7 @@ import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VaultListScreen(
     state: VaultListUiState,
@@ -91,16 +94,24 @@ fun VaultListScreen(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(
-                            text = stringResource(R.string.vault_selected_count, selectedUuids.size),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.vault_selected_count, selectedUuids.size),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            IconButton(onClick = { selectedUuids = emptySet() }) {
+                                Icon(VetraIcons.Close, contentDescription = stringResource(R.string.group_cancel))
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { showBatchMoveDialog = true }) {
                                 Text(stringResource(R.string.vault_batch_move))
                             }
@@ -112,9 +123,6 @@ fun VaultListScreen(
                                 onEvent(VaultListEvent.BatchDeleteEntries(selectedUuids.toList(), state.isRecycleBinSelected))
                                 selectedUuids = emptySet()
                             }) { Text(stringResource(R.string.vault_batch_delete)) }
-                            IconButton(onClick = { selectedUuids = emptySet() }) {
-                                Icon(VetraIcons.Close, contentDescription = stringResource(R.string.group_cancel))
-                            }
                         }
                     }
                 }

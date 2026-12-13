@@ -86,4 +86,10 @@
     <string name="authenticator_passkey_deleted">Passkey removed</string>
     <string name="authenticator_import_success">Imported %1$d authenticator account(s)</string>
     <string name="authenticator_unsupported_uri">Unsupported QR code or URI format</string>
+    <string name="authenticator_copy_code">Copy verification code</string>
+    <string name="biometric_err_hardware_unavailable">Biometric hardware unavailable</string>
+    <string name="error_create_vault_failed">Failed to create vault</string>
+    <string name="error_rekey_failed">Failed to change master password</string>
+    <string name="error_high_memory_retry">%1$s. Tap Unlock again to proceed.</string>
+    <string name="error_delete_failed">Delete failed</string>
 </resources>

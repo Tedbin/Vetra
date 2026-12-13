@@ -107,4 +107,11 @@
     <string name="settings_switch_vault_desc">Open or bind another .kdbx file via system file picker</string>
     <string name="settings_diagnostics_cleared">Diagnostic log cleared</string>
     <string name="settings_biometric_tier_unavailable">Unavailable</string>
+    <string name="settings_biometric_tier_strongbox">StrongBox</string>
+    <string name="settings_biometric_tier_tee">TEE</string>
+    <string name="settings_seconds_format">%1$ds</string>
+    <string name="settings_kdf_balanced">Argon2id Balanced</string>
+    <string name="settings_kdf_high">Argon2id High</string>
+    <string name="settings_kdf_compat">Argon2d Compat</string>
+    <string name="settings_csv_format_generic">Generic</string>
 </resources>

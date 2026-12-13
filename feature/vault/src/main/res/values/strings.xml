@@ -150,4 +150,16 @@
     <string name="qr_image_not_found">No QR code detected in the selected image</string>
     <string name="edit_scan_qr">Scan TOTP QR Code</string>
     <string name="edit_add_custom_field_toggle">+ Add Custom Field</string>
+    <string name="qr_camera_unavailable">Camera unavailable</string>
+    <string name="detail_toggle_favorite">Toggle favorite</string>
+    <string name="vault_clear_search">Clear search</string>
+    <string name="vault_group_root">Root</string>
+    <string name="unlock_default_vault_name">Personal Vault</string>
+    <string name="unlock_confirm_master_password">Confirm Master Password</string>
+    <string name="unlock_err_name_required">Vault name is required</string>
+    <string name="unlock_err_password_required">Master password is required</string>
+    <string name="unlock_err_password_mismatch">Passwords do not match</string>
+    <string name="unlock_kdf_balanced">Argon2id Balanced</string>
+    <string name="unlock_kdf_high">Argon2id High</string>
+    <string name="unlock_kdf_compat">Argon2d Compat</string>
 </resources>

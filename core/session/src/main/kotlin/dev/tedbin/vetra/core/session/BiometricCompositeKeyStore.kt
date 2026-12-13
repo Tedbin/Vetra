@@ -70,11 +70,15 @@ class BiometricCompositeKeyStore(
         biometricHardwareAvailable: Boolean,
     ): HardwareKeystoreTier {
         if (hasSlot(vaultId)) {
-            val enrolledTier = hardwareTier(vaultId)
-            if (enrolledTier != HardwareKeystoreTier.UNAVAILABLE) return enrolledTier
+            return hardwareTier(vaultId)
         }
         if (!biometricHardwareAvailable) return HardwareKeystoreTier.UNAVAILABLE
         return if (hasStrongBoxFeature) HardwareKeystoreTier.STRONG_BOX else HardwareKeystoreTier.TEE
+    }
+
+    fun abortPendingEnrollment(vaultId: String) {
+        val stagedSlot = pendingSlotIndex.remove(vaultId) ?: return
+        deleteKeystoreAlias(aliasFor(vaultId, stagedSlot))
     }
 
     fun prepareEncryptCipher(vaultId: String): BiometricCipherPrepResult {

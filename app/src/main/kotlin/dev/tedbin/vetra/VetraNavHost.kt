@@ -153,18 +153,23 @@ fun VetraNavHost(
         }
     }
 
-    val biometricCapability = remember(biometricRefreshNonce) {
-        VetraBiometricHelper.inspectDeviceCapability(context)
-    }
-    val hasBiometricSlot = remember(prefs.activeVaultId, biometricRefreshNonce) {
-        controller.biometricKeyStore.hasSlot(prefs.activeVaultId)
-    }
-    val hardwareTier = remember(prefs.activeVaultId, biometricRefreshNonce, biometricCapability) {
-        controller.biometricKeyStore.resolvedHardwareTier(
-            vaultId = prefs.activeVaultId,
-            hasStrongBoxFeature = biometricCapability.hasStrongBox,
-            biometricHardwareAvailable = biometricCapability.hardwareAvailable,
-        )
+    var biometricCapability by remember { mutableStateOf(VetraBiometricHelper.inspectDeviceCapability(context)) }
+    var hasBiometricSlot by remember { mutableStateOf(false) }
+    var hardwareTier by remember { mutableStateOf(HardwareKeystoreTier.UNAVAILABLE) }
+    LaunchedEffect(prefs.activeVaultId, biometricRefreshNonce) {
+        val (cap, slot, tier) = withContext(Dispatchers.IO) {
+            val c = VetraBiometricHelper.inspectDeviceCapability(context)
+            val s = controller.biometricKeyStore.hasSlot(prefs.activeVaultId)
+            val t = controller.biometricKeyStore.resolvedHardwareTier(
+                vaultId = prefs.activeVaultId,
+                hasStrongBoxFeature = c.hasStrongBox,
+                biometricHardwareAvailable = c.hardwareAvailable,
+            )
+            Triple(c, s, t)
+        }
+        biometricCapability = cap
+        hasBiometricSlot = slot
+        hardwareTier = tier
     }
 
     // Wrap all dynamic state in rememberUpdatedState so cached NavDisplay entries
@@ -275,6 +280,8 @@ fun VetraNavHost(
                         onCopySensitive = onCopySensitive,
                         onAddAttachment = onAddAttachment,
                         onPreviewAttachment = onPreviewAttachment,
+                onBeforeLaunchExternalPicker = { (context.applicationContext as? VetraApplication)?.suppressNextBackgroundLockOnce() },
+                onExternalPickerLaunchFailed = { (context.applicationContext as? VetraApplication)?.clearBackgroundLockSuppression() },
                     )
 
                     registerVetraToolsAndSettingsRoutes(
@@ -307,6 +314,8 @@ fun VetraNavHost(
                         onRemoveExcludedAutofillPackage = onRemoveExcludedAutofillPackage,
                         onOpenAutofillSettings = onOpenAutofillSettings,
                         onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
+                onBeforeLaunchExternalPicker = { (context.applicationContext as? VetraApplication)?.suppressNextBackgroundLockOnce() },
+                onExternalPickerLaunchFailed = { (context.applicationContext as? VetraApplication)?.clearBackgroundLockSuppression() },
                         onImportCsv = onImportCsv,
                         onExportStandardKdbx = onExportStandardKdbx,
                         onExportLocalSnapshot = onExportLocalSnapshot,

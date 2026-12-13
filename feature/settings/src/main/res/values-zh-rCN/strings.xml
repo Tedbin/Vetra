@@ -107,4 +107,11 @@
     <string name="settings_switch_vault_desc">通过系统文件选择器打开或绑定外部 .kdbx 库</string>
     <string name="settings_diagnostics_cleared">已清空诊断日志</string>
     <string name="settings_biometric_tier_unavailable">不可用</string>
+    <string name="settings_biometric_tier_strongbox">StrongBox 安全芯片</string>
+    <string name="settings_biometric_tier_tee">TEE 硬件加密</string>
+    <string name="settings_seconds_format">%1$d 秒</string>
+    <string name="settings_kdf_balanced">Argon2id 均衡</string>
+    <string name="settings_kdf_high">Argon2id 高强度</string>
+    <string name="settings_kdf_compat">Argon2d 兼容</string>
+    <string name="settings_csv_format_generic">通用 CSV</string>
 </resources>

@@ -146,9 +146,7 @@ fun EntryEditScreen(
         }
         pendingProtectedFields.forEach { (k, chars) ->
             if (chars.isNotEmpty()) protectedMap[k] = chars.copyOf()
-            chars.fill('\u0000')
         }
-        clearAllSecretStates()
 
         val plainMap = LinkedHashMap<String, String>()
         customFields.forEach { (k, v) -> plainMap[k] = v }
@@ -257,10 +255,12 @@ fun EntryEditScreen(
                         label = { Text(stringResource(labelRes)) },
                     )
                 }
+                val favLabel = stringResource(R.string.detail_toggle_favorite)
                 FilterChip(
                     selected = isFavorite,
                     onClick = { isFavorite = !isFavorite },
                     label = { Text(if (isFavorite) "★" else "☆") },
+                    modifier = Modifier.semantics { contentDescription = favLabel },
                 )
             }
 
@@ -433,6 +433,8 @@ fun EntryEditScreen(
             isScreenRecordingActive = isScreenRecordingActive,
             statusMessage = null,
             errorMessage = null,
+            onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
+            onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
             onSubmitUri = { chars ->
                 val text = String(chars).trim()
                 chars.fill('\u0000')

@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
@@ -99,8 +100,8 @@ internal fun SettingsSecuritySection(
                         )
                     }
                     val tierLabel = when (state.hardwareKeystoreTier) {
-                        HardwareKeystoreTier.STRONG_BOX -> "StrongBox"
-                        HardwareKeystoreTier.TEE -> "TEE"
+                        HardwareKeystoreTier.STRONG_BOX -> stringResource(R.string.settings_biometric_tier_strongbox)
+                        HardwareKeystoreTier.TEE -> stringResource(R.string.settings_biometric_tier_tee)
                         HardwareKeystoreTier.UNAVAILABLE -> stringResource(R.string.settings_biometric_tier_unavailable)
                     }
                     VetraStatusPill(
@@ -109,7 +110,10 @@ internal fun SettingsSecuritySection(
                         contentColor = tierContentColor,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Button(
                         enabled = canTapEnroll,
                         onClick = onEnrollBiometric,
@@ -197,7 +201,7 @@ internal fun SettingsSecuritySection(
                         FilterChip(
                             selected = state.clipboardClearDelaySec == sec,
                             onClick = { onClipboardDelayChanged(sec) },
-                            label = { Text("${sec}s") },
+                            label = { Text(stringResource(R.string.settings_seconds_format, sec)) },
                         )
                     }
                 }
@@ -242,23 +246,23 @@ internal fun SettingsSecuritySection(
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedButton(
-                        enabled = !state.isBusy && !state.isReadOnlyLegacyKdbx3,
-                        onClick = {
-                            showRekeyForm = !showRekeyForm
-                            rekeyValidationError = null
-                            if (!showRekeyForm) {
-                                newPasswordState.clearText()
-                                confirmPasswordState.clearText()
-                            }
-                        },
-                    ) {
-                        Text(
-                            stringResource(
-                                if (showRekeyForm) R.string.settings_cancel else R.string.settings_change_master_pw,
-                            ),
-                        )
-                    }
+                }
+                OutlinedButton(
+                    enabled = !state.isBusy && !state.isReadOnlyLegacyKdbx3,
+                    onClick = {
+                        showRekeyForm = !showRekeyForm
+                        rekeyValidationError = null
+                        if (!showRekeyForm) {
+                            newPasswordState.clearText()
+                            confirmPasswordState.clearText()
+                        }
+                    },
+                ) {
+                    Text(
+                        stringResource(
+                            if (showRekeyForm) R.string.settings_cancel else R.string.settings_change_master_pw,
+                        ),
+                    )
                 }
                 if (state.isReadOnlyLegacyKdbx3) {
                     Text(
@@ -293,16 +297,31 @@ internal fun SettingsSecuritySection(
                             FilterChip(
                                 selected = selectedKdfPreset == preset,
                                 onClick = { selectedKdfPreset = preset },
-                                label = { Text(preset.name.removePrefix("Argon2")) },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            when (preset) {
+                                                KdfPreset.Argon2idBalanced -> R.string.settings_kdf_balanced
+                                                KdfPreset.Argon2idHigh -> R.string.settings_kdf_high
+                                                KdfPreset.Argon2dCompat -> R.string.settings_kdf_compat
+                                            },
+                                        ),
+                                    )
+                                },
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         OutlinedButton(enabled = !state.isBusy, onClick = onPickRekeyKeyfile) {
                             Text(
-                                state.selectedRekeyKeyfileName?.let {
+                                text = state.selectedRekeyKeyfileName?.let {
                                     stringResource(R.string.settings_keyfile_selected, it)
                                 } ?: stringResource(R.string.settings_attach_keyfile),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         if (state.selectedRekeyKeyfileName != null) {

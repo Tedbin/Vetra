@@ -131,7 +131,7 @@ internal fun SettingsCsvImportRow(
                 FilterChip(
                     selected = selectedFormat == fmt,
                     onClick = { selectedFormat = fmt },
-                    label = { Text(fmt.name) },
+                    label = { Text(csvFormatDisplayName(fmt)) },
                 )
             }
         }
@@ -142,4 +142,13 @@ internal fun SettingsCsvImportRow(
             Text(stringResource(R.string.settings_import_csv_action, selectedFormat.name))
         }
     }
+}
+
+@Composable
+private fun csvFormatDisplayName(format: CsvImportFormat): String = when (format) {
+    CsvImportFormat.Generic -> stringResource(R.string.settings_csv_format_generic)
+    CsvImportFormat.Chrome -> "Chrome"
+    CsvImportFormat.Bitwarden -> "Bitwarden"
+    CsvImportFormat.OnePassword -> "1Password"
+    CsvImportFormat.KeePass -> "KeePass"
 }

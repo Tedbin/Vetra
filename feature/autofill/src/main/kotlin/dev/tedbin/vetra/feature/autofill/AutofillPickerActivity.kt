@@ -70,9 +70,11 @@ class AutofillPickerActivity : FragmentActivity() {
     private var usernameIds: List<AutofillId> = emptyList()
     private var passwordIds: List<AutofillId> = emptyList()
     private var otpIds: List<AutofillId> = emptyList()
+    private var screenCaptureProtectionEnabled: Boolean = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (dev.tedbin.vetra.core.session.VetraPreferencesStore(this).read().screenCaptureProtectionEnabled) {
+        screenCaptureProtectionEnabled = prefs.screenCaptureProtectionEnabled
+        if (screenCaptureProtectionEnabled) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         enableEdgeToEdge()
@@ -101,7 +103,7 @@ class AutofillPickerActivity : FragmentActivity() {
 
         setContent {
             // Non-saveable TextFieldState so master password never enters Android SavedState.
-            val isScreenRecording = screenRecordingGuard.isScreenRecording.collectAsState().value
+            val isScreenRecording = screenCaptureProtectionEnabled && screenRecordingGuard.isScreenRecording.collectAsState().value
             val passwordState = remember { TextFieldState() }
             DisposableEffect(Unit) {
                 onDispose { passwordState.clearText() }
@@ -229,7 +231,7 @@ class AutofillPickerActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        screenRecordingGuard.start()
+        if (screenCaptureProtectionEnabled) screenRecordingGuard.start()
     }
 
     override fun onStop() {
@@ -275,7 +277,7 @@ class AutofillPickerActivity : FragmentActivity() {
             },
             { msg ->
                 isBusy.value = false
-                errorMessage.value = msg
+                errorMessage.value = msg.ifBlank { null }
             },
         )
     }

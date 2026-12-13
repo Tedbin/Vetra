@@ -138,13 +138,23 @@ internal fun EntryDetailHeroCard(
                 ) {
                     VetraStatusPill(text = groupName)
                     VetraStatusPill(
-                        text = detail.summary.kind.name,
+                        text = stringResource(
+                            when (detail.summary.kind) {
+                                EntryKind.Login -> R.string.vault_kind_login
+                                EntryKind.TotpOnly -> R.string.vault_kind_totp
+                                EntryKind.Passkey -> R.string.vault_kind_passkey
+                                EntryKind.SteamGuard -> R.string.vault_kind_steam
+                                EntryKind.BankCard -> R.string.vault_kind_card
+                                EntryKind.IdentityDoc -> R.string.vault_kind_identity
+                                EntryKind.SecureNote -> R.string.vault_kind_note
+                            },
+                        ),
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                     if (detail.summary.hasPasskey) {
                         VetraStatusPill(
-                            text = "Passkey",
+                            text = stringResource(R.string.vault_kind_passkey),
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                         )

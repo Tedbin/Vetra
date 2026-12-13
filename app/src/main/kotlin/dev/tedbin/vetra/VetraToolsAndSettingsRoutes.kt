@@ -76,6 +76,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     onRemoveExcludedAutofillPackage: (String) -> Unit,
     onOpenAutofillSettings: () -> Unit,
     onOpenCredentialProviderSettings: () -> Unit,
+    onBeforeLaunchExternalPicker: () -> Unit,
+    onExternalPickerLaunchFailed: () -> Unit,
     onImportCsv: (CsvImportFormat) -> Unit,
     onExportStandardKdbx: () -> Unit,
     onExportLocalSnapshot: () -> Unit,

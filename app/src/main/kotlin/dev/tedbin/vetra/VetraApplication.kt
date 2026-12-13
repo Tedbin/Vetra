@@ -19,7 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicLong
 
 class VetraApplication : Application() {
     val appGraph: VetraAppGraph by lazy { createGraph<VetraAppGraph>() }
@@ -35,7 +36,7 @@ class VetraApplication : Application() {
 
     private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var backgroundAutoLockJob: Job? = null
-    private val suppressNextBackgroundLock = AtomicBoolean(false)
+    private val suppressNextBackgroundLockUntilMs = AtomicLong(0L)
     private var processScreenOffReceiver: ScreenOffLockReceiver? = null
 
     override fun onCreate() {
@@ -72,6 +73,7 @@ class VetraApplication : Application() {
                     }
                 },
                 onError = onError,
+                onCancelled = { onError("") },
             )
         }
 
@@ -88,28 +90,32 @@ class VetraApplication : Application() {
         processScreenOffReceiver = receiver
     }
 
-    fun suppressNextBackgroundLockOnce() {
-        suppressNextBackgroundLock.set(true)
+    fun suppressNextBackgroundLockOnce(windowMs: Long = 10_000L) {
+        suppressNextBackgroundLockUntilMs.set(SystemClock.elapsedRealtime() + windowMs)
+    }
+
+    fun clearBackgroundLockSuppression() {
+        suppressNextBackgroundLockUntilMs.set(0L)
     }
 
     fun cancelBackgroundAutoLock() {
-        suppressNextBackgroundLock.set(false)
+        suppressNextBackgroundLockUntilMs.set(0L)
         backgroundAutoLockJob?.cancel()
         backgroundAutoLockJob = null
     }
 
     fun scheduleBackgroundAutoLock(timeoutSec: Int) {
-        if (suppressNextBackgroundLock.getAndSet(false)) {
-            return
-        }
+        val suppressedUntil = suppressNextBackgroundLockUntilMs.getAndSet(0L)
+        val suppressed = suppressedUntil > SystemClock.elapsedRealtime()
         backgroundAutoLockJob?.cancel()
-        if (timeoutSec <= 0) {
+        val effectiveTimeoutSec = if (suppressed) maxOf(timeoutSec, 60) else timeoutSec
+        if (effectiveTimeoutSec <= 0) {
             backgroundAutoLockJob = null
             lockVaultProcessWide("Background immediate auto-lock")
         } else {
             backgroundAutoLockJob = processScope.launch {
-                delay(timeoutSec * 1000L)
-                lockVaultProcessWide("Background timeout auto-lock (${timeoutSec}s)")
+                delay(effectiveTimeoutSec * 1000L)
+                lockVaultProcessWide("Background timeout auto-lock (${effectiveTimeoutSec}s)")
             }
         }
     }

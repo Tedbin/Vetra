@@ -55,6 +55,7 @@ import java.util.Arrays
 class CredentialHardwareHostActivity : ComponentActivity() {
 
     private var nfcAdapter: NfcAdapter? = null
+    private var screenCaptureProtectionEnabled: Boolean = true
     private val originResolver by lazy { PasskeyOriginResolver(DalVerifier()) }
     private val screenRecordingGuard by lazy { ScreenRecordingGuard(windowManager, mainExecutor) }
     private val statusText = mutableStateOf("")
@@ -88,7 +89,8 @@ class CredentialHardwareHostActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (dev.tedbin.vetra.core.session.VetraPreferencesStore(this).read().screenCaptureProtectionEnabled) {
+        screenCaptureProtectionEnabled = prefs.screenCaptureProtectionEnabled
+        if (screenCaptureProtectionEnabled) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         enableEdgeToEdge()
@@ -131,7 +133,7 @@ class CredentialHardwareHostActivity : ComponentActivity() {
                 errorText = errorText.value,
                 isBusy = isBusy.value,
                 isUnlocked = isUnlockedState.value,
-                isScreenRecordingActive = screenRecordingGuard.isScreenRecording.collectAsState().value,
+                isScreenRecordingActive = screenCaptureProtectionEnabled && screenRecordingGuard.isScreenRecording.collectAsState().value,
                 themeMode = themeMode,
                 amoledBlack = prefs.amoledBlack,
                 colorPalette = palette,
@@ -155,7 +157,7 @@ class CredentialHardwareHostActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        screenRecordingGuard.start()
+        if (screenCaptureProtectionEnabled) screenRecordingGuard.start()
     }
 
     override fun onStop() {

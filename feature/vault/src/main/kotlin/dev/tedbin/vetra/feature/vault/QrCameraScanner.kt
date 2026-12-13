@@ -1,29 +1,35 @@
 package dev.tedbin.vetra.feature.vault
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Size
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Size as ComposeSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -38,70 +44,99 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import java.util.EnumMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * 100% offline CameraX + ZXing QR code viewfinder and gallery image decoder.
+ * 100% offline CameraX + ZXing QR code viewfinder.
  * Zero Google Play Services or network libraries; decodes `otpauth://`,
  * `otpauth-migration://`, and Steam QR links directly in memory.
  */
 @Composable
 internal fun OfflineQrCameraPreview(
-    onQrDecoded: (String) -> Unit,
-    onCameraError: (String) -> Unit,
     modifier: Modifier = Modifier,
+    isPaused: Boolean = false,
+    onQrDecoded: (CharArray) -> Unit,
+    onCameraError: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val delivered = remember { AtomicBoolean(false) }
+    val latestIsPaused by rememberUpdatedState(isPaused)
+    val latestOnQrDecoded by rememberUpdatedState(onQrDecoded)
+    val latestOnCameraError by rememberUpdatedState(onCameraError)
+    val disposed = remember { AtomicBoolean(false) }
+    val boundProvider = remember { AtomicReference<ProcessCameraProvider?>(null) }
+    val lastEmit = remember { AtomicReference<Pair<Int, Long>?>(null) }
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
     val reader = remember { createQrReader() }
-    val frameColor = MaterialTheme.colorScheme.primary
 
     DisposableEffect(Unit) {
         onDispose {
-            runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }
-            analyzerExecutor.shutdownNow()
+            disposed.set(true)
+            runCatching { boundProvider.getAndSet(null)?.unbindAll() }
+            analyzerExecutor.shutdown()
         }
     }
 
+    val frameColor = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .height(260.dp)
-            .clip(RoundedCornerShape(20.dp)),
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.Black),
     ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 val previewView = PreviewView(ctx).apply {
+                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                     scaleType = PreviewView.ScaleType.FILL_CENTER
                 }
                 val providerFuture = ProcessCameraProvider.getInstance(ctx)
                 providerFuture.addListener(
                     {
+                        if (disposed.get()) return@addListener
                         runCatching {
                             val cameraProvider = providerFuture.get()
+                            if (disposed.get()) return@addListener
+                            boundProvider.set(cameraProvider)
                             val preview = Preview.Builder().build().also {
                                 it.surfaceProvider = previewView.surfaceProvider
                             }
+                            val resolutionSelector = ResolutionSelector.Builder()
+                                .setResolutionStrategy(
+                                    ResolutionStrategy(
+                                        Size(1280, 720),
+                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                                    ),
+                                )
+                                .build()
                             val analysis = ImageAnalysis.Builder()
+                                .setResolutionSelector(resolutionSelector)
                                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                 .build()
-                                .also { useCase ->
-                                    useCase.setAnalyzer(analyzerExecutor) { image ->
+                                .also { imageAnalysis ->
+                                    imageAnalysis.setAnalyzer(analyzerExecutor) { imageProxy ->
                                         try {
-                                            if (delivered.get()) return@setAnalyzer
-                                            val decoded = decodeYuvImage(reader, image)
-                                            if (!decoded.isNullOrBlank() && delivered.compareAndSet(false, true)) {
-                                                ContextCompat.getMainExecutor(ctx).execute {
-                                                    onQrDecoded(decoded)
+                                            if (disposed.get() || latestIsPaused) return@setAnalyzer
+                                            val decoded = decodeYuvImage(imageProxy, reader) ?: return@setAnalyzer
+                                            val now = SystemClock.elapsedRealtime()
+                                            val hash = decoded.hashCode()
+                                            val prev = lastEmit.get()
+                                            if (prev != null && prev.first == hash && now - prev.second < 2_500L) {
+                                                return@setAnalyzer
+                                            }
+                                            lastEmit.set(hash to now)
+                                            val chars = decoded.toCharArray()
+                                            ContextCompat.getMainExecutor(ctx).execute {
+                                                if (!disposed.get()) {
+                                                    latestOnQrDecoded(chars)
+                                                } else {
+                                                    chars.fill('\u0000')
                                                 }
                                             }
                                         } finally {
-                                            image.close()
+                                            imageProxy.close()
                                         }
                                     }
                                 }
@@ -113,7 +148,9 @@ internal fun OfflineQrCameraPreview(
                                 analysis,
                             )
                         }.onFailure { err ->
-                            onCameraError(err.localizedMessage ?: "Camera unavailable")
+                            if (!disposed.get()) {
+                                latestOnCameraError(err.message ?: ctx.getString(R.string.qr_camera_unavailable))
+                            }
                         }
                     },
                     ContextCompat.getMainExecutor(ctx),
@@ -126,64 +163,96 @@ internal fun OfflineQrCameraPreview(
             val side = minOf(size.width, size.height) * 0.68f
             val left = (size.width - side) / 2f
             val top = (size.height - side) / 2f
-            drawRect(color = Color.Black.copy(alpha = 0.28f))
             drawRoundRect(
                 color = frameColor,
                 topLeft = Offset(left, top),
-                size = Size(side, side),
-                cornerRadius = CornerRadius(24f, 24f),
-                style = Stroke(width = 6f),
+                size = ComposeSize(side, side),
+                cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+                style = Stroke(width = 3.dp.toPx()),
             )
         }
     }
 }
 
-internal fun decodeQrFromImageUri(context: Context, uri: Uri): String? {
-    val stream = context.contentResolver.openInputStream(uri) ?: return null
-    val bitmap = stream.use { BitmapFactory.decodeStream(it) } ?: return null
-    return try {
-        val w = bitmap.width
-        val h = bitmap.height
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        val source = RGBLuminanceSource(w, h, pixels)
-        createQrReader().decodeWithState(BinaryBitmap(HybridBinarizer(source)))?.text
-    } catch (_: Exception) {
-        null
-    } finally {
-        bitmap.recycle()
+/**
+ * Decodes a QR code offline from a user-selected gallery image URI using bounded
+ * downsampling (`<= 1600px` longest edge) to prevent OOM on high-resolution photos.
+ */
+internal fun decodeQrFromImageUri(context: Context, uri: Uri): CharArray? = try {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, bounds)
     }
+    val rawW = bounds.outWidth
+    val rawH = bounds.outHeight
+    if (rawW <= 0 || rawH <= 0) {
+        null
+    } else {
+        var sampleSize = 1
+        while (maxOf(rawW / sampleSize, rawH / sampleSize) > 1600) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        }
+        if (bitmap == null) {
+            null
+        } else {
+            try {
+                val w = bitmap.width
+                val h = bitmap.height
+                val pixels = IntArray(w * h)
+                bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+                val source = RGBLuminanceSource(w, h, pixels)
+                val binary = BinaryBitmap(HybridBinarizer(source))
+                createQrReader().decodeWithState(binary).text?.toCharArray()
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+} catch (_: Throwable) {
+    null
 }
 
 private fun createQrReader(): MultiFormatReader = MultiFormatReader().apply {
-    val hints = EnumMap<DecodeHintType, Any>(DecodeHintType::class.java)
-    hints[DecodeHintType.POSSIBLE_FORMATS] = listOf(BarcodeFormat.QR_CODE)
-    hints[DecodeHintType.TRY_HARDER] = true
-    setHints(hints)
+    setHints(
+        mapOf(
+            DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+            DecodeHintType.TRY_HARDER to true,
+        ),
+    )
 }
 
-private fun decodeYuvImage(reader: MultiFormatReader, image: ImageProxy): String? {
+private fun decodeYuvImage(image: ImageProxy, reader: MultiFormatReader): String? {
     val plane = image.planes.firstOrNull() ?: return null
-    val buffer = plane.buffer
-    val rowStride = plane.rowStride
     val width = image.width
     val height = image.height
-    val yBytes = ByteArray(width * height)
-    if (rowStride == width) {
-        buffer.get(yBytes, 0, yBytes.size)
-    } else {
-        val rowBuffer = ByteArray(rowStride)
-        for (row in 0 until height) {
-            val remaining = buffer.remaining()
-            if (remaining <= 0) break
-            val toRead = minOf(rowStride, remaining)
-            buffer.get(rowBuffer, 0, toRead)
-            System.arraycopy(rowBuffer, 0, yBytes, row * width, minOf(width, toRead))
-        }
-    }
+    if (width <= 0 || height <= 0) return null
     return try {
+        val buffer = plane.buffer
+        buffer.rewind()
+        val rowStride = plane.rowStride
+        val yBytes = ByteArray(width * height)
+        if (rowStride == width) {
+            if (buffer.remaining() < yBytes.size) return null
+            buffer.get(yBytes, 0, yBytes.size)
+        } else {
+            val rowBuf = ByteArray(rowStride)
+            for (row in 0 until height) {
+                val toRead = minOf(rowStride, buffer.remaining())
+                if (toRead < width) return null
+                buffer.get(rowBuf, 0, toRead)
+                System.arraycopy(rowBuf, 0, yBytes, row * width, width)
+            }
+        }
         val source = PlanarYUVLuminanceSource(yBytes, width, height, 0, 0, width, height, false)
-        reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))?.text
+        val binary = BinaryBitmap(HybridBinarizer(source))
+        reader.decodeWithState(binary).text
     } catch (_: Exception) {
         null
     } finally {

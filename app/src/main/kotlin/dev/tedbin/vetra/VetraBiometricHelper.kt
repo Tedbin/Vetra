@@ -80,6 +80,7 @@ object VetraBiometricHelper {
         handle: VaultHandle,
         onSuccess: (HardwareKeystoreTier) -> Unit,
         onError: (String) -> Unit,
+        onCancelled: () -> Unit = {},
     ) {
         if (handle.isLocked()) {
             onError(activity.getString(R.string.biometric_err_unlock_first))
@@ -116,16 +117,23 @@ object VetraBiometricHelper {
                             }
                             sealOutcome
                                 .onSuccess { onSuccess(prep.tier) }
-                                .onFailure { err -> onError(friendlyErrorMessage(activity, err)) }
+                                .onFailure { err ->
+                                    keyStore.abortPendingEnrollment(vaultId)
+                                    onError(friendlyErrorMessage(activity, err))
+                                }
                         }
                     }
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                        if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
-                            errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                        keyStore.abortPendingEnrollment(vaultId)
+                        if (errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                            errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                            errorCode == BiometricPrompt.ERROR_CANCELED
                         ) {
-                            onError(errString.toString())
+                            onCancelled()
+                            return
                         }
+                        onError(errString.toString())
                     }
                 },
             )
@@ -148,6 +156,7 @@ object VetraBiometricHelper {
         keyStore: BiometricCompositeKeyStore,
         onAuthenticatedCipher: (Cipher) -> Unit,
         onError: (String) -> Unit,
+        onCancelled: () -> Unit = {},
     ) {
         activity.lifecycleScope.launch {
             val prep = withContext(Dispatchers.IO) { keyStore.prepareDecryptCipher(vaultId) }
@@ -171,11 +180,14 @@ object VetraBiometricHelper {
                     }
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                        if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
-                            errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                        if (errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                            errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                            errorCode == BiometricPrompt.ERROR_CANCELED
                         ) {
-                            onError(errString.toString())
+                            onCancelled()
+                            return
                         }
+                        onError(errString.toString())
                     }
                 },
             )

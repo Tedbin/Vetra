@@ -150,4 +150,16 @@
     <string name="qr_image_not_found">所选图片中未识别到有效二维码</string>
     <string name="edit_scan_qr">扫描 TOTP 二维码</string>
     <string name="edit_add_custom_field_toggle">+ 添加自定义字段</string>
+    <string name="qr_camera_unavailable">相机暂不可用</string>
+    <string name="detail_toggle_favorite">收藏/取消收藏</string>
+    <string name="vault_clear_search">清空搜索</string>
+    <string name="vault_group_root">根目录</string>
+    <string name="unlock_default_vault_name">个人密码库</string>
+    <string name="unlock_confirm_master_password">确认主密码</string>
+    <string name="unlock_err_name_required">请输入密码库名称</string>
+    <string name="unlock_err_password_required">请输入主密码</string>
+    <string name="unlock_err_password_mismatch">两次输入的主密码不一致</string>
+    <string name="unlock_kdf_balanced">Argon2id 均衡</string>
+    <string name="unlock_kdf_high">Argon2id 高强度</string>
+    <string name="unlock_kdf_compat">Argon2d 兼容</string>
 </resources>

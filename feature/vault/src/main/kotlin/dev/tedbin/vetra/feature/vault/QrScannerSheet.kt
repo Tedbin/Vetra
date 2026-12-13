@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -22,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +37,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.VetraSheet
@@ -51,10 +57,14 @@ fun QrScannerSheet(
     isScreenRecordingActive: Boolean,
     statusMessage: String?,
     errorMessage: String?,
+    isBusy: Boolean = false,
+    onBeforeLaunchExternalPicker: () -> Unit = {},
+    onExternalPickerLaunchFailed: () -> Unit = {},
     onSubmitUri: (CharArray) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val uriState = remember { TextFieldState() }
     var useCameraMode by remember { mutableStateOf(true) }
@@ -67,6 +77,23 @@ fun QrScannerSheet(
     val emptyErrorText = stringResource(R.string.qr_error_empty)
     val imageDecodeErrorText = stringResource(R.string.qr_image_not_found)
 
+    DisposableEffect(Unit) {
+        onDispose { uriState.clearText() }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasCameraPermission = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA,
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -76,14 +103,15 @@ fun QrScannerSheet(
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || isBusy) return@rememberLauncherForActivityResult
         scope.launch {
             val decoded = withContext(Dispatchers.IO) { decodeQrFromImageUri(context, uri) }
-            if (decoded.isNullOrBlank()) {
+            if (decoded == null || decoded.all { it.isWhitespace() }) {
+                decoded?.fill('\u0000')
                 localError = imageDecodeErrorText
             } else {
                 localError = null
-                onSubmitUri(decoded.toCharArray())
+                onSubmitUri(decoded)
             }
         }
     }
@@ -101,6 +129,7 @@ fun QrScannerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -133,9 +162,15 @@ fun QrScannerSheet(
             if (useCameraMode) {
                 if (hasCameraPermission) {
                     OfflineQrCameraPreview(
-                        onQrDecoded = { text ->
-                            localError = null
-                            onSubmitUri(text.toCharArray())
+                        modifier = Modifier.fillMaxWidth().height(240.dp),
+                        isPaused = isBusy,
+                        onQrDecoded = { chars ->
+                            if (isBusy) {
+                                chars.fill('\u0000')
+                            } else {
+                                localError = null
+                                onSubmitUri(chars)
+                            }
                         },
                         onCameraError = { err -> localError = err },
                     )
@@ -162,7 +197,12 @@ fun QrScannerSheet(
                     }
                 }
                 OutlinedButton(
-                    onClick = { imagePickerLauncher.launch("image/*") },
+                    enabled = !isBusy,
+                    onClick = {
+                        onBeforeLaunchExternalPicker()
+                        runCatching { imagePickerLauncher.launch("image/*") }
+                            .onFailure { onExternalPickerLaunchFailed() }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.qr_pick_image))
@@ -171,6 +211,7 @@ fun QrScannerSheet(
                 VetraSecurePasswordField(
                     state = uriState,
                     label = stringResource(R.string.qr_uri_label),
+                    enabled = !isBusy,
                     isScreenRecordingActive = isScreenRecordingActive,
                     revealLabel = stringResource(R.string.detail_reveal),
                     hideLabel = stringResource(R.string.detail_hide),
@@ -180,6 +221,7 @@ fun QrScannerSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     OutlinedButton(
+                        enabled = !isBusy,
                         onClick = {
                             uriState.clearText()
                             onDismiss()
@@ -189,6 +231,7 @@ fun QrScannerSheet(
                         Text(stringResource(R.string.edit_cancel))
                     }
                     Button(
+                        enabled = !isBusy,
                         onClick = {
                             val seq = uriState.text
                             if (seq.isBlank()) {
@@ -208,12 +251,12 @@ fun QrScannerSheet(
             }
 
             (localError ?: errorMessage)?.let { err ->
-                Text(text = err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             statusMessage?.let { msg ->
-                Text(text = msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }

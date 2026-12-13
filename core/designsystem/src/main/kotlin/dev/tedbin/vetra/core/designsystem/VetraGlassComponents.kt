@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -226,7 +227,7 @@ fun VetraGlassFab(
             width = if (effectiveGlass) 0.5.dp else 1.dp,
             color = if (effectiveGlass) Color.White.copy(alpha = 0.3f) else scheme.outlineVariant,
         ),
-        shadowElevation = FloatingActionButtonDefaults.elevation().let { 6.dp },
+        shadowElevation = 6.dp,
         modifier = modifier.then(
             if (effectiveGlass) {
                 Modifier.clip(shape).hazeGlass(

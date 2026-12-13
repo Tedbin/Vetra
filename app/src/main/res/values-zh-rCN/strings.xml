@@ -86,4 +86,10 @@
     <string name="authenticator_passkey_deleted">通行密钥已移除</string>
     <string name="authenticator_import_success">已导入 %1$d 个动态码账号</string>
     <string name="authenticator_unsupported_uri">不支持的二维码或 URI 格式</string>
+    <string name="authenticator_copy_code">复制验证码</string>
+    <string name="biometric_err_hardware_unavailable">当前设备不支持生物识别硬件</string>
+    <string name="error_create_vault_failed">创建密码库失败</string>
+    <string name="error_rekey_failed">修改主密码失败</string>
+    <string name="error_high_memory_retry">%1$s。请再次点击“解锁”继续。</string>
+    <string name="error_delete_failed">删除失败</string>
 </resources>

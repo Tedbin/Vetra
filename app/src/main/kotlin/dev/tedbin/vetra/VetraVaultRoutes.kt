@@ -71,6 +71,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
     onCopySensitive: (label: String, secret: String) -> Unit,
     onAddAttachment: (entryUuid: String) -> Unit,
     onPreviewAttachment: (entryUuid: String, attachmentName: String) -> Unit,
+    onBeforeLaunchExternalPicker: () -> Unit,
+    onExternalPickerLaunchFailed: () -> Unit,
 ) {
     entry<UnlockKey> {
         val live = liveState.value
