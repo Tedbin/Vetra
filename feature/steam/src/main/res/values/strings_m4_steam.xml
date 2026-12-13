@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_bind_action">Bind</string>
+    <string name="steam_bind_dialog_title">Bind Steam Guard</string>
+    <string name="steam_bind_mode_mafile">.maFile</string>
+    <string name="steam_bind_mode_secret">Secret</string>
+    <string name="steam_bind_mode_credentials">Credentials</string>
+    <string name="steam_bind_mode_qr">QR Login</string>
+    <string name="steam_bind_mafile_desc">Import a plaintext or SDA-encrypted .maFile from your device. All keys and attachments are stored in Monica-compatible format.</string>
+    <string name="steam_bind_mafile_pick">Choose .maFile…</string>
+    <string name="steam_bind_secret_desc">Bind directly using your Steam account name and Base64 shared_secret. Identity secret and revocation code are optional.</string>
+    <string name="steam_bind_credentials_desc">Offline credential binding requires either a Base64 Shared Secret (to create a new entry) or a Refresh Token (to update the selected account). Username and password alone cannot generate offline Steam Guard codes.</string>
+    <string name="steam_bind_qr_desc">Approve a Steam desktop QR login challenge using the currently selected account.</string>
+    <string name="steam_bind_account_label">Steam Account Name</string>
+    <string name="steam_bind_password_label">Steam Password</string>
+    <string name="steam_bind_steamid_label">SteamID64 / SteamID3 / Friend Code (optional)</string>
+    <string name="steam_bind_shared_secret_label">Shared Secret (Base64)</string>
+    <string name="steam_bind_credentials_secret_label">Shared Secret (Base64, required for new entry)</string>
+    <string name="steam_bind_identity_secret_label">Identity Secret (Base64, optional)</string>
+    <string name="steam_bind_revocation_label">Revocation Code (Rxxxxx, optional)</string>
+    <string name="steam_bind_credentials_refresh_label">Refresh Token (required if no Shared Secret)</string>
+    <string name="steam_bind_confirm">Bind Account</string>
+    <string name="steam_bind_qr_open">Open QR Approver</string>
+
+    <string name="steam_card_theme_classic">Classic</string>
+    <string name="steam_card_theme_cyber">Cyber</string>
+    <string name="steam_card_theme_midnight">Midnight</string>
+
+    <string name="steam_identity_section">Steam Identity &amp; Recovery</string>
+    <string name="steam_friend_code_label">Friend Code</string>
+    <string name="steam_id64_label">SteamID64</string>
+    <string name="steam_id3_label">SteamID3</string>
+    <string name="steam_id2_label">SteamID2</string>
+    <string name="steam_copy_value">Copy</string>
+
+    <string name="steam_recovery_code_label">Revocation Code</string>
+    <string name="steam_recovery_reveal">Reveal</string>
+    <string name="steam_recovery_hide">Hide</string>
+    <string name="steam_recovery_confirm_title">Reveal Revocation Code?</string>
+    <string name="steam_recovery_confirm_body">Anyone with your R-code can remove Steam Guard from this account. Make sure nobody is viewing your screen.</string>
+    <string name="steam_recovery_confirm_action">Reveal Code</string>
+    <string name="steam_recovery_masked">R•••••</string>
+</resources>

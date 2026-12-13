@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_recent_vaults_title">Recent .kdbx Vaults</string>
+    <string name="settings_recent_vaults_empty">No recent vaults recorded yet.</string>
+    <string name="settings_recent_vault_active">Active</string>
+    <string name="settings_recent_vault_switch">Switch</string>
+    <string name="settings_recent_vault_saf">SAF Synced</string>
+    <string name="settings_recent_vault_local">Local Storage</string>
+    <string name="settings_switching_vault_overlay">Switching vault…</string>
+    <string name="settings_switching_vault_target">Switching to %1$s…</string>
+</resources>

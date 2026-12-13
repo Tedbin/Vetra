@@ -47,6 +47,7 @@ import dev.tedbin.vetra.core.session.toZeroizableCharArray
 fun EntryEditScreen(
     existingEntryUuid: String?,
     defaultGroupUuid: String,
+    defaultKind: EntryKind = EntryKind.Login,
     availableGroups: List<GroupSummary> = emptyList(),
     existingDetail: EntryDetail? = null,
     initialTitle: String = existingDetail?.summary?.title ?: "",
@@ -64,8 +65,8 @@ fun EntryEditScreen(
     val haptics = rememberVetraHaptics()
     val focusManager = LocalFocusManager.current
     val isLoadingExisting = existingEntryUuid != null && existingDetail == null
-    val formKey = "${existingEntryUuid.orEmpty()}:${existingDetail != null}"
-    val initialKind = existingDetail?.summary?.kind ?: EntryKind.Login
+    val formKey = "${existingEntryUuid.orEmpty()}:${existingDetail != null}:${defaultKind.name}"
+    val initialKind = existingDetail?.summary?.kind ?: defaultKind
     val initialGroupUuid = existingDetail?.summary?.groupUuid ?: defaultGroupUuid
     val initialFavorite = existingDetail?.summary?.isFavorite ?: false
     val initialIconKey = existingDetail?.summary?.iconKey

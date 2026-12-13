@@ -19,9 +19,10 @@ import dev.tedbin.vetra.core.storagesaf.SafSyncRuntime
 import dev.tedbin.vetra.core.storagesaf.WalRecord
 import dev.tedbin.vetra.core.vaultapi.VaultEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Arrays
 import java.util.UUID
@@ -45,6 +46,9 @@ class VetraVaultController(
     internal val diagnosticLog: SanitizedDiagnosticLog,
 ) {
     val prefsStore = VetraPreferencesStore(appContext)
+    val recentVaultsStore = RecentVaultsStore(appContext)
+    internal val _switchingVaultTargetName = MutableStateFlow<String?>(null)
+    val switchingVaultTargetName: StateFlow<String?> = _switchingVaultTargetName.asStateFlow()
     val biometricKeyStore = BiometricCompositeKeyStore(appContext.filesDir)
     val syncCoordinator = VetraSyncCoordinator(
         appContext = appContext,
@@ -117,6 +121,7 @@ class VetraVaultController(
             }
             diagnosticLog.record(DiagnosticCategory.KDF, "Vault unlocked via password")
             sessionController.attachUnlocked(handle)
+            recordActiveVaultInRecent()
             UnlockOutcome.Success
         } catch (t: Throwable) {
             diagnosticLog.record(DiagnosticCategory.KDF, "Unlock failed: ${t.javaClass.simpleName}")
@@ -159,6 +164,7 @@ class VetraVaultController(
         }
         diagnosticLog.record(DiagnosticCategory.SECURITY, "Vault unlocked via Class 3 biometric")
         sessionController.attachUnlocked(handle)
+        recordActiveVaultInRecent()
     }
 
     suspend fun createNewVault(
@@ -186,6 +192,7 @@ class VetraVaultController(
                 }
             }
             prefsStore.bindVault(vaultId = vaultId, safUri = null, displayName = "$vaultName.kdbx")
+            recordActiveVaultInRecent()
             syncCoordinator.clearConflictBanner()
             diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Created new KDBX 4.1 vault")
             sessionController.attachUnlocked(handle)
@@ -202,6 +209,7 @@ class VetraVaultController(
         runCatching {
             val displayName = sanitizeDisplayName(queryDisplayName(uri), fallback = "external.kdbx")
             val bound = syncCoordinator.bindExternalSafVault(uri, ::activeVaultFile, displayName)
+            recordActiveVaultInRecent()
             val detached = sessionController.detachUiSessionImmediate()
             sessionController.drainAndLock(detached, closeHandle = true)
             bound
@@ -397,31 +405,6 @@ class VetraVaultController(
         }
     }
 
-    private suspend fun readBoundKeyfileBytesCapped(
-        uri: Uri,
-        maxBytes: Int = MAX_VERIFY_KEYFILE_BYTES,
-    ): ByteArray? = withContext(Dispatchers.IO) {
-        val buf = ByteArray(8192)
-        try {
-            appContext.contentResolver.openInputStream(uri)?.use { input ->
-                val out = ByteArrayOutputStream()
-                var total = 0
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    total += read
-                    if (total > maxBytes) return@withContext null
-                    out.write(buf, 0, read)
-                }
-                out.toByteArray()
-            }
-        } catch (_: Throwable) {
-            null
-        } finally {
-            Arrays.fill(buf, 0.toByte())
-        }
-    }
-
     fun queryDisplayName(uri: Uri): String? = runCatching {
         appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
@@ -439,7 +422,4 @@ class VetraVaultController(
         return if (cleaned.isNullOrBlank()) fallback else cleaned
     }
 
-    private companion object {
-        const val MAX_VERIFY_KEYFILE_BYTES: Int = 10 * 1024 * 1024
-    }
 }

@@ -75,6 +75,7 @@ class MainActivity(
         vetraApp = application as VetraApplication
         controller = vetraApp.vaultController
         prefsState.value = controller.prefsStore.read()
+        controller.recordActiveVaultInRecent()
         docLaunchers.restorePersistedKeyfileIfBound()
         clipboardManager = SensitiveClipboardManager(applicationContext)
         screenRecordingGuard = ScreenRecordingGuard(windowManager, mainExecutor)
@@ -118,6 +119,7 @@ class MainActivity(
                     onPickKeyfile = { docLaunchers.launchPickKeyfile() },
                     onClearKeyfile = { docLaunchers.clearSelectedKeyfile(clearPersisted = true) },
                     onPickExternalKdbx = { docLaunchers.launchPickExternalKdbx() },
+                    onSelectRecentVault = ::handleSwitchRecentVault,
                     onLockVault = { vetraApp.lockVaultProcessWide("User locked vault") },
                     onCopySensitive = { label, secret ->
                         clipboardManager.copySensitive(
@@ -428,6 +430,19 @@ class MainActivity(
         if (!launched) {
             vetraApp.clearBackgroundLockSuppression()
             postSettingsError(getString(R.string.settings_feedback_system_settings_failed))
+        }
+    }
+
+    private fun handleSwitchRecentVault(vaultId: String) {
+        lifecycleScope.launch {
+            controller.switchToRecentVault(vaultId)
+                .onSuccess {
+                    prefsState.value = controller.prefsStore.read()
+                    docLaunchers.clearSelectedKeyfile(clearPersisted = false)
+                    unlockErrorState.value = null
+                    biometricRefreshNonce.intValue += 1
+                }
+                .onFailure { err -> postSettingsError(err.message) }
         }
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_tab_steam">Steam</string>
+    <string name="security_wallet_expiry_title">Expiring cards &amp; documents (30 days)</string>
+    <string name="security_wallet_expiry_expired">Expired</string>
+    <string name="security_wallet_expiry_days_left">%1$d d left</string>
+    <string name="security_action_wallet_cards">Wallet</string>
+    <string name="security_action_secure_notes">Notes</string>
+</resources>

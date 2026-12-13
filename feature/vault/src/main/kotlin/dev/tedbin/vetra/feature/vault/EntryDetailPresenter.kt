@@ -19,7 +19,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
-import kotlin.math.log2
 
 @Immutable
 data class EntryDetailUiState(
@@ -34,6 +33,7 @@ data class EntryDetailUiState(
     val previewingHistory: HistoryEntryDetail? = null,
     val otpSnapshot: OtpCodeSnapshot? = null,
     val nextOtpSnapshot: OtpCodeSnapshot? = null,
+    val cardPhotoBytes: ByteArray? = null,
     val pendingUndoTrash: Boolean = false,
     val isDeleted: Boolean = false,
     val isBusy: Boolean = false,
@@ -67,6 +67,8 @@ sealed interface EntryDetailEvent {
     data object ToggleFavorite : EntryDetailEvent
     data class MoveToGroup(val targetGroupUuid: String) : EntryDetailEvent
     data class DeleteAttachment(val name: String) : EntryDetailEvent
+    data class ToggleMarkdownTask(val lineIndex: Int, val checked: Boolean) : EntryDetailEvent
+    data class SaveCardPhoto(val jpegBytes: ByteArray) : EntryDetailEvent
 }
 
 @Composable
@@ -78,6 +80,10 @@ fun EntryDetailPresenter(
     initialNowEpochSec: Long = System.currentTimeMillis() / 1000L,
     enableTicker: Boolean = true,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    onWriteAttachmentBytes: (VaultHandle, String, String, ByteArray) -> Unit = ::writeAttachmentBytesViaPipe,
+    onReadAttachmentBytes: (VaultHandle, String, String) -> ByteArray? = { h, id, name ->
+        readAttachmentBytesViaPipe(h, id, name)
+    },
 ): EntryDetailUiState {
     var detail by remember(entryUuid, handle) { mutableStateOf<EntryDetail?>(null) }
     var groups by remember(entryUuid, handle) { mutableStateOf<List<GroupSummary>>(emptyList()) }
@@ -88,6 +94,7 @@ fun EntryDetailPresenter(
     var previewingHistory by remember(entryUuid, handle) { mutableStateOf<HistoryEntryDetail?>(null) }
     var otpSnapshot by remember(entryUuid, handle) { mutableStateOf<OtpCodeSnapshot?>(null) }
     var nextOtpSnapshot by remember(entryUuid, handle) { mutableStateOf<OtpCodeSnapshot?>(null) }
+    var cardPhotoBytes by remember(entryUuid, handle) { mutableStateOf<ByteArray?>(null) }
     var pendingUndoTrash by remember(entryUuid, handle) { mutableStateOf(false) }
     var isDeleted by remember(entryUuid, handle) { mutableStateOf(false) }
     var isBusy by remember(entryUuid, handle) { mutableStateOf(false) }
@@ -107,22 +114,16 @@ fun EntryDetailPresenter(
 
     LaunchedEffect(entryUuid, handle, reloadTick) {
         if (handle.isLocked()) {
-            detail = null
-            groups = emptyList()
-            isLoading = false
-            revealedPassword = null
-            passwordStrengthTier = null
-            revealedProtectedFields = emptyMap()
-            previewingHistory = null
-            otpSnapshot = null
-            nextOtpSnapshot = null
+            detail = null; groups = emptyList(); isLoading = false; revealedPassword = null
+            passwordStrengthTier = null; revealedProtectedFields = emptyMap(); previewingHistory = null
+            otpSnapshot = null; nextOtpSnapshot = null; cardPhotoBytes = null
             return@LaunchedEffect
         }
         if (detail == null) {
             isLoading = true
         }
         runCatching {
-            val (loadedDetail, loadedGroups, tier) = withContext(ioDispatcher) {
+            val loaded = withContext(ioDispatcher) {
                 val d = handle.getEntryDetail(entryUuid)
                 val g = handle.listGroups()
                 val supportsPassword = d.summary.kind != EntryKind.BankCard &&
@@ -144,11 +145,17 @@ fun EntryDetailPresenter(
                 } else {
                     null
                 }
-                Triple(d, g, computedTier)
+                val loadedPhoto = if (d.attachments.any { it.name == CARD_FRONT_PHOTO_ATTACHMENT }) {
+                    runCatching { onReadAttachmentBytes(handle, entryUuid, CARD_FRONT_PHOTO_ATTACHMENT) }.getOrNull()
+                } else {
+                    null
+                }
+                LoadedEntryDetailBundle(d, g, computedTier, loadedPhoto)
             }
-            detail = loadedDetail
-            groups = loadedGroups
-            passwordStrengthTier = tier
+            detail = loaded.detail
+            groups = loaded.groups
+            passwordStrengthTier = loaded.strengthTier
+            cardPhotoBytes = loaded.cardPhotoBytes
             errorMessage = null
         }.onFailure { err ->
             errorMessage = err.message ?: "Unable to load entry"
@@ -365,10 +372,43 @@ fun EntryDetailPresenter(
                     runCatching {
                         withContext(ioDispatcher) { handle.deleteAttachment(entryUuid, event.name) }
                         onPersistMutation()
+                        if (event.name == CARD_FRONT_PHOTO_ATTACHMENT) cardPhotoBytes = null
                         statusMessage = "Attachment deleted"
                         errorMessage = null
                         reloadTick += 1
                     }.onFailure { err -> errorMessage = err.message ?: "Failed to delete attachment" }
+                    isBusy = false
+                }
+                is EntryDetailEvent.ToggleMarkdownTask -> {
+                    val current = detail ?: return@collect
+                    if (handle.isLocked() || handle.isReadOnlyLegacyKdbx3()) return@collect
+                    val updatedNotes = toggleMarkdownTaskLine(current.notes, event.lineIndex, event.checked)
+                    if (updatedNotes == current.notes) return@collect
+                    isBusy = true
+                    runCatching {
+                        val draft = buildNotesUpdateDraft(current, updatedNotes)
+                        withContext(ioDispatcher) { handle.updateEntry(entryUuid, draft) }
+                        onPersistMutation()
+                        detail = current.copy(notes = updatedNotes)
+                        statusMessage = "Checklist updated"
+                        errorMessage = null
+                        reloadTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to update checklist" }
+                    isBusy = false
+                }
+                is EntryDetailEvent.SaveCardPhoto -> {
+                    if (handle.isLocked() || handle.isReadOnlyLegacyKdbx3() || event.jpegBytes.isEmpty()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) {
+                            onWriteAttachmentBytes(handle, entryUuid, CARD_FRONT_PHOTO_ATTACHMENT, event.jpegBytes)
+                        }
+                        onPersistMutation()
+                        cardPhotoBytes = event.jpegBytes
+                        statusMessage = "Card photo encrypted and saved"
+                        errorMessage = null
+                        reloadTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to save card photo" }
                     isBusy = false
                 }
             }
@@ -390,6 +430,7 @@ fun EntryDetailPresenter(
         previewingHistory = previewingHistory,
         otpSnapshot = otpSnapshot,
         nextOtpSnapshot = nextOtpSnapshot,
+        cardPhotoBytes = cardPhotoBytes,
         pendingUndoTrash = pendingUndoTrash,
         isDeleted = isDeleted,
         isBusy = isBusy,
@@ -398,37 +439,6 @@ fun EntryDetailPresenter(
     )
 }
 
-/**
- * Computes password strength tier (0 = Weak, 1 = Fair, 2 = Good, 3 = Strong) directly from UTF-8 bytes
- * so plaintext is never retained in UI state.
- */
-private fun computePasswordStrengthTier(utf8Bytes: ByteArray): Int {
-    if (utf8Bytes.isEmpty()) return 0
-    var hasLower = false
-    var hasUpper = false
-    var hasDigit = false
-    var hasSymbol = false
-    var charCount = 0
-    for (b in utf8Bytes) {
-        val v = b.toInt() and 0xFF
-        if ((v and 0xC0) != 0x80) charCount += 1
-        when (v) {
-            in 'a'.code..'z'.code -> hasLower = true
-            in 'A'.code..'Z'.code -> hasUpper = true
-            in '0'.code..'9'.code -> hasDigit = true
-            else -> if (v >= 0x20) hasSymbol = true
-        }
-    }
-    var pool = 0
-    if (hasLower) pool += 26
-    if (hasUpper) pool += 26
-    if (hasDigit) pool += 10
-    if (hasSymbol) pool += 32
-    val entropyBits = if (pool > 0) charCount * log2(pool.toDouble()) else 0.0
-    return when {
-        charCount < 8 || entropyBits < 40.0 -> 0
-        entropyBits < 60.0 -> 1
-        entropyBits < 82.0 -> 2
-        else -> 3
-    }
-}
+private class LoadedEntryDetailBundle(
+    val detail: EntryDetail, val groups: List<GroupSummary>, val strengthTier: Int?, val cardPhotoBytes: ByteArray?,
+)

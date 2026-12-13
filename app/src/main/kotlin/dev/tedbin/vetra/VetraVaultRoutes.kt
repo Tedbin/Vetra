@@ -31,13 +31,16 @@ import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.model.EntryDetail
+import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
 import dev.tedbin.vetra.core.navigation.EntryEditKey
 import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.UnlockKey
+import dev.tedbin.vetra.core.navigation.SecureNotesKey
 import dev.tedbin.vetra.core.navigation.VaultListKey
+import dev.tedbin.vetra.core.navigation.WalletCardsKey
 import dev.tedbin.vetra.core.navigation.VetraRoute
 import dev.tedbin.vetra.feature.vault.EntryDetailEvent
 import dev.tedbin.vetra.feature.vault.EntryDetailPresenter
@@ -75,6 +78,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
     onPickKeyfile: () -> Unit,
     onClearKeyfile: () -> Unit,
     onPickExternalKdbx: () -> Unit,
+    onSelectRecentVault: (String) -> Unit = {},
     onLockVault: () -> Unit,
     onCopySensitive: (label: String, secret: String) -> Unit,
     onAddAttachment: (entryUuid: String) -> Unit,
@@ -99,6 +103,10 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             onClearKeyfile = onClearKeyfile,
             onPickVaultFile = onPickExternalKdbx,
             onCreateNewVault = onCreateNewVault,
+            activeVaultId = live.prefs.activeVaultId,
+            recentVaults = live.recentVaults.map { it.toUnlockRecentVaultItem() },
+            isSwitchingVault = live.switchingVaultTargetName != null,
+            onSelectRecentVault = onSelectRecentVault,
         )
     }
 
@@ -142,6 +150,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                         backStack.clear()
                         backStack.add(SettingsKey)
                     },
+                    onOpenWalletCards = { backStack.add(WalletCardsKey) },
+                    onOpenSecureNotes = { backStack.add(SecureNotesKey) },
                     isScreenRecordingActive = live.isScreenRecordingActive,
                     onCopySensitive = onCopySensitive,
                     glassState = glassState,
@@ -290,9 +300,17 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                 backStack.removeAt(backStack.lastIndex)
             }
         }
+        val defaultKind = key.initialKindName?.let { name ->
+            EntryKind.entries.firstOrNull { it.name == name }
+        } ?: EntryKind.Login
+        val resolvedGroupUuid = key.groupUuid
+            ?: existing?.summary?.groupUuid
+            ?: groups.firstOrNull { !it.isRecycleBin }?.uuid
+            ?: ""
         EntryEditScreen(
             existingEntryUuid = key.entryUuid,
-            defaultGroupUuid = key.groupUuid ?: existing?.summary?.groupUuid ?: "",
+            defaultGroupUuid = resolvedGroupUuid,
+            defaultKind = defaultKind,
             availableGroups = groups,
             existingDetail = existing,
             isScreenRecordingActive = live.isScreenRecordingActive,

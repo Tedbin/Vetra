@@ -1,0 +1,191 @@
+package dev.tedbin.vetra.feature.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraIconBadge
+import dev.tedbin.vetra.core.designsystem.VetraIcons
+
+@Immutable
+data class SettingsRecentVaultItem(
+    val vaultId: String,
+    val displayName: String,
+    val sourceSummary: String,
+    val isSafBacked: Boolean = false,
+    val lastOpenedEpochMs: Long = 0L,
+)
+
+/**
+ * Pure helper for normalizing recent vaults list and gating switch taps in Settings.
+ */
+object SettingsRecentVaultPolicy {
+    fun orderedRecentVaults(
+        items: List<SettingsRecentVaultItem>,
+        maxItems: Int = 8,
+    ): List<SettingsRecentVaultItem> = items
+        .groupBy { it.vaultId }
+        .values
+        .map { group -> group.maxBy { it.lastOpenedEpochMs } }
+        .sortedByDescending { it.lastOpenedEpochMs }
+        .take(maxItems)
+
+    fun canSwitchTo(
+        activeVaultId: String?,
+        targetVaultId: String,
+        isSwitchingVault: Boolean,
+    ): Boolean = !isSwitchingVault && targetVaultId.isNotBlank() && targetVaultId != activeVaultId
+}
+
+@Composable
+fun SettingsRecentVaultsCard(
+    activeVaultId: String?,
+    recentVaults: List<SettingsRecentVaultItem>,
+    isSwitchingVault: Boolean,
+    onSelectRecentVault: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ordered = remember(recentVaults) { SettingsRecentVaultPolicy.orderedRecentVaults(recentVaults) }
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(R.string.settings_recent_vaults_title),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (ordered.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.settings_recent_vaults_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                ordered.forEachIndexed { idx, item ->
+                    if (idx > 0) HorizontalDivider()
+                    val isActive = item.vaultId == activeVaultId
+                    val canSwitch = SettingsRecentVaultPolicy.canSwitchTo(activeVaultId, item.vaultId, isSwitchingVault)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        VetraIconBadge(icon = if (item.isSafBacked) VetraIcons.Folder else VetraIcons.Vault)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = item.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = item.sourceSummary.ifBlank {
+                                    stringResource(
+                                        if (item.isSafBacked) R.string.settings_recent_vault_saf else R.string.settings_recent_vault_local,
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (isActive) {
+                            AssistChip(
+                                onClick = {},
+                                label = { Text(stringResource(R.string.settings_recent_vault_active)) },
+                            )
+                        } else {
+                            TextButton(
+                                enabled = canSwitch,
+                                onClick = {
+                                    if (SettingsRecentVaultPolicy.canSwitchTo(activeVaultId, item.vaultId, isSwitchingVault)) {
+                                        onSelectRecentVault(item.vaultId)
+                                    }
+                                },
+                            ) {
+                                Text(stringResource(R.string.settings_recent_vault_switch))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Keeps underlying Settings content mounted during vault switch (preventing white-screen flicker)
+ * while overlaying a translucent scrim that blocks accidental taps.
+ */
+@Composable
+fun SettingsVaultSwitchOverlayHost(
+    isSwitchingVault: Boolean,
+    targetVaultName: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        content()
+        if (isSwitchingVault) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.42f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                        Text(
+                            text = if (!targetVaultName.isNullOrBlank()) {
+                                stringResource(R.string.settings_switching_vault_target, targetVaultName)
+                            } else {
+                                stringResource(R.string.settings_switching_vault_overlay)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

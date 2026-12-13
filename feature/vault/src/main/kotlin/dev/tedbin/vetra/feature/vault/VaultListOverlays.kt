@@ -2,24 +2,39 @@ package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
@@ -93,6 +108,112 @@ internal fun VaultBatchDialogs(
 }
 
 @Composable
+internal fun VaultEntriesListBody(
+    listState: LazyListState,
+    pullToSearchConnection: NestedScrollConnection,
+    groupMode: VaultGroupMode,
+    groupedSections: List<Pair<EntryKind, List<EntrySummary>>>,
+    smartStackedSlots: List<VaultListSlot>,
+    alphabetLetters: List<Char>,
+    state: VaultListUiState,
+    listDensity: VaultListDensity,
+    isScreenRecordingActive: Boolean,
+    selectedUuids: Set<String>,
+    onToggleSelection: (String) -> Unit,
+    onToggleDomainExpand: (String) -> Unit,
+    onEntryClick: (String) -> Unit,
+    onEvent: (VaultListEvent) -> Unit,
+    onRequestPermanentDelete: (EntrySummary) -> Unit,
+    onCopySensitive: (label: String, secret: String) -> Unit,
+    onCopiedSnackbar: () -> Unit,
+    onAlphabetLetterSelected: (Char) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().nestedScroll(pullToSearchConnection),
+            verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+        ) {
+            if (groupMode == VaultGroupMode.BY_KIND) {
+                groupedSections.forEach { (kind, groupEntries) ->
+                    item(key = "hdr_${kind.name}") {
+                        Text(
+                            text = stringResource(entryKindLabelRes(kind)),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 4.dp),
+                        )
+                    }
+                    itemsIndexed(groupEntries, key = { _, item -> item.uuid }) { idx, entry ->
+                        VaultEntryRowItem(
+                            entry = entry, index = idx, totalCount = groupEntries.size,
+                            state = state, density = listDensity, isScreenRecordingActive = isScreenRecordingActive,
+                            selectedUuids = selectedUuids, onToggleSelection = onToggleSelection,
+                            onEntryClick = onEntryClick, onEvent = onEvent,
+                            onRequestPermanentDelete = onRequestPermanentDelete,
+                            onCopySensitive = onCopySensitive, onCopiedSnackbar = onCopiedSnackbar,
+                        )
+                    }
+                }
+            } else {
+                smartStackedSlots.forEachIndexed { slotIdx, slot ->
+                    when (slot) {
+                        is VaultListSlot.Single -> item(key = slot.entry.uuid) {
+                            VaultEntryRowItem(
+                                entry = slot.entry, index = slotIdx, totalCount = smartStackedSlots.size,
+                                state = state, density = listDensity, isScreenRecordingActive = isScreenRecordingActive,
+                                selectedUuids = selectedUuids, onToggleSelection = onToggleSelection,
+                                onEntryClick = onEntryClick, onEvent = onEvent,
+                                onRequestPermanentDelete = onRequestPermanentDelete,
+                                onCopySensitive = onCopySensitive, onCopiedSnackbar = onCopiedSnackbar,
+                            )
+                        }
+                        is VaultListSlot.DomainStack -> {
+                            item(key = "stack_${slot.domain}") {
+                                val headerPos = if (slot.isExpanded) {
+                                    ConnectedCardPosition.First
+                                } else {
+                                    ConnectedCardPosition.fromIndex(slotIdx, smartStackedSlots.size)
+                                }
+                                VaultDomainStackHeaderCard(
+                                    domain = slot.domain,
+                                    entries = slot.entries,
+                                    isExpanded = slot.isExpanded,
+                                    position = headerPos,
+                                    onToggleExpand = { onToggleDomainExpand(slot.domain) },
+                                )
+                            }
+                            if (slot.isExpanded) {
+                                itemsIndexed(slot.entries, key = { _, item -> item.uuid }) { childIdx, childEntry ->
+                                    VaultEntryRowItem(
+                                        entry = childEntry, index = childIdx + 1, totalCount = slot.entries.size + 1,
+                                        state = state, density = listDensity, isScreenRecordingActive = isScreenRecordingActive,
+                                        selectedUuids = selectedUuids, onToggleSelection = onToggleSelection,
+                                        onEntryClick = onEntryClick, onEvent = onEvent,
+                                        onRequestPermanentDelete = onRequestPermanentDelete,
+                                        onCopySensitive = onCopySensitive, onCopiedSnackbar = onCopiedSnackbar,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item { Spacer(modifier = Modifier.navigationBarsPadding().height(112.dp)) }
+        }
+
+        if (alphabetLetters.isNotEmpty()) {
+            VaultAlphabetScrollbar(
+                letters = alphabetLetters,
+                onLetterSelected = onAlphabetLetterSelected,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp, bottom = 72.dp),
+            )
+        }
+    }
+}
+
+@Composable
 internal fun VaultEntryRowItem(
     entry: EntrySummary,
     index: Int,
@@ -122,13 +243,7 @@ internal fun VaultEntryRowItem(
         isMultiSelectActive = selectedUuids.isNotEmpty(),
         isRecycleBin = state.isRecycleBinSelected,
         isReadOnly = state.isReadOnlyLegacyKdbx3,
-        onClick = {
-            if (selectedUuids.isNotEmpty()) {
-                onToggleSelection(entry.uuid)
-            } else {
-                onEntryClick(entry.uuid)
-            }
-        },
+        onClick = { if (selectedUuids.isNotEmpty()) onToggleSelection(entry.uuid) else onEntryClick(entry.uuid) },
         onLongClick = {
             if (!state.isReadOnlyLegacyKdbx3) {
                 haptics.longPress()
@@ -148,13 +263,15 @@ internal fun VaultEntryRowItem(
                 ),
             )
         },
+        onCopyOtp = { otpCode ->
+            haptics.confirm()
+            onCopySensitive("TOTP", otpCode)
+            onCopiedSnackbar()
+        },
         onToggleFavorite = { onEvent(VaultListEvent.ToggleFavorite(entry.uuid)) },
         onSwipeDelete = {
-            if (state.isRecycleBinSelected) {
-                onRequestPermanentDelete(entry)
-            } else {
-                onEvent(VaultListEvent.SwipeTrashEntry(entry.uuid, entry.title))
-            }
+            if (state.isRecycleBinSelected) onRequestPermanentDelete(entry)
+            else onEvent(VaultListEvent.SwipeTrashEntry(entry.uuid, entry.title))
         },
         onRestoreClick = { onEvent(VaultListEvent.RestoreEntry(entry.uuid)) },
     )

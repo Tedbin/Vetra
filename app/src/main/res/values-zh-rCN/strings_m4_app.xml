@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_tab_steam">Steam</string>
+    <string name="security_wallet_expiry_title">30 天内临期卡证提醒</string>
+    <string name="security_wallet_expiry_expired">已过期</string>
+    <string name="security_wallet_expiry_days_left">剩余 %1$d 天</string>
+    <string name="security_action_wallet_cards">卡包</string>
+    <string name="security_action_secure_notes">安全笔记</string>
+</resources>

@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
+import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.model.SteamGuardMetadata
 import dev.tedbin.vetra.core.model.SteamTokenPatch
 import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
@@ -18,6 +19,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
+private const val FIELD_STEAM_REVOCATION_CODE = "VETRA_STEAM_REVOCATION_CODE"
+
 @Immutable
 data class SteamGuardUiState(
     val accounts: List<SteamGuardMetadata> = emptyList(),
@@ -25,6 +28,9 @@ data class SteamGuardUiState(
     val codeByEntryUuid: Map<String, OtpCodeSnapshot> = emptyMap(),
     val timeOffsetSec: Long = 0L,
     val confirmations: List<SteamConfirmationItem> = emptyList(),
+    val recoveryCodeMasked: Boolean = true,
+    val revealedRecoveryCode: String? = null,
+    val activeBindMethod: SteamBindMethod = SteamBindMethod.MAFILE,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
@@ -33,6 +39,7 @@ data class SteamGuardUiState(
 sealed interface SteamGuardEvent {
     data object RefreshAccounts : SteamGuardEvent
     data class SelectAccount(val entryUuid: String) : SteamGuardEvent
+    data class SelectBindMethod(val method: SteamBindMethod) : SteamGuardEvent
     data class TickOtp(val nowEpochSec: Long) : SteamGuardEvent
     data object AlignSteamTime : SteamGuardEvent
     data object RefreshConfirmations : SteamGuardEvent
@@ -42,6 +49,22 @@ sealed interface SteamGuardEvent {
         val accessTokenChars: CharArray?,
         val refreshTokenChars: CharArray?,
     ) : SteamGuardEvent
+    data class BindSecretOnly(
+        val accountName: String,
+        val sharedSecretChars: CharArray,
+        val identitySecretChars: CharArray? = null,
+        val steamIdRaw: String = "",
+        val revocationCodeChars: CharArray? = null,
+    ) : SteamGuardEvent
+    data class BindWithCredentials(
+        val accountName: String,
+        val passwordChars: CharArray,
+        val sharedSecretChars: CharArray? = null,
+        val refreshTokenChars: CharArray? = null,
+        val steamIdRaw: String = "",
+    ) : SteamGuardEvent
+    data object RevealRecoveryCode : SteamGuardEvent
+    data object HideRecoveryCode : SteamGuardEvent
 }
 
 @Composable
@@ -60,6 +83,9 @@ fun SteamGuardPresenter(
     var codes by remember(handle) { mutableStateOf<Map<String, OtpCodeSnapshot>>(emptyMap()) }
     var timeOffsetSec by remember(handle) { mutableStateOf(0L) }
     var confirmations by remember(handle) { mutableStateOf<List<SteamConfirmationItem>>(emptyList()) }
+    var recoveryCodeMasked by remember(handle) { mutableStateOf(true) }
+    var revealedRecoveryCode by remember(handle) { mutableStateOf<String?>(null) }
+    var activeBindMethod by remember(handle) { mutableStateOf(SteamBindMethod.MAFILE) }
     var isBusy by remember(handle) { mutableStateOf(false) }
     var statusMessage by remember(handle) { mutableStateOf<String?>(null) }
     var errorMessage by remember(handle) { mutableStateOf<String?>(null) }
@@ -79,6 +105,8 @@ fun SteamGuardPresenter(
             accounts = emptyList()
             codes = emptyMap()
             confirmations = emptyList()
+            recoveryCodeMasked = true
+            revealedRecoveryCode = null
             return@LaunchedEffect
         }
         runCatching {
@@ -86,6 +114,8 @@ fun SteamGuardPresenter(
             accounts = loaded
             if (selectedUuid == null || loaded.none { it.entryUuid == selectedUuid }) {
                 selectedUuid = loaded.firstOrNull()?.entryUuid
+                recoveryCodeMasked = true
+                revealedRecoveryCode = null
             }
             errorMessage = null
         }.onFailure { err ->
@@ -117,7 +147,10 @@ fun SteamGuardPresenter(
                 is SteamGuardEvent.SelectAccount -> {
                     selectedUuid = event.entryUuid
                     confirmations = emptyList()
+                    recoveryCodeMasked = true
+                    revealedRecoveryCode = null
                 }
+                is SteamGuardEvent.SelectBindMethod -> activeBindMethod = event.method
                 is SteamGuardEvent.TickOtp -> nowEpochSec = event.nowEpochSec
                 SteamGuardEvent.AlignSteamTime -> {
                     isBusy = true
@@ -205,8 +238,8 @@ fun SteamGuardPresenter(
                     isBusy = true
                     try {
                         if (account == null) return@collect
-                        accessBytes = event.accessTokenChars?.toZeroizableUtf8Bytes()
-                        refreshBytes = event.refreshTokenChars?.toZeroizableUtf8Bytes()
+                        accessBytes = SteamIdFormatter.toTrimmedZeroizableUtf8Bytes(event.accessTokenChars)
+                        refreshBytes = SteamIdFormatter.toTrimmedZeroizableUtf8Bytes(event.refreshTokenChars)
                         val aPatch = accessBytes?.let { SteamTokenPatch.Set(it) } ?: SteamTokenPatch.Keep
                         val rPatch = refreshBytes?.let { SteamTokenPatch.Set(it) } ?: SteamTokenPatch.Keep
                         withContext(ioDispatcher) {
@@ -229,6 +262,135 @@ fun SteamGuardPresenter(
                         isBusy = false
                     }
                 }
+                is SteamGuardEvent.BindSecretOnly -> {
+                    var payloadBytes: ByteArray? = null
+                    isBusy = true
+                    try {
+                        val accountName = event.accountName.trim()
+                        if (accountName.isEmpty() || !SteamIdFormatter.hasNonBlank(event.sharedSecretChars)) {
+                            errorMessage = "Account name and Base64 shared_secret are required"
+                        } else {
+                            payloadBytes = SteamIdFormatter.buildMaFileJsonBytes(
+                                accountName = accountName,
+                                sharedSecretChars = event.sharedSecretChars,
+                                identitySecretChars = event.identitySecretChars,
+                                steamIdRaw = event.steamIdRaw,
+                                revocationCodeChars = event.revocationCodeChars,
+                            )
+                            val newUuid = withContext(ioDispatcher) {
+                                handle.importSteamMafile(payloadUtf8 = payloadBytes)
+                            }
+                            onPersistMutation()
+                            selectedUuid = newUuid
+                            recoveryCodeMasked = true
+                            revealedRecoveryCode = null
+                            reloadTick += 1
+                            statusMessage = "Bound Steam Guard account: $accountName"
+                            errorMessage = null
+                        }
+                    } catch (t: Throwable) {
+                        errorMessage = t.message ?: "Failed to bind Steam Guard secret"
+                    } finally {
+                        event.sharedSecretChars.fill('\u0000')
+                        event.identitySecretChars?.fill('\u0000')
+                        event.revocationCodeChars?.fill('\u0000')
+                        payloadBytes?.fill(0)
+                        isBusy = false
+                    }
+                }
+                is SteamGuardEvent.BindWithCredentials -> {
+                    var payloadBytes: ByteArray? = null
+                    var refreshBytes: ByteArray? = null
+                    isBusy = true
+                    try {
+                        val accountName = event.accountName.trim()
+                        val hasPassword = SteamIdFormatter.hasNonBlank(event.passwordChars)
+                        val hasSecret = SteamIdFormatter.hasNonBlank(event.sharedSecretChars)
+                        val hasRefresh = SteamIdFormatter.hasNonBlank(event.refreshTokenChars)
+                        if (accountName.isEmpty() || !hasPassword) {
+                            errorMessage = "Account name and password are required"
+                        } else if (hasSecret) {
+                            payloadBytes = SteamIdFormatter.buildMaFileJsonBytes(
+                                accountName = accountName,
+                                sharedSecretChars = event.sharedSecretChars!!,
+                                steamIdRaw = event.steamIdRaw,
+                                refreshTokenChars = event.refreshTokenChars,
+                            )
+                            val newUuid = withContext(ioDispatcher) {
+                                handle.importSteamMafile(payloadUtf8 = payloadBytes)
+                            }
+                            onPersistMutation()
+                            selectedUuid = newUuid
+                            recoveryCodeMasked = true
+                            revealedRecoveryCode = null
+                            reloadTick += 1
+                            statusMessage = "Bound Steam Guard credentials: $accountName"
+                            errorMessage = null
+                        } else if (hasRefresh) {
+                            val target = accounts.firstOrNull { it.entryUuid == selectedUuid }
+                            if (target == null) {
+                                errorMessage = "Select an existing Steam account or provide a Shared Secret to create one"
+                            } else {
+                                refreshBytes = SteamIdFormatter.toTrimmedZeroizableUtf8Bytes(event.refreshTokenChars)
+                                val patch = refreshBytes?.let { SteamTokenPatch.Set(it) } ?: SteamTokenPatch.Keep
+                                withContext(ioDispatcher) {
+                                    handle.updateSteamSessionTokens(
+                                        entryUuid = target.entryUuid,
+                                        accessToken = SteamTokenPatch.Keep,
+                                        refreshToken = patch,
+                                    )
+                                }
+                                onPersistMutation()
+                                statusMessage = "Updated Steam session token for ${target.accountName}"
+                                errorMessage = null
+                            }
+                        } else {
+                            errorMessage = "Offline credential binding requires a Shared Secret or Refresh Token"
+                        }
+                    } catch (t: Throwable) {
+                        errorMessage = t.message ?: "Failed to bind Steam Guard credentials"
+                    } finally {
+                        event.passwordChars.fill('\u0000')
+                        event.sharedSecretChars?.fill('\u0000')
+                        event.refreshTokenChars?.fill('\u0000')
+                        payloadBytes?.fill(0)
+                        refreshBytes?.fill(0)
+                        isBusy = false
+                    }
+                }
+                SteamGuardEvent.RevealRecoveryCode -> {
+                    val account = accounts.firstOrNull { it.entryUuid == selectedUuid } ?: return@collect
+                    var secretBytes: ByteArray? = null
+                    isBusy = true
+                    try {
+                        secretBytes = withContext(ioDispatcher) {
+                            handle.revealSecretUtf8(
+                                entryUuid = account.entryUuid,
+                                fieldKey = SecretFieldKey.CustomProtected,
+                                customFieldName = FIELD_STEAM_REVOCATION_CODE,
+                            )
+                        }
+                        val decoded = secretBytes.decodeToString().trim()
+                        if (decoded.isEmpty()) {
+                            recoveryCodeMasked = true
+                            revealedRecoveryCode = null
+                            errorMessage = "No revocation code stored for this account"
+                        } else {
+                            recoveryCodeMasked = false
+                            revealedRecoveryCode = decoded
+                            errorMessage = null
+                        }
+                    } catch (t: Throwable) {
+                        errorMessage = t.message ?: "Failed to read revocation code"
+                    } finally {
+                        secretBytes?.fill(0)
+                        isBusy = false
+                    }
+                }
+                SteamGuardEvent.HideRecoveryCode -> {
+                    recoveryCodeMasked = true
+                    revealedRecoveryCode = null
+                }
             }
         }
     }
@@ -239,6 +401,9 @@ fun SteamGuardPresenter(
         codeByEntryUuid = codes,
         timeOffsetSec = timeOffsetSec,
         confirmations = confirmations,
+        recoveryCodeMasked = recoveryCodeMasked,
+        revealedRecoveryCode = revealedRecoveryCode,
+        activeBindMethod = activeBindMethod,
         isBusy = isBusy,
         statusMessage = statusMessage,
         errorMessage = errorMessage,

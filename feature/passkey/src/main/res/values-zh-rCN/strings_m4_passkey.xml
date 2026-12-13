@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="passkey_tab_vault">密码库通行密钥</string>
+    <string name="passkey_tab_hardware">物理安全密钥</string>
+    <string name="hw_key_title">主动式 FIDO2 物理安全密钥</string>
+    <string name="hw_key_subtitle">主动扫描 NFC 或 USB-HID 物理安全密钥，查看设备能力、管理 ClientPIN 并只读浏览驻留凭据。</string>
+    <string name="hw_key_scan_nfc">扫描 NFC 密钥</string>
+    <string name="hw_key_scan_usb">扫描 USB-HID 密钥</string>
+    <string name="hw_key_scanning">正在扫描物理安全密钥…</string>
+    <string name="hw_key_no_device">尚未连接物理安全密钥。轻触 NFC 或插入 USB-HID FIDO2 密钥以开始。</string>
+    <string name="hw_key_info_title">设备信息</string>
+    <string name="hw_key_transport_nfc">NFC</string>
+    <string name="hw_key_transport_usb">USB-HID</string>
+    <string name="hw_key_label_aaguid">AAGUID</string>
+    <string name="hw_key_label_firmware">固件版本</string>
+    <string name="hw_key_label_protocol">协议版本</string>
+    <string name="hw_key_label_pin_protocol">PIN 协议</string>
+    <string name="hw_key_label_retries">PIN 剩余重试</string>
+    <string name="hw_key_label_transport">连接通道</string>
+    <string name="hw_key_retries_unknown">未知</string>
+    <string name="hw_key_cap_fido2">FIDO2</string>
+    <string name="hw_key_cap_client_pin">ClientPIN</string>
+    <string name="hw_key_cap_rk">Resident Key</string>
+    <string name="hw_key_cap_uv">UV</string>
+    <string name="hw_key_pin_title">ClientPIN 管理</string>
+    <string name="hw_key_pin_mode_set">设置 PIN</string>
+    <string name="hw_key_pin_mode_change">修改 PIN</string>
+    <string name="hw_key_pin_current">当前 PIN</string>
+    <string name="hw_key_pin_new">新 PIN（至少 4 位，UTF-8 不超 63 字节）</string>
+    <string name="hw_key_pin_confirm">确认新 PIN</string>
+    <string name="hw_key_pin_submit_set">设置安全密钥 PIN</string>
+    <string name="hw_key_pin_submit_change">更新安全密钥 PIN</string>
+    <string name="hw_key_pin_show">显示</string>
+    <string name="hw_key_pin_hide">隐藏</string>
+    <string name="hw_key_pin_screen_recording_notice">检测到正在录屏：PIN 明文显示已强制锁定。</string>
+    <string name="hw_key_pin_err_current_required">请输入当前 PIN。</string>
+    <string name="hw_key_pin_err_too_short">新 PIN 至少需要 4 个字符。</string>
+    <string name="hw_key_pin_err_too_long">新 PIN 超过 FIDO2 协议的 63 字节 UTF-8 上限。</string>
+    <string name="hw_key_pin_err_mismatch">两次输入的新 PIN 不一致。</string>
+    <string name="hw_key_rk_title">驻留凭据（只读浏览）</string>
+    <string name="hw_key_rk_refresh">刷新凭据</string>
+    <string name="hw_key_rk_empty">暂无已加载的驻留凭据。通过安全密钥验证后点击刷新查看。</string>
+    <string name="hw_key_rk_cred_prefix">凭据 ID 前缀：%1$s</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_recent_vaults_title">最近打开的 .kdbx 密码库</string>
+    <string name="settings_recent_vaults_empty">暂无最近打开的密码库记录。</string>
+    <string name="settings_recent_vault_active">当前库</string>
+    <string name="settings_recent_vault_switch">切换</string>
+    <string name="settings_recent_vault_saf">SAF 同步</string>
+    <string name="settings_recent_vault_local">本地存储</string>
+    <string name="settings_switching_vault_overlay">正在切换密码库…</string>
+    <string name="settings_switching_vault_target">正在切换到 %1$s…</string>
+</resources>

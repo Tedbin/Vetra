@@ -1,15 +1,29 @@
 package dev.tedbin.vetra.feature.steam
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
@@ -17,16 +31,54 @@ import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
 @Composable
 internal fun SteamGuardDialogs(
+    showBindDialog: Boolean,
+    activeBindMethod: SteamBindMethod,
+    hasSelectedAccount: Boolean,
+    showRecoveryConfirmDialog: Boolean,
     showQrLoginDialog: Boolean,
     showTokenDialog: Boolean,
     pendingEncryptedMaFileName: String?,
     isScreenRecordingActive: Boolean,
+    onDismissBindDialog: () -> Unit,
+    onImportMaFileClick: () -> Unit,
+    onOpenQrLoginFromBind: () -> Unit,
+    onDismissRecoveryConfirm: () -> Unit,
+    onConfirmRevealRecovery: () -> Unit,
     onDismissQrLogin: () -> Unit,
     onDismissTokenDialog: () -> Unit,
     onEvent: (SteamGuardEvent) -> Unit,
     onSubmitMaFilePassphrase: (CharArray) -> Unit,
     onDismissMaFilePassphrase: () -> Unit,
 ) {
+    if (showBindDialog) {
+        SteamBindDialog(
+            activeBindMethod = activeBindMethod,
+            hasSelectedAccount = hasSelectedAccount,
+            isScreenRecordingActive = isScreenRecordingActive,
+            onSelectMethod = { onEvent(SteamGuardEvent.SelectBindMethod(it)) },
+            onImportMaFileClick = {
+                onDismissBindDialog()
+                onImportMaFileClick()
+            },
+            onOpenQrLogin = {
+                onDismissBindDialog()
+                onOpenQrLoginFromBind()
+            },
+            onEvent = onEvent,
+            onDismiss = onDismissBindDialog,
+        )
+    }
+
+    if (showRecoveryConfirmDialog) {
+        RecoveryCodeConfirmDialog(
+            onConfirm = {
+                onDismissRecoveryConfirm()
+                onConfirmRevealRecovery()
+            },
+            onDismiss = onDismissRecoveryConfirm,
+        )
+    }
+
     if (showQrLoginDialog) {
         val qrState = remember { TextFieldState() }
         DisposableEffect(Unit) { onDispose { qrState.clearText() } }
@@ -134,5 +186,248 @@ internal fun SteamGuardDialogs(
                 isScreenRecordingActive = isScreenRecordingActive,
             )
         }
+    }
+}
+
+@Composable
+private fun SteamBindDialog(
+    activeBindMethod: SteamBindMethod,
+    hasSelectedAccount: Boolean,
+    isScreenRecordingActive: Boolean,
+    onSelectMethod: (SteamBindMethod) -> Unit,
+    onImportMaFileClick: () -> Unit,
+    onOpenQrLogin: () -> Unit,
+    onEvent: (SteamGuardEvent) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var accountName by remember { mutableStateOf("") }
+    var steamIdInput by remember { mutableStateOf("") }
+    val passwordState = remember { TextFieldState() }
+    val sharedSecretState = remember { TextFieldState() }
+    val identitySecretState = remember { TextFieldState() }
+    val revocationState = remember { TextFieldState() }
+    val refreshTokenState = remember { TextFieldState() }
+
+    fun clearSensitiveStates() {
+        passwordState.clearText()
+        sharedSecretState.clearText()
+        identitySecretState.clearText()
+        revocationState.clearText()
+        refreshTokenState.clearText()
+    }
+
+    DisposableEffect(Unit) { onDispose { clearSensitiveStates() } }
+
+    val canConfirm = when (activeBindMethod) {
+        SteamBindMethod.MAFILE -> true
+        SteamBindMethod.QR_LOGIN -> hasSelectedAccount
+        SteamBindMethod.SECRET_ONLY -> accountName.isNotBlank() && sharedSecretState.text.isNotBlank()
+        SteamBindMethod.CREDENTIALS -> accountName.isNotBlank() &&
+            passwordState.text.isNotBlank() &&
+            (sharedSecretState.text.isNotBlank() || refreshTokenState.text.isNotBlank())
+    }
+
+    VetraDialog(
+        onDismissRequest = { clearSensitiveStates(); onDismiss() },
+        title = stringResource(R.string.steam_bind_dialog_title),
+        icon = VetraIcons.Authenticator,
+        confirmButton = {
+            Button(
+                enabled = canConfirm,
+                onClick = {
+                    when (activeBindMethod) {
+                        SteamBindMethod.MAFILE -> {
+                            clearSensitiveStates()
+                            onImportMaFileClick()
+                        }
+                        SteamBindMethod.QR_LOGIN -> {
+                            clearSensitiveStates()
+                            onOpenQrLogin()
+                        }
+                        SteamBindMethod.SECRET_ONLY -> {
+                            val shared = sharedSecretState.text.toZeroizableCharArray()
+                            val identity = if (identitySecretState.text.isNotBlank()) identitySecretState.text.toZeroizableCharArray() else null
+                            val revocation = if (revocationState.text.isNotBlank()) revocationState.text.toZeroizableCharArray() else null
+                            clearSensitiveStates()
+                            onDismiss()
+                            onEvent(
+                                SteamGuardEvent.BindSecretOnly(
+                                    accountName = accountName,
+                                    sharedSecretChars = shared,
+                                    identitySecretChars = identity,
+                                    steamIdRaw = steamIdInput,
+                                    revocationCodeChars = revocation,
+                                ),
+                            )
+                        }
+                        SteamBindMethod.CREDENTIALS -> {
+                            val pwd = passwordState.text.toZeroizableCharArray()
+                            val shared = if (sharedSecretState.text.isNotBlank()) sharedSecretState.text.toZeroizableCharArray() else null
+                            val refresh = if (refreshTokenState.text.isNotBlank()) refreshTokenState.text.toZeroizableCharArray() else null
+                            clearSensitiveStates()
+                            onDismiss()
+                            onEvent(
+                                SteamGuardEvent.BindWithCredentials(
+                                    accountName = accountName,
+                                    passwordChars = pwd,
+                                    sharedSecretChars = shared,
+                                    refreshTokenChars = refresh,
+                                    steamIdRaw = steamIdInput,
+                                ),
+                            )
+                        }
+                    }
+                },
+            ) {
+                val actionRes = when (activeBindMethod) {
+                    SteamBindMethod.MAFILE -> R.string.steam_bind_mafile_pick
+                    SteamBindMethod.QR_LOGIN -> R.string.steam_bind_qr_open
+                    SteamBindMethod.SECRET_ONLY, SteamBindMethod.CREDENTIALS -> R.string.steam_bind_confirm
+                }
+                Text(stringResource(actionRes))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { clearSensitiveStates(); onDismiss() }) {
+                Text(stringResource(R.string.steam_cancel))
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SteamBindMethod.entries.forEach { method ->
+                    val labelRes = when (method) {
+                        SteamBindMethod.MAFILE -> R.string.steam_bind_mode_mafile
+                        SteamBindMethod.SECRET_ONLY -> R.string.steam_bind_mode_secret
+                        SteamBindMethod.CREDENTIALS -> R.string.steam_bind_mode_credentials
+                        SteamBindMethod.QR_LOGIN -> R.string.steam_bind_mode_qr
+                    }
+                    FilterChip(
+                        selected = activeBindMethod == method,
+                        onClick = { onSelectMethod(method) },
+                        label = { Text(stringResource(labelRes)) },
+                    )
+                }
+            }
+
+            when (activeBindMethod) {
+                SteamBindMethod.MAFILE -> Text(
+                    text = stringResource(R.string.steam_bind_mafile_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SteamBindMethod.QR_LOGIN -> Text(
+                    text = stringResource(R.string.steam_bind_qr_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SteamBindMethod.SECRET_ONLY -> {
+                    Text(
+                        text = stringResource(R.string.steam_bind_secret_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = accountName,
+                        onValueChange = { accountName = it },
+                        label = { Text(stringResource(R.string.steam_bind_account_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    VetraSecurePasswordField(
+                        state = sharedSecretState,
+                        label = stringResource(R.string.steam_bind_shared_secret_label),
+                        isScreenRecordingActive = isScreenRecordingActive,
+                    )
+                    VetraSecurePasswordField(
+                        state = identitySecretState,
+                        label = stringResource(R.string.steam_bind_identity_secret_label),
+                        isScreenRecordingActive = isScreenRecordingActive,
+                    )
+                    OutlinedTextField(
+                        value = steamIdInput,
+                        onValueChange = { steamIdInput = it },
+                        label = { Text(stringResource(R.string.steam_bind_steamid_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    VetraSecurePasswordField(
+                        state = revocationState,
+                        label = stringResource(R.string.steam_bind_revocation_label),
+                        isScreenRecordingActive = isScreenRecordingActive,
+                    )
+                }
+                SteamBindMethod.CREDENTIALS -> {
+                    Text(
+                        text = stringResource(R.string.steam_bind_credentials_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = accountName,
+                        onValueChange = { accountName = it },
+                        label = { Text(stringResource(R.string.steam_bind_account_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    VetraSecurePasswordField(
+                        state = passwordState,
+                        label = stringResource(R.string.steam_bind_password_label),
+                        isScreenRecordingActive = isScreenRecordingActive,
+                    )
+                    VetraSecurePasswordField(
+                        state = sharedSecretState,
+                        label = stringResource(R.string.steam_bind_credentials_secret_label),
+                        isScreenRecordingActive = isScreenRecordingActive,
+                    )
+                    VetraSecurePasswordField(
+                        state = refreshTokenState,
+                        label = stringResource(R.string.steam_bind_credentials_refresh_label),
+                        isScreenRecordingActive = isScreenRecordingActive,
+                    )
+                    OutlinedTextField(
+                        value = steamIdInput,
+                        onValueChange = { steamIdInput = it },
+                        label = { Text(stringResource(R.string.steam_bind_steamid_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecoveryCodeConfirmDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    VetraDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.steam_recovery_confirm_title),
+        icon = VetraIcons.Security,
+        confirmButton = {
+            Button(onClick = onConfirm) {
+                Text(stringResource(R.string.steam_recovery_confirm_action))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.steam_cancel))
+            }
+        },
+    ) {
+        Text(
+            text = stringResource(R.string.steam_recovery_confirm_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

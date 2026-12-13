@@ -1,32 +1,23 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +26,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,18 +39,15 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
-import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
-import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
-import dev.tedbin.vetra.core.designsystem.formatOtpCode
-import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
+import dev.tedbin.vetra.core.designsystem.connectedCardShape
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
-import dev.tedbin.vetra.core.designsystem.segmentedItemShape
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
@@ -221,15 +208,23 @@ internal fun VaultEntryRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onQuickCopy: () -> Unit,
+    onCopyOtp: (String) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onSwipeDelete: () -> Unit,
     onRestoreClick: () -> Unit,
 ) {
     val haptics = rememberVetraHaptics()
-    val shape = segmentedItemShape(index = index, count = totalCount)
+    val position = ConnectedCardPosition.fromIndex(index = index, count = totalCount)
+    val shape = connectedCardShape(
+        position = position,
+        outerRadius = VetraM3eTokens.ConnectedCardOuterRadius,
+        innerRadius = VetraM3eTokens.ConnectedCardInnerRadius,
+    )
     val canSwipe = !isReadOnly && !isRecycleBin && !isMultiSelectActive
     val isCompact = density == VaultListDensity.COMPACT
     val dismissState = rememberSwipeToDismissBoxState()
+    val maskedNoteSummary = stringResource(R.string.vault_note_masked_summary)
+    val displaySubtitle = VaultListPrivacyFormatter.formatEntryListSubtitle(entry, maskedNoteSummary)
 
     LaunchedEffect(dismissState.currentValue) {
         when (dismissState.currentValue) {
@@ -250,9 +245,9 @@ internal fun VaultEntryRow(
     val rowCard: @Composable () -> Unit = {
         Surface(
             shape = shape,
-            color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+            color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else VetraM3eTokens.listCardContainerColor(),
             tonalElevation = 1.dp,
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            border = VetraM3eTokens.cardBorderStroke(),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
@@ -265,6 +260,12 @@ internal fun VaultEntryRow(
                 horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (isMultiSelectActive) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = { onClick() },
+                    )
+                }
                 VetraEntryAvatar(
                     title = entry.title,
                     urls = entry.urls,
@@ -297,9 +298,9 @@ internal fun VaultEntryRow(
                             )
                         }
                     }
-                    if (entry.subtitle.isNotBlank()) {
+                    if (displaySubtitle.isNotBlank()) {
                         Text(
-                            text = entry.subtitle,
+                            text = displaySubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -312,38 +313,13 @@ internal fun VaultEntryRow(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (otpSnapshot != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(7.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = if (isScreenRecordingActive) "••••••" else formatOtpCode(otpSnapshot.code),
-                                                style = VetraSecretTypography.otpInline,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            )
-                                            if (otpSnapshot.remainingSec <= 5 && nextOtpCode != null && !isScreenRecordingActive) {
-                                                Text(
-                                                    text = stringResource(R.string.vault_otp_next_preview, formatOtpCode(nextOtpCode)),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-                                                )
-                                            }
-                                        }
-                                        VetraOtpLinearProgress(
-                                            remainingSeconds = otpSnapshot.remainingSec,
-                                            periodSeconds = otpSnapshot.periodSec,
-                                            modifier = Modifier.width(64.dp),
-                                        )
-                                    }
-                                }
+                                VaultEntryOtpBadge(
+                                    otpSnapshot = otpSnapshot,
+                                    nextOtpCode = nextOtpCode,
+                                    isScreenRecordingActive = isScreenRecordingActive,
+                                    isMultiSelectActive = isMultiSelectActive,
+                                    onCopyOtp = onCopyOtp,
+                                )
                             }
                             if (entry.hasPasskey) {
                                 VetraStatusPill(text = stringResource(R.string.vault_kind_passkey))
@@ -366,7 +342,7 @@ internal fun VaultEntryRow(
                 }
                 if (isRecycleBin && !isReadOnly) {
                     OutlinedButton(onClick = onRestoreClick) { Text(stringResource(R.string.vault_restore)) }
-                } else if (entry.kind == EntryKind.Login) {
+                } else if (!isMultiSelectActive && entry.kind == EntryKind.Login) {
                     FilledTonalIconButton(onClick = onQuickCopy) {
                         Icon(
                             imageVector = VetraIcons.Copy,
@@ -435,4 +411,3 @@ internal fun VaultEntryRow(
         )
     }
 }
-

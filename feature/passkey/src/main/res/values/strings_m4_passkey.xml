@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="passkey_tab_vault">Vault Passkeys</string>
+    <string name="passkey_tab_hardware">Hardware Keys</string>
+    <string name="hw_key_title">Active FIDO2 Security Key</string>
+    <string name="hw_key_subtitle">Scan an NFC or USB-HID security key to inspect capabilities, manage ClientPIN, and browse resident credentials.</string>
+    <string name="hw_key_scan_nfc">Scan NFC Key</string>
+    <string name="hw_key_scan_usb">Scan USB-HID Key</string>
+    <string name="hw_key_scanning">Scanning for security key…</string>
+    <string name="hw_key_no_device">No security key scanned yet. Tap NFC or connect a USB-HID FIDO2 key to begin.</string>
+    <string name="hw_key_info_title">Device Information</string>
+    <string name="hw_key_transport_nfc">NFC</string>
+    <string name="hw_key_transport_usb">USB-HID</string>
+    <string name="hw_key_label_aaguid">AAGUID</string>
+    <string name="hw_key_label_firmware">Firmware</string>
+    <string name="hw_key_label_protocol">Protocol</string>
+    <string name="hw_key_label_pin_protocol">PIN Protocol</string>
+    <string name="hw_key_label_retries">PIN Retries</string>
+    <string name="hw_key_label_transport">Transport</string>
+    <string name="hw_key_retries_unknown">Unknown</string>
+    <string name="hw_key_cap_fido2">FIDO2</string>
+    <string name="hw_key_cap_client_pin">ClientPIN</string>
+    <string name="hw_key_cap_rk">Resident Key</string>
+    <string name="hw_key_cap_uv">UV</string>
+    <string name="hw_key_pin_title">ClientPIN Management</string>
+    <string name="hw_key_pin_mode_set">Set PIN</string>
+    <string name="hw_key_pin_mode_change">Change PIN</string>
+    <string name="hw_key_pin_current">Current PIN</string>
+    <string name="hw_key_pin_new">New PIN (4+ chars, max 63 UTF-8 bytes)</string>
+    <string name="hw_key_pin_confirm">Confirm New PIN</string>
+    <string name="hw_key_pin_submit_set">Set Security Key PIN</string>
+    <string name="hw_key_pin_submit_change">Update Security Key PIN</string>
+    <string name="hw_key_pin_show">Show</string>
+    <string name="hw_key_pin_hide">Hide</string>
+    <string name="hw_key_pin_screen_recording_notice">Screen recording detected: PIN reveal is locked.</string>
+    <string name="hw_key_pin_err_current_required">Current PIN is required.</string>
+    <string name="hw_key_pin_err_too_short">New PIN must be at least 4 characters.</string>
+    <string name="hw_key_pin_err_too_long">New PIN exceeds the 63-byte UTF-8 FIDO2 limit.</string>
+    <string name="hw_key_pin_err_mismatch">New PIN and confirmation do not match.</string>
+    <string name="hw_key_rk_title">Resident Credentials (Read-only)</string>
+    <string name="hw_key_rk_refresh">Refresh</string>
+    <string name="hw_key_rk_empty">No resident credentials loaded. Refresh after authenticating with your security key.</string>
+    <string name="hw_key_rk_cred_prefix">Credential ID: %1$s</string>
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vault_empty_recycle_bin_title">回收站为空</string>
+    <string name="vault_empty_recycle_bin_subtitle">已删除的条目会暂存于此，您可以随时恢复或彻底清除。</string>
+    <string name="vault_empty_search_title">无匹配条目</string>
+    <string name="vault_empty_search_subtitle">请尝试更换搜索词或清空当前筛选条件。</string>
+    <string name="vault_empty_clear_filters">清空筛选</string>
+    <string name="vault_empty_vault_title">密码库暂无条目</string>
+    <string name="vault_empty_vault_subtitle">点击下方按钮创建您的第一条密码、银行卡或安全笔记。</string>
+    <string name="vault_pull_search_prompt">继续下拉打开搜索…</string>
+    <string name="vault_pull_search_release">松手立即搜索</string>
+    <string name="vault_domain_stack_count">%1$d 个账号</string>
+    <string name="vault_copy_otp">复制动态码</string>
+    <string name="vault_batch_select_all">全选</string>
+    <string name="vault_batch_deselect_all">取消全选</string>
+    <string name="vault_note_masked_summary">已加密保护的笔记内容</string>
+    <string name="vault_shortcut_wallet">卡包</string>
+    <string name="vault_shortcut_notes">安全笔记</string>
+</resources>

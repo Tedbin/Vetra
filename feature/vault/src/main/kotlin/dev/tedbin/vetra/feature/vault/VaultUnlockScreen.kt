@@ -2,44 +2,17 @@ package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -54,18 +27,62 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import dev.tedbin.vetra.core.designsystem.VetraAmbientBackdrop
-import dev.tedbin.vetra.core.designsystem.VetraDialog
-import dev.tedbin.vetra.core.designsystem.VetraGlassCard
-import dev.tedbin.vetra.core.designsystem.VetraGlassState
-import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
-import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
-import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
+import dev.tedbin.vetra.core.designsystem.*
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.contentEqualsConstantTime
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import kotlin.math.roundToInt
+
+@Immutable
+data class RecentVaultItem(
+    val vaultId: String,
+    val displayName: String,
+    val sourceSummary: String,
+    val isSafBacked: Boolean = false,
+    val lastOpenedEpochMs: Long = 0L,
+)
+
+@Immutable
+data class VaultSwitchState(
+    val displayedVaultId: String?,
+    val displayedVaultName: String,
+    val displayedSourceSummary: String?,
+    val recentVaults: List<RecentVaultItem> = emptyList(),
+    val isSwitching: Boolean = false,
+    val switchingTargetVaultId: String? = null,
+    val lastError: String? = null,
+)
+
+/** Pure state machine for flicker-free recent `.kdbx` vault switching. */
+object RecentVaultSwitcherReducer {
+    fun normalizeRecent(items: List<RecentVaultItem>, maxItems: Int = 8): List<RecentVaultItem> =
+        items.groupBy { it.vaultId }.values
+            .map { group -> group.maxBy { it.lastOpenedEpochMs } }
+            .sortedByDescending { it.lastOpenedEpochMs }
+            .take(maxItems)
+
+    fun startSwitch(state: VaultSwitchState, targetVaultId: String): VaultSwitchState {
+        if (state.isSwitching || targetVaultId == state.displayedVaultId) return state
+        if (state.recentVaults.none { it.vaultId == targetVaultId }) return state
+        return state.copy(isSwitching = true, switchingTargetVaultId = targetVaultId, lastError = null)
+    }
+
+    fun completeSwitch(state: VaultSwitchState, activated: RecentVaultItem, nowEpochMs: Long): VaultSwitchState {
+        val promoted = activated.copy(lastOpenedEpochMs = nowEpochMs)
+        return state.copy(
+            displayedVaultId = promoted.vaultId,
+            displayedVaultName = promoted.displayName,
+            displayedSourceSummary = promoted.sourceSummary,
+            recentVaults = normalizeRecent(state.recentVaults + promoted),
+            isSwitching = false,
+            switchingTargetVaultId = null,
+            lastError = null,
+        )
+    }
+
+    fun failSwitch(state: VaultSwitchState, errorMessage: String): VaultSwitchState =
+        state.copy(isSwitching = false, switchingTargetVaultId = null, lastError = errorMessage)
+}
 
 internal object VaultUnlockAutoBiometricGate {
     fun shouldAutoTriggerBiometric(
@@ -75,12 +92,8 @@ internal object VaultUnlockAutoBiometricGate {
         hasAttemptedAutoBiometric: Boolean,
         isWindowFocused: Boolean,
         isResumed: Boolean,
-    ): Boolean = hasBiometricSlot &&
-        !isUnlocking &&
-        !showCreateDialog &&
-        !hasAttemptedAutoBiometric &&
-        isWindowFocused &&
-        isResumed
+    ): Boolean = hasBiometricSlot && !isUnlocking && !showCreateDialog &&
+        !hasAttemptedAutoBiometric && isWindowFocused && isResumed
 
     fun canSubmitPassword(isUnlocking: Boolean): Boolean = !isUnlocking
 }
@@ -102,13 +115,17 @@ fun VaultUnlockScreen(
     onClearKeyfile: () -> Unit,
     onPickVaultFile: () -> Unit,
     onCreateNewVault: (vaultName: String, passwordChars: CharArray, kdfPreset: KdfPreset) -> Unit,
+    activeVaultId: String? = null,
+    recentVaults: List<RecentVaultItem> = emptyList(),
+    isSwitchingVault: Boolean = false,
+    onSelectRecentVault: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // Plain remember (never rememberSaveable) so master password is NEVER saved in Bundles.
     val passwordState = remember { TextFieldState() }
     DisposableEffect(Unit) { onDispose { passwordState.clearText() } }
     var showCreateDialog by remember { mutableStateOf(false) }
-    var hasAttemptedAutoBiometric by remember(activeVaultName, boundSafUriDisplay) { mutableStateOf(false) }
+    var hasAttemptedAutoBiometric by remember(activeVaultId, activeVaultName, boundSafUriDisplay) { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var isResumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -124,26 +141,16 @@ fun VaultUnlockScreen(
     val haptics = rememberVetraHaptics()
     val reducedMotion = isVetraReducedMotionEnabled
     val shakeOffset = remember { Animatable(0f) }
+    val orderedRecent = remember(recentVaults) { RecentVaultSwitcherReducer.normalizeRecent(recentVaults) }
+    val interactionBlocked = isUnlocking || isSwitchingVault
 
-    LaunchedEffect(
-        hasBiometricSlot,
-        isUnlocking,
-        showCreateDialog,
-        hasAttemptedAutoBiometric,
-        isWindowFocused,
-        isResumed,
-    ) {
+    LaunchedEffect(hasBiometricSlot, interactionBlocked, showCreateDialog, hasAttemptedAutoBiometric, isWindowFocused, isResumed) {
         if (VaultUnlockAutoBiometricGate.shouldAutoTriggerBiometric(
-                hasBiometricSlot = hasBiometricSlot,
-                isUnlocking = isUnlocking,
-                showCreateDialog = showCreateDialog,
-                hasAttemptedAutoBiometric = hasAttemptedAutoBiometric,
-                isWindowFocused = isWindowFocused,
-                isResumed = isResumed,
+                hasBiometricSlot, interactionBlocked, showCreateDialog, hasAttemptedAutoBiometric, isWindowFocused, isResumed,
             )
         ) {
             withFrameNanos { }
-            if (!isUnlocking && !showCreateDialog && !hasAttemptedAutoBiometric) {
+            if (!interactionBlocked && !showCreateDialog && !hasAttemptedAutoBiometric) {
                 hasAttemptedAutoBiometric = true
                 onUnlockWithBiometric()
             }
@@ -155,149 +162,123 @@ fun VaultUnlockScreen(
             haptics.reject()
             if (!reducedMotion) {
                 shakeOffset.snapTo(0f)
-                val amplitudes = listOf(18f, -18f, 12f, -12f, 6f, -6f, 0f)
-                for (target in amplitudes) {
-                    shakeOffset.animateTo(
-                        targetValue = target,
-                        animationSpec = spring(dampingRatio = 0.5f, stiffness = 2400f),
-                    )
+                for (target in listOf(18f, -18f, 12f, -12f, 6f, -6f, 0f)) {
+                    shakeOffset.animateTo(target, spring(dampingRatio = 0.5f, stiffness = 2400f))
                 }
             }
         }
     }
 
     fun submitPassword() {
-        if (!VaultUnlockAutoBiometricGate.canSubmitPassword(isUnlocking)) return
+        if (!VaultUnlockAutoBiometricGate.canSubmitPassword(interactionBlocked)) return
         val chars = passwordState.text.toZeroizableCharArray()
         passwordState.clearText()
         onUnlockWithPassword(chars)
     }
 
-    VetraAmbientBackdrop(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
-                .displayCutoutPadding()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 24.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(modifier = Modifier.height(16.dp))
-            Icon(
-                imageVector = VetraIcons.Vault,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(48.dp),
-            )
-            Text(
-                text = "Vetra",
-                style = MaterialTheme.typography.headlineLarge,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = if (boundSafUriDisplay != null) {
-                    stringResource(R.string.unlock_vault_saf, activeVaultName)
-                } else {
-                    stringResource(R.string.unlock_vault_local, activeVaultName)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            VetraGlassCard(
-                glassState = glassState,
+    Box(modifier = modifier.fillMaxSize()) {
+        VetraAmbientBackdrop(modifier = Modifier.fillMaxSize()) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .statusBarsPadding().displayCutoutPadding().navigationBarsPadding().imePadding()
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = stringResource(R.string.unlock_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    if (hasBiometricSlot) {
-                        Button(
-                            enabled = !isUnlocking,
-                            onClick = onUnlockWithBiometric,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(VetraIcons.Key, contentDescription = null)
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text(stringResource(R.string.unlock_biometric_hero))
-                        }
-                    }
-                    VetraSecurePasswordField(
-                        state = passwordState,
-                        label = stringResource(R.string.unlock_master_password),
-                        enabled = !isUnlocking,
-                        isScreenRecordingActive = isScreenRecordingActive,
-                        revealLabel = stringResource(R.string.unlock_show),
-                        hideLabel = stringResource(R.string.unlock_hide),
-                        imeAction = ImeAction.Done,
-                        onKeyboardAction = ::submitPassword,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedButton(
-                            enabled = !isUnlocking,
-                            onClick = onPickKeyfile,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                selectedKeyfileName?.let { stringResource(R.string.unlock_keyfile_selected, it) }
-                                    ?: stringResource(R.string.unlock_attach_keyfile),
-                            )
-                        }
-                        if (selectedKeyfileName != null) {
-                            TextButton(enabled = !isUnlocking, onClick = onClearKeyfile) {
-                                Text(stringResource(R.string.unlock_clear))
+                Spacer(modifier = Modifier.height(16.dp))
+                Icon(VetraIcons.Vault, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+                Text("Vetra", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
+                Text(
+                    text = if (boundSafUriDisplay != null) {
+                        stringResource(R.string.unlock_vault_saf, activeVaultName)
+                    } else {
+                        stringResource(R.string.unlock_vault_local, activeVaultName)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                VetraGlassCard(
+                    glassState = glassState,
+                    modifier = Modifier.fillMaxWidth().offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(stringResource(R.string.unlock_title), style = MaterialTheme.typography.titleMedium)
+                        if (hasBiometricSlot) {
+                            Button(enabled = !interactionBlocked, onClick = onUnlockWithBiometric, modifier = Modifier.fillMaxWidth()) {
+                                Icon(VetraIcons.Key, contentDescription = null)
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text(stringResource(R.string.unlock_biometric_hero))
                             }
                         }
-                    }
-                    if (errorMessage != null) {
-                        Text(
-                            text = errorMessage,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
+                        VetraSecurePasswordField(
+                            state = passwordState, label = stringResource(R.string.unlock_master_password),
+                            enabled = !interactionBlocked, isScreenRecordingActive = isScreenRecordingActive,
+                            revealLabel = stringResource(R.string.unlock_show), hideLabel = stringResource(R.string.unlock_hide),
+                            imeAction = ImeAction.Done, onKeyboardAction = ::submitPassword,
                         )
-                    }
-                    Button(
-                        enabled = !isUnlocking,
-                        onClick = ::submitPassword,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (isUnlocking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedButton(enabled = !interactionBlocked, onClick = onPickKeyfile, modifier = Modifier.weight(1f)) {
+                                Text(
+                                    selectedKeyfileName?.let { stringResource(R.string.unlock_keyfile_selected, it) }
+                                        ?: stringResource(R.string.unlock_attach_keyfile),
+                                )
+                            }
+                            if (selectedKeyfileName != null) {
+                                TextButton(enabled = !interactionBlocked, onClick = onClearKeyfile) { Text(stringResource(R.string.unlock_clear)) }
+                            }
                         }
-                        Text(
-                            stringResource(
-                                if (isUnlocking) R.string.unlock_unlocking else R.string.unlock_action,
-                            ),
-                        )
+                        if (errorMessage != null) {
+                            Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Button(enabled = !interactionBlocked, onClick = ::submitPassword, modifier = Modifier.fillMaxWidth()) {
+                            if (isUnlocking) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.size(8.dp))
+                            }
+                            Text(stringResource(if (isUnlocking) R.string.unlock_unlocking else R.string.unlock_action))
+                        }
+                    }
+                }
+
+                if (orderedRecent.isNotEmpty()) {
+                    RecentVaultQuickSwitcherCard(activeVaultId, orderedRecent, !interactionBlocked, onSelectRecentVault)
+                }
+
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !interactionBlocked, onClick = onPickVaultFile) {
+                        Text(stringResource(R.string.unlock_open_external))
+                    }
+                    OutlinedButton(enabled = !interactionBlocked, onClick = { showCreateDialog = true }) {
+                        Text(stringResource(R.string.unlock_create_new))
                     }
                 }
             }
+        }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        if (isSwitchingVault) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.42f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
+                contentAlignment = Alignment.Center,
             ) {
-                OutlinedButton(enabled = !isUnlocking, onClick = onPickVaultFile) {
-                    Text(stringResource(R.string.unlock_open_external))
-                }
-                OutlinedButton(enabled = !isUnlocking, onClick = { showCreateDialog = true }) {
-                    Text(stringResource(R.string.unlock_create_new))
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                        Text(stringResource(R.string.unlock_unlocking), style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
         }
@@ -307,11 +288,36 @@ fun VaultUnlockScreen(
         CreateVaultDialog(
             isScreenRecordingActive = isScreenRecordingActive,
             onDismiss = { showCreateDialog = false },
-            onConfirm = { name, chars, preset ->
-                showCreateDialog = false
-                onCreateNewVault(name, chars, preset)
-            },
+            onConfirm = { name, chars, preset -> showCreateDialog = false; onCreateNewVault(name, chars, preset) },
         )
+    }
+}
+
+@Composable
+private fun RecentVaultQuickSwitcherCard(
+    activeVaultId: String?,
+    recentVaults: List<RecentVaultItem>,
+    enabled: Boolean,
+    onSelectRecentVault: (String) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            recentVaults.forEach { item ->
+                val selected = item.vaultId == activeVaultId
+                FilterChip(
+                    selected = selected,
+                    enabled = enabled && !selected,
+                    onClick = { onSelectRecentVault(item.vaultId) },
+                    label = { Text(item.displayName) },
+                )
+            }
+        }
     }
 }
 
@@ -342,59 +348,37 @@ private fun CreateVaultDialog(
             !pwSeq.contentEqualsConstantTime(confirmSeq) -> localError = errPwMismatch
             else -> {
                 val chars = pwSeq.toZeroizableCharArray()
-                pwState.clearText()
-                confirmState.clearText()
+                pwState.clearText(); confirmState.clearText()
                 onConfirm(vaultName.trim(), chars, selectedPreset)
             }
         }
     }
 
     VetraDialog(
-        onDismissRequest = {
-            pwState.clearText()
-            confirmState.clearText()
-            onDismiss()
-        },
+        onDismissRequest = { pwState.clearText(); confirmState.clearText(); onDismiss() },
         title = stringResource(R.string.unlock_create_new),
         icon = VetraIcons.Vault,
-        confirmButton = {
-            Button(onClick = ::submitCreate) { Text(stringResource(R.string.group_create)) }
-        },
+        confirmButton = { Button(onClick = ::submitCreate) { Text(stringResource(R.string.group_create)) } },
         dismissButton = {
-            TextButton(
-                onClick = {
-                    pwState.clearText()
-                    confirmState.clearText()
-                    onDismiss()
-                },
-            ) { Text(stringResource(R.string.group_cancel)) }
+            TextButton(onClick = { pwState.clearText(); confirmState.clearText(); onDismiss() }) {
+                Text(stringResource(R.string.group_cancel))
+            }
         },
     ) {
         OutlinedTextField(
-            value = vaultName,
-            onValueChange = { vaultName = it },
-            label = { Text(stringResource(R.string.edit_title_label)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            value = vaultName, onValueChange = { vaultName = it },
+            label = { Text(stringResource(R.string.edit_title_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
         )
         VetraSecurePasswordField(
-            state = pwState,
-            label = stringResource(R.string.unlock_master_password),
-            isScreenRecordingActive = isScreenRecordingActive,
-            imeAction = ImeAction.Next,
+            state = pwState, label = stringResource(R.string.unlock_master_password),
+            isScreenRecordingActive = isScreenRecordingActive, imeAction = ImeAction.Next,
             onKeyboardAction = { focusManager.moveFocus(FocusDirection.Down) },
         )
         VetraSecurePasswordField(
-            state = confirmState,
-            label = stringResource(R.string.unlock_confirm_master_password),
-            isScreenRecordingActive = isScreenRecordingActive,
-            imeAction = ImeAction.Done,
-            onKeyboardAction = ::submitCreate,
+            state = confirmState, label = stringResource(R.string.unlock_confirm_master_password),
+            isScreenRecordingActive = isScreenRecordingActive, imeAction = ImeAction.Done, onKeyboardAction = ::submitCreate,
         )
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             KdfPreset.entries.forEach { preset ->
                 FilterChip(
                     selected = selectedPreset == preset,
@@ -413,12 +397,6 @@ private fun CreateVaultDialog(
                 )
             }
         }
-        if (localError != null) {
-            Text(
-                text = localError!!,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
+        localError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 }

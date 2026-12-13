@@ -1,6 +1,8 @@
 package dev.tedbin.vetra
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -12,16 +14,20 @@ import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.model.CsvImportFormat
+import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.navigation.AuthenticatorKey
 import dev.tedbin.vetra.core.navigation.DedupKey
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
+import dev.tedbin.vetra.core.navigation.EntryEditKey
 import dev.tedbin.vetra.core.navigation.PasskeyManagerKey
 import dev.tedbin.vetra.core.navigation.SecurityCenterKey
 import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.SteamKey
 import dev.tedbin.vetra.core.navigation.VetraRoute
+import dev.tedbin.vetra.core.navigation.SecureNotesKey
 import dev.tedbin.vetra.core.navigation.WalRecoveryKey
+import dev.tedbin.vetra.core.navigation.WalletCardsKey
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
 import dev.tedbin.vetra.core.storagesaf.SafSyncResult
 import dev.tedbin.vetra.core.storagesaf.WalRecord
@@ -36,6 +42,8 @@ import dev.tedbin.vetra.feature.settings.WalRecoveryUiState
 import dev.tedbin.vetra.feature.steam.SteamGuardEvent
 import dev.tedbin.vetra.feature.steam.SteamGuardPresenter
 import dev.tedbin.vetra.feature.steam.SteamGuardScreen
+import dev.tedbin.vetra.feature.vault.SecureNotesScreen
+import dev.tedbin.vetra.feature.vault.WalletCardsScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -64,6 +72,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     onPickKeyfile: () -> Unit,
     onClearKeyfile: () -> Unit,
     onPickExternalKdbx: () -> Unit,
+    onSelectRecentVault: (String) -> Unit = {},
     onClipboardDelayChanged: (Int) -> Unit,
     onAutoLockTimeoutChanged: (Int) -> Unit,
     onThemeModeChanged: (VetraThemeMode) -> Unit,
@@ -117,18 +126,61 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             glassState = glassState,
             onOpenDedup = { backStack.add(DedupKey) },
             onOpenPasskeyManager = { backStack.add(PasskeyManagerKey) },
+            onOpenWalletCards = { backStack.add(WalletCardsKey) },
+            onOpenSecureNotes = { backStack.add(SecureNotesKey) },
             onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
+        )
+    }
+
+    entry<WalletCardsKey> {
+        val live = liveState.value
+        val handle = live.unlockedHandle ?: return@entry
+        WalletCardsScreen(
+            handle = handle,
+            onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
+            onCreateEntry = { kind ->
+                backStack.add(EntryEditKey(entryUuid = null, groupUuid = null, initialKindName = kind.name))
+            },
+            onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+            onSaveCardPhoto = { entryUuid, jpegBytes ->
+                if (!handle.isReadOnlyLegacyKdbx3()) {
+                    scope.launch { controller.saveCardPhotoAttachment(entryUuid, jpegBytes) }
+                }
+            },
+            isScreenRecordingActive = live.isScreenRecordingActive,
+        )
+    }
+
+    entry<SecureNotesKey> {
+        val live = liveState.value
+        val handle = live.unlockedHandle ?: return@entry
+        SecureNotesScreen(
+            handle = handle,
+            onOpenNote = { uuid -> backStack.add(EntryDetailKey(uuid)) },
+            onCreateNote = {
+                backStack.add(EntryEditKey(entryUuid = null, groupUuid = null, initialKindName = EntryKind.SecureNote.name))
+            },
+            onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
         )
     }
 
     entry<PasskeyManagerKey> {
         val live = liveState.value
         val handle = live.unlockedHandle ?: return@entry
+        val context = LocalContext.current
+        val hwBridge = remember(context) { HardwareKeyManagementBridge(context.applicationContext) }
+        val hwState by hwBridge.state.collectAsState()
         PasskeyManagerScreen(
             handle = handle,
             persistMutation = persistMutation,
             onOpenEntry = { uuid -> backStack.add(EntryDetailKey(uuid)) },
             onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+            hardwareKeyState = hwState,
+            onScanHardwareKey = { transport -> scope.launch { hwBridge.scanHardwareKey(transport) } },
+            onSetHardwarePin = { pinChars -> scope.launch { hwBridge.setPin(pinChars) } },
+            onChangeHardwarePin = { cur, next -> scope.launch { hwBridge.changePin(cur, next) } },
+            onRefreshResidentCredentials = { scope.launch { hwBridge.refreshResidentCredentials() } },
+            isScreenRecordingActive = live.isScreenRecordingActive,
         )
     }
 
@@ -188,8 +240,12 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 isScreenRecordingActive = live.isScreenRecordingActive,
                 clipboardClearDelaySec = prefs.clipboardClearDelaySec,
                 autoLockBackgroundTimeoutSec = prefs.autoLockBackgroundTimeoutSec,
+                activeVaultId = prefs.activeVaultId,
                 activeVaultName = prefs.boundVaultDisplayName,
                 boundSafUriDisplay = prefs.boundSafUri,
+                recentVaults = live.recentVaults.map { it.toSettingsRecentVaultItem() },
+                isSwitchingVault = live.switchingVaultTargetName != null,
+                switchingTargetVaultName = live.switchingVaultTargetName,
                 selectedRekeyKeyfileName = live.selectedKeyfileName,
                 themeMode = themeMode,
                 amoledBlack = prefs.amoledBlack,
@@ -232,6 +288,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onImportCsv = onImportCsv,
             onExportStandardKdbx = onExportStandardKdbx,
             onSwitchVaultFile = onPickExternalKdbx,
+            onSelectRecentVault = onSelectRecentVault,
             onExportDiagnosticLog = onExportDiagnosticLog,
             onClearDiagnosticLog = {
                 diagnosticLog.clear()

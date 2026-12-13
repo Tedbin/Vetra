@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_bind_action">绑定</string>
+    <string name="steam_bind_dialog_title">绑定 Steam 令牌</string>
+    <string name="steam_bind_mode_mafile">.maFile 导入</string>
+    <string name="steam_bind_mode_secret">密钥导入</string>
+    <string name="steam_bind_mode_credentials">账密绑定</string>
+    <string name="steam_bind_mode_qr">扫码登录</string>
+    <string name="steam_bind_mafile_desc">从设备导入明文或 SDA 加密 .maFile，所有密钥与附件均按 Monica 兼容格式无损保存。</string>
+    <string name="steam_bind_mafile_pick">选择 .maFile 文件…</string>
+    <string name="steam_bind_secret_desc">直接通过 Steam 账号名与 Base64 Shared Secret 绑定，Identity Secret 与恢复码为可选。</string>
+    <string name="steam_bind_credentials_desc">离线账密绑定必须配合 Base64 Shared Secret（新建条目）或 Refresh Token（更新当前已选账号），不可仅凭账号密码离线生成 Steam 令牌。</string>
+    <string name="steam_bind_qr_desc">使用当前已选 Steam 账号签名并批准桌面端扫码登录挑战。</string>
+    <string name="steam_bind_account_label">Steam 账号名</string>
+    <string name="steam_bind_password_label">Steam 密码</string>
+    <string name="steam_bind_steamid_label">SteamID64 / SteamID3 / 好友码（可选）</string>
+    <string name="steam_bind_shared_secret_label">Shared Secret（Base64）</string>
+    <string name="steam_bind_credentials_secret_label">Shared Secret（Base64，新建条目必填）</string>
+    <string name="steam_bind_identity_secret_label">Identity Secret（Base64，可选）</string>
+    <string name="steam_bind_revocation_label">恢复码（Rxxxxx，可选）</string>
+    <string name="steam_bind_credentials_refresh_label">Refresh Token（无 Shared Secret 时必填）</string>
+    <string name="steam_bind_confirm">确认绑定</string>
+    <string name="steam_bind_qr_open">打开扫码批准</string>
+
+    <string name="steam_card_theme_classic">经典</string>
+    <string name="steam_card_theme_cyber">赛博</string>
+    <string name="steam_card_theme_midnight">午夜</string>
+
+    <string name="steam_identity_section">Steam 身份与恢复码</string>
+    <string name="steam_friend_code_label">好友码</string>
+    <string name="steam_id64_label">SteamID64</string>
+    <string name="steam_id3_label">SteamID3</string>
+    <string name="steam_id2_label">SteamID2</string>
+    <string name="steam_copy_value">复制</string>
+
+    <string name="steam_recovery_code_label">恢复码</string>
+    <string name="steam_recovery_reveal">查看</string>
+    <string name="steam_recovery_hide">隐藏</string>
+    <string name="steam_recovery_confirm_title">确认查看恢复码？</string>
+    <string name="steam_recovery_confirm_body">任何获取 R 恢复码的人均可解绑你的 Steam 令牌，请确认周围无他人注视或录屏。</string>
+    <string name="steam_recovery_confirm_action">确认查看</string>
+    <string name="steam_recovery_masked">R•••••</string>
+</resources>

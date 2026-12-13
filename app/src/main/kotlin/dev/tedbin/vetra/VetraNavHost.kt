@@ -75,6 +75,8 @@ internal data class VetraNavLiveState(
     val isUnlocking: Boolean,
     val unlockError: String?,
     val twoPaneSelectedEntryUuid: String?,
+    val recentVaults: List<PersistedRecentVault> = emptyList(),
+    val switchingVaultTargetName: String? = null,
 )
 
 /**
@@ -103,6 +105,7 @@ fun VetraNavHost(
     onPickKeyfile: () -> Unit,
     onClearKeyfile: () -> Unit,
     onPickExternalKdbx: () -> Unit,
+    onSelectRecentVault: (String) -> Unit = {},
     onLockVault: () -> Unit,
     onCopySensitive: (label: String, secret: String) -> Unit,
     onEnrollBiometric: () -> Unit,
@@ -141,6 +144,8 @@ fun VetraNavHost(
     val reducedMotion = isVetraReducedMotionEnabled
     val activeSession by sessionController.session.collectAsState()
     val activeConflict by controller.activeConflict.collectAsState()
+    val recentVaults by controller.recentVaultsStore.recentVaults.collectAsState()
+    val switchingVaultTargetName by controller.switchingVaultTargetName.collectAsState()
     val unlockedHandle: VaultHandle? = activeSession?.vaultHandle
     val isUnlocked = unlockedHandle != null && !unlockedHandle.isLocked()
 
@@ -217,6 +222,8 @@ fun VetraNavHost(
             isUnlocking = isUnlocking,
             unlockError = unlockError,
             twoPaneSelectedEntryUuid = twoPaneSelectedEntryUuid,
+            recentVaults = recentVaults,
+            switchingVaultTargetName = switchingVaultTargetName,
         ),
     )
 
@@ -227,9 +234,10 @@ fun VetraNavHost(
         if (backStack.size > 1) lastTransitionWasTabSwitch = false
     }
 
-    val showChrome = isUnlocked && (currentRoute?.showsTopLevelChrome() == true)
+    val isSteamTabSelected = currentRoute == SteamKey
+    val showChrome = isUnlocked && (currentRoute?.showsTopLevelChrome() == true || isSteamTabSelected)
     val isFullBleedScreen = currentRoute is UnlockKey
-    val activeTab = currentRoute?.toTopLevelTabOrNull()
+    val activeTab = if (isSteamTabSelected) null else currentRoute?.toTopLevelTabOrNull()
 
     val fabLabel = when (currentRoute) {
         VaultListKey -> stringResource(R.string.nav_action_add_entry)
@@ -281,7 +289,8 @@ fun VetraNavHost(
                             },
                             onImportSteam = {
                                 authFabMenuExpanded = false
-                                lastTransitionWasTabSwitch = false
+                                lastTransitionWasTabSwitch = true
+                                backStack.clear()
                                 backStack.add(SteamKey)
                             },
                         )
@@ -294,6 +303,14 @@ fun VetraNavHost(
                         lastTransitionWasTabSwitch = true
                         backStack.clear()
                         backStack.add(tab.rootRoute)
+                    }
+                },
+                isSteamTabSelected = isSteamTabSelected,
+                onSelectSteamTab = {
+                    if (backStack.lastOrNull() != SteamKey) {
+                        lastTransitionWasTabSwitch = true
+                        backStack.clear()
+                        backStack.add(SteamKey)
                     }
                 },
                 onFabClick = onFabClick,
@@ -363,10 +380,8 @@ fun VetraNavHost(
                             onPickKeyfile = onPickKeyfile,
                             onClearKeyfile = onClearKeyfile,
                             onPickExternalKdbx = onPickExternalKdbx,
-                            onLockVault = {
-                    clearVetraAvatarCache()
-                    onLockVault()
-                },
+                            onSelectRecentVault = onSelectRecentVault,
+                            onLockVault = { clearVetraAvatarCache(); onLockVault() },
                             onCopySensitive = onCopySensitive,
                             onAddAttachment = onAddAttachment,
                             onPreviewAttachment = onPreviewAttachment,
@@ -396,6 +411,7 @@ fun VetraNavHost(
                             onPickKeyfile = onPickKeyfile,
                             onClearKeyfile = onClearKeyfile,
                             onPickExternalKdbx = onPickExternalKdbx,
+                            onSelectRecentVault = onSelectRecentVault,
                             onClipboardDelayChanged = onClipboardDelayChanged,
                             onAutoLockTimeoutChanged = onAutoLockTimeoutChanged,
                             onThemeModeChanged = onThemeModeChanged,
@@ -431,4 +447,3 @@ fun VetraNavHost(
         }
     }
 }
-

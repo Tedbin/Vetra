@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wallet_cards_title">Wallet</string>
+    <string name="wallet_category_all">All</string>
+    <string name="wallet_category_bank">Bank Cards</string>
+    <string name="wallet_category_identity">IDs &amp; Docs</string>
+    <string name="wallet_category_membership">Memberships</string>
+    <string name="wallet_category_loyalty">Loyalty</string>
+    <string name="wallet_category_boarding">Passes</string>
+    <string name="wallet_empty_title">No cards in this category</string>
+    <string name="wallet_empty_subtitle">Add a bank card or identity document to view it in your wallet.</string>
+    <string name="wallet_extension_slot_hint">Tag any card or document with this category to organize it here.</string>
+    <string name="wallet_open_detail">Open details</string>
+    <string name="wallet_photo_import_action">Card photo</string>
+    <string name="wallet_card_count">%1$d cards</string>
+    <string name="expiry_badge_expired">Expired</string>
+    <string name="expiry_badge_expiring_soon">%1$dd left</string>
+    <string name="expiry_badge_valid">Valid</string>
+    <string name="secure_notes_title">Secure Notes</string>
+    <string name="secure_notes_search_hint">Search notes…</string>
+    <string name="secure_notes_empty_title">No secure notes</string>
+    <string name="secure_notes_empty_subtitle">Create a Markdown or plain-text note encrypted in your KDBX vault.</string>
+    <string name="secure_notes_tasks_progress">%1$d/%2$d done</string>
+    <string name="card_crop_title">Crop Card Photo (1.586:1)</string>
+    <string name="card_crop_hint">Pinch or drag to align your card within the ID-1 frame.</string>
+    <string name="card_crop_zoom">Zoom</string>
+    <string name="card_crop_reset">Reset</string>
+    <string name="card_crop_save">Save Photo</string>
+    <string name="card_crop_load_error">Unable to decode the selected image.</string>
+    <string name="card_photo_saved">Card photo encrypted and saved</string>
+    <string name="note_task_updated">Checklist updated</string>
+</resources>

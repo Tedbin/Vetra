@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vault_empty_recycle_bin_title">Recycle Bin is empty</string>
+    <string name="vault_empty_recycle_bin_subtitle">Deleted entries appear here until you restore or permanently remove them.</string>
+    <string name="vault_empty_search_title">No matching entries</string>
+    <string name="vault_empty_search_subtitle">Try another keyword or clear your active filters.</string>
+    <string name="vault_empty_clear_filters">Clear filters</string>
+    <string name="vault_empty_vault_title">Your vault is empty</string>
+    <string name="vault_empty_vault_subtitle">Create your first password, card, or secure note to get started.</string>
+    <string name="vault_pull_search_prompt">Pull down to search vault…</string>
+    <string name="vault_pull_search_release">Release to open search</string>
+    <string name="vault_domain_stack_count">%1$d accounts</string>
+    <string name="vault_copy_otp">Copy OTP code</string>
+    <string name="vault_batch_select_all">Select all</string>
+    <string name="vault_batch_deselect_all">Deselect all</string>
+    <string name="vault_note_masked_summary">Protected note content</string>
+    <string name="vault_shortcut_wallet">Wallet</string>
+    <string name="vault_shortcut_notes">Secure Notes</string>
+</resources>

@@ -31,8 +31,12 @@ class VetraNavigationTest {
         val routes = listOf(
             UnlockKey("target-1"),
             VaultListKey,
+            WalletCardsKey,
+            SecureNotesKey,
             EntryDetailKey("uuid-9"),
             EntryEditKey("uuid-9", "grp-2"),
+            EntryEditKey(null, "grp-3", "BankCard"),
+            EntryEditKey(null, null, "SecureNote"),
             SteamKey,
             DedupKey,
             SettingsKey,
@@ -42,5 +46,17 @@ class VetraNavigationTest {
             val encoded = encodeVetraRoute(route)
             assertEquals(route, decodeVetraRoute(encoded))
         }
+        // Legacy 2-part entry_edit token remains decodable
+        assertEquals(
+            EntryEditKey(entryUuid = "uuid-9", groupUuid = "grp-2", initialKindName = null),
+            decodeVetraRoute("entry_edit:uuid-9|grp-2"),
+        )
+    }
+
+    @Test
+    fun walletCardsAndSecureNotesMapToVaultTopLevelTab() {
+        assertEquals(VetraTopLevelTab.VAULT, WalletCardsKey.toTopLevelTabOrNull())
+        assertEquals(VetraTopLevelTab.VAULT, SecureNotesKey.toTopLevelTabOrNull())
+        assertEquals(VetraTopLevelTab.AUTHENTICATOR, SteamKey.toTopLevelTabOrNull())
     }
 }

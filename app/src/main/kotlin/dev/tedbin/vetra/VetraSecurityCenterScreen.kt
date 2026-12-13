@@ -48,9 +48,13 @@ import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
+import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.VaultHealthReport
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import dev.tedbin.vetra.feature.vault.WalletExpiryAlert
+import dev.tedbin.vetra.feature.vault.WalletExpiryStatus
+import dev.tedbin.vetra.feature.vault.collectExpiringWalletAlerts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -65,6 +69,8 @@ internal fun SecurityCenterTabScreen(
     glassState: VetraGlassState,
     onOpenDedup: () -> Unit,
     onOpenPasskeyManager: () -> Unit,
+    onOpenWalletCards: () -> Unit = {},
+    onOpenSecureNotes: () -> Unit = {},
     onOpenEntry: (String) -> Unit,
 ) {
     val reducedMotion = isVetraReducedMotionEnabled
@@ -73,6 +79,7 @@ internal fun SecurityCenterTabScreen(
     var passkeyCount by remember(handle) { mutableStateOf(0) }
     var entryMap by remember(handle) { mutableStateOf<Map<String, EntrySummary>>(emptyMap()) }
     var expandedMetricIndex by remember(handle) { mutableStateOf<Int?>(null) }
+    var expiringWalletAlerts by remember(handle) { mutableStateOf<List<WalletExpiryAlert>>(emptyList()) }
 
     LaunchedEffect(handle) {
         if (handle.isLocked()) return@LaunchedEffect
@@ -80,9 +87,12 @@ internal fun SecurityCenterTabScreen(
             val nowSec = System.currentTimeMillis() / 1000L
             report = runCatching { handle.auditVaultHealth(nowSec) }.getOrNull()
             passkeyCount = runCatching { handle.listAllPasskeys().size }.getOrDefault(0)
-            entryMap = runCatching {
-                handle.listEntries(includeRecycleBin = false).associateBy { it.uuid }
-            }.getOrDefault(emptyMap())
+            val allSummaries = runCatching { handle.listEntries(includeRecycleBin = false) }.getOrDefault(emptyList())
+            entryMap = allSummaries.associateBy { it.uuid }
+            val walletDetails = allSummaries
+                .filter { it.kind == EntryKind.BankCard || it.kind == EntryKind.IdentityDoc }
+                .mapNotNull { s -> runCatching { handle.getEntryDetail(s.uuid) }.getOrNull() }
+            expiringWalletAlerts = collectExpiringWalletAlerts(walletDetails)
         }
     }
 
@@ -333,6 +343,56 @@ internal fun SecurityCenterTabScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (expiringWalletAlerts.isNotEmpty()) {
+            VetraGlassCard(glassState = glassState, modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.security_wallet_expiry_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    expiringWalletAlerts.take(6).forEach { alert ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { onOpenEntry(alert.entryUuid) }.padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = alert.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            val badgeText = if (alert.expiryInfo.status == WalletExpiryStatus.EXPIRED) {
+                                stringResource(R.string.security_wallet_expiry_expired)
+                            } else {
+                                stringResource(R.string.security_wallet_expiry_days_left, alert.expiryInfo.daysRemaining.coerceAtLeast(0L))
+                            }
+                            VetraStatusPill(
+                                text = badgeText,
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onOpenWalletCards, modifier = Modifier.weight(1f)) {
+                Icon(VetraActionIcons.CreditCard, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(stringResource(R.string.security_action_wallet_cards))
+            }
+            OutlinedButton(onClick = onOpenSecureNotes, modifier = Modifier.weight(1f)) {
+                Icon(VetraActionIcons.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(stringResource(R.string.security_action_secure_notes))
             }
         }
 

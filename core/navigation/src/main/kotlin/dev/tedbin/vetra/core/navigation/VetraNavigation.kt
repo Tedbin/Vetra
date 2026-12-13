@@ -45,6 +45,12 @@ data class UnlockKey(val pendingTargetUuid: String? = null) : VetraRoute {
 data object VaultListKey : VetraRoute
 
 @Serializable
+data object WalletCardsKey : VetraRoute
+
+@Serializable
+data object SecureNotesKey : VetraRoute
+
+@Serializable
 data object AuthenticatorKey : VetraRoute
 
 @Serializable
@@ -60,7 +66,11 @@ data class ScannerKey(val mode: String = "TOTP") : VetraRoute
 data class EntryDetailKey(val entryUuid: String) : VetraRoute
 
 @Serializable
-data class EntryEditKey(val entryUuid: String? = null, val groupUuid: String? = null) : VetraRoute
+data class EntryEditKey(
+    val entryUuid: String? = null,
+    val groupUuid: String? = null,
+    val initialKindName: String? = null,
+) : VetraRoute
 
 @Serializable
 data object SteamKey : VetraRoute
@@ -77,7 +87,7 @@ data class WalRecoveryKey(val vaultId: String) : VetraRoute {
 }
 
 fun VetraRoute.toTopLevelTabOrNull(): VetraTopLevelTab? = when (this) {
-    VaultListKey -> VetraTopLevelTab.VAULT
+    VaultListKey, WalletCardsKey, SecureNotesKey -> VetraTopLevelTab.VAULT
     AuthenticatorKey, SteamKey -> VetraTopLevelTab.AUTHENTICATOR
     SecurityCenterKey, DedupKey, PasskeyManagerKey -> VetraTopLevelTab.SECURITY
     SettingsKey -> VetraTopLevelTab.SETTINGS
@@ -113,12 +123,14 @@ fun sanitizeBackStackForLockState(
 internal fun encodeVetraRoute(route: VetraRoute): String = when (route) {
     is UnlockKey -> "unlock:${route.pendingTargetUuid.orEmpty()}"
     VaultListKey -> "vault_list"
+    WalletCardsKey -> "wallet_cards"
+    SecureNotesKey -> "secure_notes"
     AuthenticatorKey -> "authenticator"
     SecurityCenterKey -> "security_center"
     PasskeyManagerKey -> "passkey_manager"
     is ScannerKey -> "scanner:${route.mode}"
     is EntryDetailKey -> "entry_detail:${route.entryUuid}"
-    is EntryEditKey -> "entry_edit:${route.entryUuid.orEmpty()}|${route.groupUuid.orEmpty()}"
+    is EntryEditKey -> "entry_edit:${route.entryUuid.orEmpty()}|${route.groupUuid.orEmpty()}|${route.initialKindName.orEmpty()}"
     SteamKey -> "steam"
     DedupKey -> "dedup"
     SettingsKey -> "settings"
@@ -127,6 +139,8 @@ internal fun encodeVetraRoute(route: VetraRoute): String = when (route) {
 
 internal fun decodeVetraRoute(token: String): VetraRoute? = when {
     token == "vault_list" -> VaultListKey
+    token == "wallet_cards" -> WalletCardsKey
+    token == "secure_notes" -> SecureNotesKey
     token == "authenticator" -> AuthenticatorKey
     token == "security_center" -> SecurityCenterKey
     token == "passkey_manager" -> PasskeyManagerKey
@@ -140,10 +154,11 @@ internal fun decodeVetraRoute(token: String): VetraRoute? = when {
         if (uuid.isNotEmpty()) EntryDetailKey(uuid) else null
     }
     token.startsWith("entry_edit:") -> {
-        val parts = token.removePrefix("entry_edit:").split("|", limit = 2)
+        val parts = token.removePrefix("entry_edit:").split("|", limit = 3)
         EntryEditKey(
             entryUuid = parts.getOrNull(0)?.ifEmpty { null },
             groupUuid = parts.getOrNull(1)?.ifEmpty { null },
+            initialKindName = parts.getOrNull(2)?.ifEmpty { null },
         )
     }
     token.startsWith("wal_recovery:") -> {

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wallet_cards_title">卡包</string>
+    <string name="wallet_category_all">全部</string>
+    <string name="wallet_category_bank">银行卡</string>
+    <string name="wallet_category_identity">证件</string>
+    <string name="wallet_category_membership">会员卡</string>
+    <string name="wallet_category_loyalty">积分卡</string>
+    <string name="wallet_category_boarding">票证</string>
+    <string name="wallet_empty_title">当前分类暂无卡片</string>
+    <string name="wallet_empty_subtitle">新建银行卡或证件条目后即可在卡包中直观查看。</string>
+    <string name="wallet_extension_slot_hint">为卡片添加对应标签即可自动归入此扩展卡槽。</string>
+    <string name="wallet_open_detail">查看详情</string>
+    <string name="wallet_photo_import_action">卡面照片</string>
+    <string name="wallet_card_count">共 %1$d 张</string>
+    <string name="expiry_badge_expired">已过期</string>
+    <string name="expiry_badge_expiring_soon">剩 %1$d 天</string>
+    <string name="expiry_badge_valid">有效</string>
+    <string name="secure_notes_title">安全笔记</string>
+    <string name="secure_notes_search_hint">搜索安全笔记…</string>
+    <string name="secure_notes_empty_title">暂无安全笔记</string>
+    <string name="secure_notes_empty_subtitle">支持 Markdown 任务清单与纯文本加密存储于 KDBX 密码库。</string>
+    <string name="secure_notes_tasks_progress">已完成 %1$d/%2$d</string>
+    <string name="card_crop_title">裁剪卡面照片 (1.586:1)</string>
+    <string name="card_crop_hint">双指缩放或拖动图片，将卡片对齐至标准 ID-1 框线内。</string>
+    <string name="card_crop_zoom">缩放</string>
+    <string name="card_crop_reset">重置</string>
+    <string name="card_crop_save">保存照片</string>
+    <string name="card_crop_load_error">无法解析所选图片，请重新选择。</string>
+    <string name="card_photo_saved">卡面照片已加密保存</string>
+    <string name="note_task_updated">任务清单已更新</string>
+</resources>

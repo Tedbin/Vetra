@@ -66,8 +66,12 @@ data class SettingsUiState(
     val isScreenRecordingActive: Boolean = false,
     val clipboardClearDelaySec: Int = 30,
     val autoLockBackgroundTimeoutSec: Int = 0,
+    val activeVaultId: String? = null,
     val activeVaultName: String = "Default Vault",
     val boundSafUriDisplay: String? = null,
+    val recentVaults: List<SettingsRecentVaultItem> = emptyList(),
+    val isSwitchingVault: Boolean = false,
+    val switchingTargetVaultName: String? = null,
     val selectedRekeyKeyfileName: String? = null,
     val themeMode: VetraThemeMode = VetraThemeMode.SYSTEM,
     val amoledBlack: Boolean = false,
@@ -116,6 +120,7 @@ fun SettingsScreen(
     onImportCsv: (CsvImportFormat) -> Unit = {},
     onExportStandardKdbx: () -> Unit,
     onSwitchVaultFile: () -> Unit,
+    onSelectRecentVault: (String) -> Unit = {},
     onExportDiagnosticLog: () -> Unit = {},
     onClearDiagnosticLog: () -> Unit,
     onBackClick: (() -> Unit)? = null,
@@ -132,9 +137,7 @@ fun SettingsScreen(
 
     LaunchedEffect(state.feedbackNonce, state.statusMessage, state.errorMessage) {
         val msg = state.errorMessage ?: state.statusMessage
-        if (!msg.isNullOrBlank() && state.feedbackNonce > 0) {
-            snackbarHostState.showSnackbar(msg)
-        }
+        if (!msg.isNullOrBlank() && state.feedbackNonce > 0) snackbarHostState.showSnackbar(msg)
     }
 
     val themeModeLabel = stringResource(
@@ -154,175 +157,175 @@ fun SettingsScreen(
         },
     )
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            VetraSimpleGlassTopBar(
-                glassState = glassState,
-                title = stringResource(R.string.settings_title),
-                navigationIcon = if (onBackClick != null) {
-                    {
-                        IconButton(onClick = onBackClick) {
-                            Icon(
-                                imageVector = VetraIcons.Back,
-                                contentDescription = stringResource(R.string.settings_back),
-                                modifier = Modifier.size(20.dp),
-                            )
+    SettingsVaultSwitchOverlayHost(
+        isSwitchingVault = state.isSwitchingVault,
+        targetVaultName = state.switchingTargetVaultName,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                VetraSimpleGlassTopBar(
+                    glassState = glassState,
+                    title = stringResource(R.string.settings_title),
+                    navigationIcon = onBackClick?.let { back ->
+                        {
+                            IconButton(onClick = back) {
+                                Icon(
+                                    imageVector = VetraIcons.Back,
+                                    contentDescription = stringResource(R.string.settings_back),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
-                    }
-                } else {
-                    null
-                },
-            )
-
-            // Section 1: Appearance & Language
-            VetraSectionHeader(stringResource(R.string.settings_section_appearance))
-            VetraSegmentedCard(index = 0, count = 1, onClick = { showAppearanceSheet = true }) {
-                VetraSettingsActionRow(
-                    icon = VetraIcons.Palette,
-                    title = stringResource(R.string.settings_appearance_title),
-                    subtitle = stringResource(R.string.settings_appearance_summary, themeModeLabel, paletteLabel),
-                )
-            }
-
-            // Section 2: Security & Unlock
-            SettingsSecuritySection(
-                state = state,
-                onEnrollBiometric = onEnrollBiometric,
-                onDisableBiometric = onDisableBiometric,
-                onRekeyMasterPassword = onRekeyMasterPassword,
-                onScreenCaptureProtectionChanged = onScreenCaptureProtectionChanged,
-                onPickRekeyKeyfile = onPickRekeyKeyfile,
-                onClearRekeyKeyfile = onClearRekeyKeyfile,
-                onClipboardDelayChanged = onClipboardDelayChanged,
-                onAutoLockTimeoutChanged = onAutoLockTimeoutChanged,
-            )
-
-            // Section 3: System Integration & Autofill
-            VetraSectionHeader(stringResource(R.string.settings_section_system))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                VetraSegmentedCard(index = 0, count = 3, onClick = onOpenAutofillSettings) {
-                    VetraSettingsActionRow(
-                        icon = VetraActionIcons.Tune,
-                        title = stringResource(R.string.settings_autofill),
-                        subtitle = stringResource(R.string.settings_autofill_desc),
-                    )
-                }
-                VetraSegmentedCard(index = 1, count = 3, onClick = onOpenCredentialProviderSettings) {
-                    VetraSettingsActionRow(
-                        icon = VetraIcons.Key,
-                        title = stringResource(R.string.settings_passkeys),
-                        subtitle = stringResource(R.string.settings_passkeys_desc),
-                    )
-                }
-                VetraSegmentedCard(index = 2, count = 3, onClick = { showAutofillRulesSheet = true }) {
-                    VetraSettingsActionRow(
-                        icon = VetraActionIcons.Tune,
-                        title = stringResource(R.string.settings_autofill_rules_title),
-                        subtitle = stringResource(R.string.settings_autofill_rules_sheet_desc),
-                    )
-                }
-            }
-
-            // Section 4: Vault & Storage Tools
-            VetraSectionHeader(stringResource(R.string.settings_section_vault))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                VetraSegmentedCard(index = 0, count = 7) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        VetraIconBadge(icon = VetraIcons.Vault)
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(text = state.activeVaultName, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = state.boundSafUriDisplay?.let {
-                                    stringResource(R.string.settings_saf_binding, it)
-                                } ?: stringResource(R.string.settings_local_storage),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                VetraSegmentedCard(index = 1, count = 7, onClick = onOpenSteamGuard) {
-                    VetraSettingsActionRow(
-                        icon = VetraIcons.Authenticator,
-                        title = stringResource(R.string.settings_steam_guard),
-                        subtitle = stringResource(R.string.settings_steam_guard_desc),
-                    )
-                }
-                VetraSegmentedCard(index = 2, count = 7, onClick = onOpenDedup) {
-                    VetraSettingsActionRow(
-                        icon = VetraActionIcons.Sync,
-                        title = stringResource(R.string.settings_dedup),
-                        subtitle = stringResource(R.string.settings_dedup_desc),
-                    )
-                }
-                VetraSegmentedCard(index = 3, count = 7, onClick = onOpenWalRecovery) {
-                    VetraSettingsActionRow(
-                        icon = VetraIcons.Security,
-                        title = stringResource(R.string.settings_wal_recovery),
-                        subtitle = stringResource(R.string.settings_wal_recovery_desc),
-                    )
-                }
-                VetraSegmentedCard(index = 4, count = 7, onClick = onExportStandardKdbx) {
-                    VetraSettingsActionRow(
-                        icon = VetraActionIcons.Upload,
-                        title = stringResource(R.string.settings_export_kdbx),
-                        subtitle = stringResource(R.string.settings_export_kdbx_desc),
-                    )
-                }
-                VetraSegmentedCard(index = 5, count = 7, onClick = onSwitchVaultFile) {
-                    VetraSettingsActionRow(
-                        icon = VetraIcons.Folder,
-                        title = stringResource(R.string.settings_switch_vault),
-                        subtitle = stringResource(R.string.settings_switch_vault_desc),
-                    )
-                }
-                VetraSegmentedCard(
-                    index = 6,
-                    count = 7,
-                    onClick = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) {
-                        { showCsvImportSheet = true }
-                    } else {
-                        null
                     },
-                ) {
+                )
+
+                VetraSectionHeader(stringResource(R.string.settings_section_appearance))
+                VetraSegmentedCard(index = 0, count = 1, onClick = { showAppearanceSheet = true }) {
                     VetraSettingsActionRow(
-                        icon = VetraActionIcons.Upload,
-                        title = stringResource(R.string.settings_csv_import_title),
-                        subtitle = stringResource(R.string.settings_csv_import_sheet_desc),
+                        icon = VetraIcons.Palette,
+                        title = stringResource(R.string.settings_appearance_title),
+                        subtitle = stringResource(R.string.settings_appearance_summary, themeModeLabel, paletteLabel),
                     )
                 }
-            }
 
-            // Section 5: Diagnostics & About
-            VetraSectionHeader(stringResource(R.string.settings_section_diagnostics))
-            VetraSegmentedCard(index = 0, count = 1, onClick = { showDiagnosticsSheet = true }) {
-                VetraSettingsActionRow(
-                    icon = VetraActionIcons.BugReport,
-                    title = stringResource(R.string.settings_diagnostics_title, state.diagnosticSizeBytes),
-                    subtitle = stringResource(R.string.settings_about_line),
+                SettingsSecuritySection(
+                    state = state,
+                    onEnrollBiometric = onEnrollBiometric,
+                    onDisableBiometric = onDisableBiometric,
+                    onRekeyMasterPassword = onRekeyMasterPassword,
+                    onScreenCaptureProtectionChanged = onScreenCaptureProtectionChanged,
+                    onPickRekeyKeyfile = onPickRekeyKeyfile,
+                    onClearRekeyKeyfile = onClearRekeyKeyfile,
+                    onClipboardDelayChanged = onClipboardDelayChanged,
+                    onAutoLockTimeoutChanged = onAutoLockTimeoutChanged,
                 )
+
+                VetraSectionHeader(stringResource(R.string.settings_section_system))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    VetraSegmentedCard(index = 0, count = 3, onClick = onOpenAutofillSettings) {
+                        VetraSettingsActionRow(
+                            icon = VetraActionIcons.Tune,
+                            title = stringResource(R.string.settings_autofill),
+                            subtitle = stringResource(R.string.settings_autofill_desc),
+                        )
+                    }
+                    VetraSegmentedCard(index = 1, count = 3, onClick = onOpenCredentialProviderSettings) {
+                        VetraSettingsActionRow(
+                            icon = VetraIcons.Key,
+                            title = stringResource(R.string.settings_passkeys),
+                            subtitle = stringResource(R.string.settings_passkeys_desc),
+                        )
+                    }
+                    VetraSegmentedCard(index = 2, count = 3, onClick = { showAutofillRulesSheet = true }) {
+                        VetraSettingsActionRow(
+                            icon = VetraActionIcons.Tune,
+                            title = stringResource(R.string.settings_autofill_rules_title),
+                            subtitle = stringResource(R.string.settings_autofill_rules_sheet_desc),
+                        )
+                    }
+                }
+
+                VetraSectionHeader(stringResource(R.string.settings_section_vault))
+                if (state.recentVaults.isNotEmpty()) {
+                    SettingsRecentVaultsCard(
+                        activeVaultId = state.activeVaultId,
+                        recentVaults = state.recentVaults,
+                        isSwitchingVault = state.isSwitchingVault,
+                        onSelectRecentVault = onSelectRecentVault,
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    VetraSegmentedCard(index = 0, count = 7) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            VetraIconBadge(icon = VetraIcons.Vault)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(text = state.activeVaultName, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = state.boundSafUriDisplay?.let {
+                                        stringResource(R.string.settings_saf_binding, it)
+                                    } ?: stringResource(R.string.settings_local_storage),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    VetraSegmentedCard(index = 1, count = 7, onClick = onOpenSteamGuard) {
+                        VetraSettingsActionRow(
+                            icon = VetraIcons.Authenticator,
+                            title = stringResource(R.string.settings_steam_guard),
+                            subtitle = stringResource(R.string.settings_steam_guard_desc),
+                        )
+                    }
+                    VetraSegmentedCard(index = 2, count = 7, onClick = onOpenDedup) {
+                        VetraSettingsActionRow(
+                            icon = VetraActionIcons.Sync,
+                            title = stringResource(R.string.settings_dedup),
+                            subtitle = stringResource(R.string.settings_dedup_desc),
+                        )
+                    }
+                    VetraSegmentedCard(index = 3, count = 7, onClick = onOpenWalRecovery) {
+                        VetraSettingsActionRow(
+                            icon = VetraIcons.Security,
+                            title = stringResource(R.string.settings_wal_recovery),
+                            subtitle = stringResource(R.string.settings_wal_recovery_desc),
+                        )
+                    }
+                    VetraSegmentedCard(index = 4, count = 7, onClick = onExportStandardKdbx) {
+                        VetraSettingsActionRow(
+                            icon = VetraActionIcons.Upload,
+                            title = stringResource(R.string.settings_export_kdbx),
+                            subtitle = stringResource(R.string.settings_export_kdbx_desc),
+                        )
+                    }
+                    VetraSegmentedCard(index = 5, count = 7, onClick = onSwitchVaultFile) {
+                        VetraSettingsActionRow(
+                            icon = VetraIcons.Folder,
+                            title = stringResource(R.string.settings_switch_vault),
+                            subtitle = stringResource(R.string.settings_switch_vault_desc),
+                        )
+                    }
+                    VetraSegmentedCard(
+                        index = 6,
+                        count = 7,
+                        onClick = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) ({ showCsvImportSheet = true }) else null,
+                    ) {
+                        VetraSettingsActionRow(
+                            icon = VetraActionIcons.Upload,
+                            title = stringResource(R.string.settings_csv_import_title),
+                            subtitle = stringResource(R.string.settings_csv_import_sheet_desc),
+                        )
+                    }
+                }
+
+                VetraSectionHeader(stringResource(R.string.settings_section_diagnostics))
+                VetraSegmentedCard(index = 0, count = 1, onClick = { showDiagnosticsSheet = true }) {
+                    VetraSettingsActionRow(
+                        icon = VetraActionIcons.BugReport,
+                        title = stringResource(R.string.settings_diagnostics_title, state.diagnosticSizeBytes),
+                        subtitle = stringResource(R.string.settings_about_line),
+                    )
+                }
+
+                Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp))
             }
 
-            Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp))
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 96.dp, start = 16.dp, end = 16.dp),
+            )
         }
-
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 96.dp, start = 16.dp, end = 16.dp),
-        )
     }
 
     if (showAppearanceSheet) {
@@ -346,10 +349,7 @@ fun SettingsScreen(
     if (showAutofillRulesSheet) {
         VetraSheet(onDismissRequest = { showAutofillRulesSheet = false }) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 SettingsAutofillRulesCard(
@@ -361,10 +361,9 @@ fun SettingsScreen(
                     onAddExcludedPackage = onAddExcludedAutofillPackage,
                     onRemoveExcludedPackage = onRemoveExcludedAutofillPackage,
                 )
-                Button(
-                    onClick = { showAutofillRulesSheet = false },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.settings_done)) }
+                Button(onClick = { showAutofillRulesSheet = false }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.settings_done))
+                }
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
@@ -373,17 +372,12 @@ fun SettingsScreen(
     if (showCsvImportSheet) {
         VetraSheet(onDismissRequest = { showCsvImportSheet = false }) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 SettingsCsvImportRow(
                     enabled = !state.isReadOnlyLegacyKdbx3 && !state.isBusy,
-                    onImportCsv = { fmt ->
-                        showCsvImportSheet = false
-                        onImportCsv(fmt)
-                    },
+                    onImportCsv = { fmt -> showCsvImportSheet = false; onImportCsv(fmt) },
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -393,10 +387,7 @@ fun SettingsScreen(
     if (showDiagnosticsSheet) {
         VetraSheet(onDismissRequest = { showDiagnosticsSheet = false }) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
@@ -404,19 +395,10 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.semantics { heading() },
                 )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OutlinedButton(onClick = onExportDiagnosticLog) {
-                        Text(stringResource(R.string.settings_export_diagnostics))
-                    }
+                FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = onExportDiagnosticLog) { Text(stringResource(R.string.settings_export_diagnostics)) }
                     OutlinedButton(
-                        onClick = {
-                            onClearDiagnosticLog()
-                            scope.launch { snackbarHostState.showSnackbar(clearedMsg) }
-                        },
+                        onClick = { onClearDiagnosticLog(); scope.launch { snackbarHostState.showSnackbar(clearedMsg) } },
                     ) { Text(stringResource(R.string.settings_clear)) }
                 }
                 Text(

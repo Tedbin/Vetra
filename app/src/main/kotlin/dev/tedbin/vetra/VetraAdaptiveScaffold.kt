@@ -71,6 +71,8 @@ fun VetraAdaptiveScaffold(
     glassState: VetraGlassState,
     fabLabel: String?,
     onSelectTab: (VetraTopLevelTab) -> Unit,
+    isSteamTabSelected: Boolean = false,
+    onSelectSteamTab: () -> Unit = {},
     onFabClick: (() -> Unit)?,
     onLockVault: () -> Unit,
     fabExpanded: Boolean = true,
@@ -83,6 +85,12 @@ fun VetraAdaptiveScaffold(
     val haptics = rememberVetraHaptics()
     val reducedMotion = isVetraReducedMotionEnabled
     val microDur = if (reducedMotion) 0 else VetraMotionTokens.FAST_MICRO_MS
+    val navEntries = buildTopLevelNavEntries(
+        activeTab = activeTab,
+        isSteamTabSelected = isSteamTabSelected,
+        onSelectTab = onSelectTab,
+        onSelectSteamTab = onSelectSteamTab,
+    )
 
     BoxWithConstraints(
         modifier = Modifier
@@ -167,9 +175,9 @@ fun VetraAdaptiveScaffold(
                 ) {
                     VetraGlassBottomBar(glassState = glassState) {
                         val animDur = if (reducedMotion) 0 else VetraMotionTokens.TAB_CROSSFADE_MS
-                        VetraTopLevelTab.entries.forEach { tab ->
-                            val selected = activeTab == tab
-                            val label = tabLabel(tab)
+                        navEntries.forEach { entry ->
+                            val selected = entry.selected
+                            val label = entry.label
                             val tint by animateColorAsState(
                                 targetValue = if (selected) {
                                     MaterialTheme.colorScheme.primary
@@ -177,7 +185,7 @@ fun VetraAdaptiveScaffold(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                                 animationSpec = tween(animDur),
-                                label = "tab_tint_${tab.name}",
+                                label = "tab_tint_${entry.id}",
                             )
                             val indicatorColor by animateColorAsState(
                                 targetValue = if (selected) {
@@ -186,12 +194,12 @@ fun VetraAdaptiveScaffold(
                                     MaterialTheme.colorScheme.surface.copy(alpha = 0f)
                                 },
                                 animationSpec = tween(animDur),
-                                label = "tab_indicator_${tab.name}",
+                                label = "tab_indicator_${entry.id}",
                             )
                             val indicatorHorizontalPad by animateDpAsState(
-                                targetValue = if (selected) 2.dp else 6.dp,
+                                targetValue = if (selected) 2.dp else 4.dp,
                                 animationSpec = tween(animDur),
-                                label = "tab_pad_${tab.name}",
+                                label = "tab_pad_${entry.id}",
                             )
                             Surface(
                                 color = indicatorColor,
@@ -203,16 +211,16 @@ fun VetraAdaptiveScaffold(
                                     .clip(RoundedCornerShape(20.dp))
                                     .clickable {
                                         if (!selected) haptics.tabSwitch()
-                                        onSelectTab(tab)
+                                        entry.onClick()
                                     },
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     Icon(
-                                        imageVector = tabIcon(tab),
+                                        imageVector = entry.icon,
                                         contentDescription = label,
                                         tint = tint,
                                         modifier = Modifier.size(22.dp),
@@ -258,17 +266,15 @@ fun VetraAdaptiveScaffold(
                             },
                             modifier = Modifier.fillMaxHeight(),
                         ) {
-                            VetraTopLevelTab.entries.forEach { tab ->
-                                val label = tabLabel(tab)
-                                val selected = activeTab == tab
+                            navEntries.forEach { entry ->
                                 NavigationRailItem(
-                                    selected = selected,
+                                    selected = entry.selected,
                                     onClick = {
-                                        if (!selected) haptics.tabSwitch()
-                                        onSelectTab(tab)
+                                        if (!entry.selected) haptics.tabSwitch()
+                                        entry.onClick()
                                     },
-                                    icon = { Icon(tabIcon(tab), contentDescription = label) },
-                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    icon = { Icon(entry.icon, contentDescription = entry.label) },
+                                    label = { Text(entry.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 )
                             }
                             Spacer(modifier = Modifier.weight(1f))
@@ -348,3 +354,33 @@ private fun tabIcon(tab: VetraTopLevelTab): ImageVector = when (tab) {
     VetraTopLevelTab.SECURITY -> VetraIcons.Security
     VetraTopLevelTab.SETTINGS -> VetraIcons.Settings
 }
+
+private data class TopLevelNavEntry(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val selected: Boolean,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun buildTopLevelNavEntries(
+    activeTab: VetraTopLevelTab?,
+    isSteamTabSelected: Boolean,
+    onSelectTab: (VetraTopLevelTab) -> Unit,
+    onSelectSteamTab: () -> Unit,
+): List<TopLevelNavEntry> = listOf(
+    TopLevelNavEntry("vault", tabLabel(VetraTopLevelTab.VAULT), tabIcon(VetraTopLevelTab.VAULT), !isSteamTabSelected && activeTab == VetraTopLevelTab.VAULT) {
+        onSelectTab(VetraTopLevelTab.VAULT)
+    },
+    TopLevelNavEntry("auth", tabLabel(VetraTopLevelTab.AUTHENTICATOR), tabIcon(VetraTopLevelTab.AUTHENTICATOR), !isSteamTabSelected && activeTab == VetraTopLevelTab.AUTHENTICATOR) {
+        onSelectTab(VetraTopLevelTab.AUTHENTICATOR)
+    },
+    TopLevelNavEntry("steam", stringResource(R.string.nav_tab_steam), VetraIcons.Key, isSteamTabSelected, onSelectSteamTab),
+    TopLevelNavEntry("security", tabLabel(VetraTopLevelTab.SECURITY), tabIcon(VetraTopLevelTab.SECURITY), !isSteamTabSelected && activeTab == VetraTopLevelTab.SECURITY) {
+        onSelectTab(VetraTopLevelTab.SECURITY)
+    },
+    TopLevelNavEntry("settings", tabLabel(VetraTopLevelTab.SETTINGS), tabIcon(VetraTopLevelTab.SETTINGS), !isSteamTabSelected && activeTab == VetraTopLevelTab.SETTINGS) {
+        onSelectTab(VetraTopLevelTab.SETTINGS)
+    },
+)

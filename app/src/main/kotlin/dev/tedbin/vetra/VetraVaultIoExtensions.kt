@@ -2,6 +2,7 @@ package dev.tedbin.vetra
 
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.webkit.MimeTypeMap
 import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.CsvImportReport
@@ -9,6 +10,7 @@ import dev.tedbin.vetra.core.session.DiagnosticCategory
 import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.util.Arrays
@@ -188,5 +190,56 @@ internal fun VetraVaultController.copyLocalFileToUri(src: File, destUri: Uri) {
             }
             output.flush()
         }
+    }
+}
+
+private const val MAX_VERIFY_KEYFILE_BYTES: Int = 10 * 1024 * 1024
+private const val CARD_FRONT_PHOTO_ATTACHMENT: String = "vetra_card_front.jpg"
+
+internal suspend fun VetraVaultController.readBoundKeyfileBytesCapped(
+    uri: Uri,
+    maxBytes: Int = MAX_VERIFY_KEYFILE_BYTES,
+): ByteArray? = withContext(Dispatchers.IO) {
+    val buf = ByteArray(8192)
+    try {
+        appContext.contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            var total = 0
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) return@withContext null
+                out.write(buf, 0, read)
+            }
+            out.toByteArray()
+        }
+    } catch (_: Throwable) {
+        null
+    } finally {
+        Arrays.fill(buf, 0.toByte())
+    }
+}
+
+suspend fun VetraVaultController.saveCardPhotoAttachment(
+    entryUuid: String,
+    jpegBytes: ByteArray,
+): Result<Unit> = withContext(Dispatchers.IO) {
+    val handle = sessionController.session.value?.vaultHandle
+        ?: return@withContext Result.failure(IllegalStateException("Vault is locked"))
+    if (handle.isReadOnlyLegacyKdbx3()) {
+        return@withContext Result.failure(IllegalStateException("Legacy KDBX 3.1 vault is read-only"))
+    }
+    val tmp = File(appContext.cacheDir, "card_photo_${System.nanoTime()}.jpg")
+    try {
+        tmp.writeBytes(jpegBytes)
+        ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            handle.putAttachmentFromFd(entryUuid, CARD_FRONT_PHOTO_ATTACHMENT, pfd.fd)
+        }
+        persistActiveVault()
+    } catch (t: Throwable) {
+        Result.failure(t)
+    } finally {
+        runCatching { tmp.delete() }
     }
 }

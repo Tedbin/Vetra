@@ -1,5 +1,8 @@
 package dev.tedbin.vetra.feature.vault
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +66,13 @@ fun EntryDetailScreen(
     var showPermanentDeleteDialog by remember { mutableStateOf(false) }
     var pendingDeleteAttachmentName by remember { mutableStateOf<String?>(null) }
     var activeQrPayload by remember { mutableStateOf<DetailQrPayload?>(null) }
+    var pendingCardCropUri by remember { mutableStateOf<Uri?>(null) }
+
+    val cardPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) pendingCardCropUri = uri
+    }
 
     val undoLabel = stringResource(R.string.delete_undo_action)
     val trashedMsg = stringResource(R.string.delete_trashed_snackbar, detail?.summary?.title.orEmpty())
@@ -242,6 +252,12 @@ fun EntryDetailScreen(
                                         onEvent(EntryDetailEvent.QuickCopyProtectedField(key, ::triggerCopyWithFeedback))
                                     },
                                     onCopyPlain = ::triggerCopyWithFeedback,
+                                    cardPhotoBytes = state.cardPhotoBytes,
+                                    onImportCardPhoto = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) {
+                                        { cardPhotoPicker.launch("image/*") }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                             EntryKind.IdentityDoc -> Box(modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
@@ -309,6 +325,14 @@ fun EntryDetailScreen(
                                 SecureNoteReaderView(
                                     detail = detail,
                                     onCopyNotes = { triggerCopyWithFeedback("Notes", it) },
+                                    onToggleTaskItem = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) {
+                                        { lineIndex, checked ->
+                                            haptics.segmentTick()
+                                            onEvent(EntryDetailEvent.ToggleMarkdownTask(lineIndex, checked))
+                                        }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                         } else {
@@ -373,6 +397,17 @@ fun EntryDetailScreen(
             )
             Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp))
         }
+    }
+
+    pendingCardCropUri?.let { cropUri ->
+        CardPhotoCropDialog(
+            imageUri = cropUri,
+            onDismiss = { pendingCardCropUri = null },
+            onCroppedJpegReady = { jpegBytes ->
+                pendingCardCropUri = null
+                onEvent(EntryDetailEvent.SaveCardPhoto(jpegBytes))
+            },
+        )
     }
 
     activeQrPayload?.let { payload ->
