@@ -42,4 +42,15 @@
     <string name="authenticator_qr_imported">已导入 %1$d 个账号</string>
     <string name="authenticator_qr_error">解析 OTP URI 失败</string>
     <string name="security_audited_logins">本地已审计 %1$d 条登录凭据</string>
+
+    <string name="settings_feedback_excluded_added">已将 %1$s 加入自动填充排除列表</string>
+    <string name="settings_feedback_biometric_disabled">已停用生物识别解锁</string>
+    <string name="settings_feedback_biometric_enrolled">生物识别绑定成功（%1$s）</string>
+    <string name="settings_feedback_biometric_enroll_system">请先在系统设置中录入指纹或人脸</string>
+    <string name="settings_feedback_rekey_success">主密钥已更新（如有需要请重新绑定生物识别）</string>
+    <string name="settings_feedback_autofill_active">Vetra 已设为系统自动填充服务</string>
+    <string name="settings_feedback_system_settings_failed">当前设备无法打开系统设置页面</string>
+    <string name="authenticator_empty_title">暂无验证器令牌</string>
+    <string name="authenticator_import_qr">导入 QR / URI</string>
+    <string name="authenticator_tap_copy_hint">点击任意卡片即可复制验证码</string>
 </resources>

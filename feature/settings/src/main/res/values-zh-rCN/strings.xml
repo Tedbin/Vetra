@@ -92,4 +92,18 @@
     <string name="settings_import_csv_action">导入 %1$s CSV</string>
     <string name="settings_export_diagnostics">导出日志文件</string>
     <string name="settings_about_line">Vetra v0.5.0-rc1 · 单库 KDBX 4.1 · GPL-3.0-or-later</string>
+
+    <string name="settings_biometric_system_unenrolled">硬件就绪 · 请先在系统设置中录入指纹或人脸</string>
+    <string name="settings_biometric_open_system">前往系统录入</string>
+    <string name="settings_screen_capture_title">防截屏与防录屏</string>
+    <string name="settings_screen_capture_on_desc">已启用（FLAG_SECURE）：禁止截屏、录屏及最近任务预览</string>
+    <string name="settings_screen_capture_off_desc">已关闭：当前允许截屏与录屏，请留意隐私安全</string>
+    <string name="settings_autofill_desc">将 Vetra 设为系统自动填充服务</string>
+    <string name="settings_passkeys_desc">管理系统通行密钥（Passkey）凭据提供程序</string>
+    <string name="settings_steam_guard_desc">管理 Steam 手机令牌与 .maFile 备份</string>
+    <string name="settings_dedup_desc">检测并无损合并重复密码条目</string>
+    <string name="settings_wal_recovery_desc">检查 SAF 同步状态并处理云端冲突</string>
+    <string name="settings_export_kdbx_desc">导出标准 KeePass 2 / KDBX 4.1 备份文件</string>
+    <string name="settings_switch_vault_desc">通过系统文件选择器打开或绑定外部 .kdbx 库</string>
+    <string name="settings_diagnostics_cleared">已清空诊断日志</string>
 </resources>

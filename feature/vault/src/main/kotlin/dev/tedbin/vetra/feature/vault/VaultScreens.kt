@@ -1,39 +1,37 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,15 +40,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
-import dev.tedbin.vetra.core.iconloader.KeePassBuiltinIcons
 import dev.tedbin.vetra.core.model.EntryKind
-import dev.tedbin.vetra.core.model.EntrySummary
 import kotlinx.coroutines.launch
 
 @Composable
@@ -75,6 +73,7 @@ fun VaultListScreen(
     var showBatchTagDialog by remember { mutableStateOf(false) }
     var batchTagInput by remember { mutableStateOf("") }
     val copiedMsg = stringResource(R.string.vault_copied_snackbar)
+    val activeGroupName = state.groups.firstOrNull { it.uuid == state.selectedGroupUuid }?.name
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -85,7 +84,7 @@ fun VaultListScreen(
         ) {
             if (selectedUuids.isNotEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -98,7 +97,7 @@ fun VaultListScreen(
                             text = stringResource(R.string.vault_selected_count, selectedUuids.size),
                             style = MaterialTheme.typography.titleSmall,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { showBatchMoveDialog = true }) {
                                 Text(stringResource(R.string.vault_batch_move))
                             }
@@ -110,8 +109,8 @@ fun VaultListScreen(
                                 onEvent(VaultListEvent.BatchDeleteEntries(selectedUuids.toList(), state.isRecycleBinSelected))
                                 selectedUuids = emptySet()
                             }) { Text(stringResource(R.string.vault_batch_delete)) }
-                            TextButton(onClick = { selectedUuids = emptySet() }) {
-                                Text(stringResource(R.string.group_cancel))
+                            IconButton(onClick = { selectedUuids = emptySet() }) {
+                                Icon(VetraIcons.Close, contentDescription = stringResource(R.string.group_cancel))
                             }
                         }
                     }
@@ -122,20 +121,36 @@ fun VaultListScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = stringResource(
-                            if (state.isReadOnlyLegacyKdbx3) R.string.vault_title_readonly else R.string.vault_title,
-                        ),
-                        style = MaterialTheme.typography.headlineMedium,
-                        modifier = Modifier.semantics { heading() },
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = activeGroupName ?: stringResource(
+                                if (state.isReadOnlyLegacyKdbx3) R.string.vault_title_readonly else R.string.vault_title,
+                            ),
+                            style = MaterialTheme.typography.headlineMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        VetraStatusPill(text = "${state.entries.size}")
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { showGroupSheet = true }) {
-                            val activeGrp = state.groups.firstOrNull { it.uuid == state.selectedGroupUuid }?.name
-                            Text(activeGrp ?: stringResource(R.string.vault_groups_button))
+                        FilledTonalIconButton(onClick = { showGroupSheet = true }) {
+                            Icon(
+                                imageVector = VetraIcons.Folder,
+                                contentDescription = stringResource(R.string.vault_groups_button),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
-                        OutlinedButton(onClick = onLockClick) {
-                            Text(stringResource(R.string.vault_lock_button))
+                        FilledTonalIconButton(onClick = onLockClick) {
+                            Icon(
+                                imageVector = VetraIcons.Vault,
+                                contentDescription = stringResource(R.string.vault_lock_button),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                 }
@@ -164,9 +179,23 @@ fun VaultListScreen(
                 value = state.searchQuery,
                 onValueChange = { onEvent(VaultListEvent.SearchQueryChanged(it)) },
                 placeholder = { Text(stringResource(R.string.vault_search_hint)) },
-                leadingIcon = { Icon(VetraIcons.Search, contentDescription = null) },
+                leadingIcon = { Icon(VetraIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onEvent(VaultListEvent.SearchQueryChanged("")) }) {
+                            Icon(VetraIcons.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                } else {
+                    null
+                },
                 singleLine = true,
-                shape = RoundedCornerShape(24.dp),
+                shape = CircleShape,
+                colors = OutlinedTextFieldDefaults.colors(
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedBorderColor = Color.Transparent,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -177,6 +206,7 @@ fun VaultListScreen(
                 FilterChip(
                     selected = state.favoritesOnly,
                     onClick = { onEvent(VaultListEvent.ToggleFavoritesOnly(!state.favoritesOnly)) },
+                    leadingIcon = { Icon(VetraIcons.Star, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     label = { Text(stringResource(R.string.vault_filter_favorites)) },
                 )
                 listOf(
@@ -212,21 +242,24 @@ fun VaultListScreen(
             }
 
             if (state.entries.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.vault_empty_entries),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 12.dp),
+                VetraEmptyStateCard(
+                    icon = VetraIcons.Vault,
+                    title = stringResource(R.string.vault_title),
+                    subtitle = stringResource(R.string.vault_empty_entries),
+                    actionLabel = if (!state.isReadOnlyLegacyKdbx3) stringResource(R.string.edit_new_entry) else null,
+                    onActionClick = if (!state.isReadOnlyLegacyKdbx3) onCreateEntryClick else null,
                 )
             } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    items(state.entries, key = { it.uuid }) { entry ->
+                    itemsIndexed(state.entries, key = { _, item -> item.uuid }) { idx, entry ->
                         val isSelected = entry.uuid in selectedUuids
                         VaultEntryRow(
                             entry = entry,
+                            index = idx,
+                            totalCount = state.entries.size,
                             otpCode = state.otpByEntryUuid[entry.uuid]?.code,
                             isScreenRecordingActive = isScreenRecordingActive,
                             isSelected = isSelected,
@@ -261,14 +294,17 @@ fun VaultListScreen(
                             onRestoreClick = { onEvent(VaultListEvent.RestoreEntry(entry.uuid)) },
                         )
                     }
-                    item { Spacer(modifier = Modifier.height(84.dp)) }
+                    item { Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp)) }
                 }
             }
         }
 
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 96.dp, start = 16.dp, end = 16.dp),
         )
     }
 
@@ -336,109 +372,5 @@ fun VaultListScreen(
                 TextButton(onClick = { showBatchTagDialog = false }) { Text(stringResource(R.string.group_cancel)) }
             },
         )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun VaultEntryRow(
-    entry: EntrySummary,
-    otpCode: String?,
-    isScreenRecordingActive: Boolean,
-    isSelected: Boolean,
-    isRecycleBin: Boolean,
-    isReadOnly: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onQuickCopy: () -> Unit,
-    onRestoreClick: () -> Unit,
-) {
-    val iconGlyph = remember(entry.iconKey) {
-        entry.iconKey?.toIntOrNull()?.let { KeePassBuiltinIcons.findById(it)?.glyph }
-            ?: entry.title.firstOrNull()?.uppercaseChar()?.toString()
-            ?: "🔑"
-    }
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(text = iconGlyph, style = MaterialTheme.typography.titleMedium)
-                }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = if (entry.isFavorite) "★ ${entry.title}" else entry.title,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (entry.subtitle.isNotBlank()) {
-                    Text(
-                        text = entry.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (otpCode != null) {
-                        Text(
-                            text = if (isScreenRecordingActive) "••••••" else otpCode,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    if (entry.hasPasskey) Text("Passkey", style = MaterialTheme.typography.labelSmall)
-                    if (entry.hasAttachments) Text("📎", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            if (isRecycleBin && !isReadOnly) {
-                OutlinedButton(onClick = onRestoreClick) { Text(stringResource(R.string.vault_restore)) }
-            } else if (entry.kind == EntryKind.Login) {
-                OutlinedButton(onClick = onQuickCopy) { Text(stringResource(R.string.vault_copy_password)) }
-            }
-        }
-    }
-}
-
-/**
- * Adaptive single-pane / two-pane layout for phones vs. foldables & tablets (>= 840dp).
- */
-@Composable
-fun VaultAdaptivePaneLayout(
-    hasDetail: Boolean,
-    listPane: @Composable (isTwoPane: Boolean) -> Unit,
-    detailPane: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isTwoPane = maxWidth >= 840.dp
-        if (isTwoPane) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.weight(0.42f).fillMaxHeight()) { listPane(true) }
-                VerticalDivider(modifier = Modifier.fillMaxHeight().padding(vertical = 8.dp))
-                Box(modifier = Modifier.weight(0.58f).fillMaxHeight()) { detailPane() }
-            }
-        } else if (hasDetail) {
-            detailPane()
-        } else {
-            listPane(false)
-        }
     }
 }

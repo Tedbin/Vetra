@@ -42,4 +42,15 @@
     <string name="authenticator_qr_imported">Imported %1$d account(s)</string>
     <string name="authenticator_qr_error">Failed to parse OTP URI</string>
     <string name="security_audited_logins">%1$d login entries audited locally</string>
+
+    <string name="settings_feedback_excluded_added">Excluded %1$s from Autofill</string>
+    <string name="settings_feedback_biometric_disabled">Biometric unlock disabled</string>
+    <string name="settings_feedback_biometric_enrolled">Biometric unlock enrolled (%1$s)</string>
+    <string name="settings_feedback_biometric_enroll_system">Please enroll fingerprint or face unlock in Android Settings first</string>
+    <string name="settings_feedback_rekey_success">Master key updated (re-enroll biometrics if needed)</string>
+    <string name="settings_feedback_autofill_active">Vetra is already active as your system Autofill service</string>
+    <string name="settings_feedback_system_settings_failed">Unable to open system settings on this device</string>
+    <string name="authenticator_empty_title">No authenticator tokens yet</string>
+    <string name="authenticator_import_qr">Import QR / URI</string>
+    <string name="authenticator_tap_copy_hint">Tap any card to copy code</string>
 </resources>

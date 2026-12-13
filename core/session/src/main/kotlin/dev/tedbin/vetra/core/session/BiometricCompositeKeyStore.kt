@@ -58,6 +58,25 @@ class BiometricCompositeKeyStore(
         }.getOrDefault(HardwareKeystoreTier.UNAVAILABLE)
     }
 
+    /**
+     * Resolves the effective hardware security tier for Settings UI:
+     * - When a biometric slot is already sealed, inspects the actual Keystore key's security level.
+     * - Before enrollment, reports the device's hardware capability (StrongBox vs TEE) whenever
+     *   Class 3 biometrics are supported, preventing the chicken-and-egg UNAVAILABLE lock-out.
+     */
+    fun resolvedHardwareTier(
+        vaultId: String,
+        hasStrongBoxFeature: Boolean,
+        biometricHardwareAvailable: Boolean,
+    ): HardwareKeystoreTier {
+        if (hasSlot(vaultId)) {
+            val enrolledTier = hardwareTier(vaultId)
+            if (enrolledTier != HardwareKeystoreTier.UNAVAILABLE) return enrolledTier
+        }
+        if (!biometricHardwareAvailable) return HardwareKeystoreTier.UNAVAILABLE
+        return if (hasStrongBoxFeature) HardwareKeystoreTier.STRONG_BOX else HardwareKeystoreTier.TEE
+    }
+
     fun prepareEncryptCipher(vaultId: String): BiometricCipherPrepResult {
         val currentSlot = readCurrentSlotIndex(vaultId)
         val nextSlot: Byte = if (currentSlot == 0.toByte()) 1.toByte() else 0.toByte()

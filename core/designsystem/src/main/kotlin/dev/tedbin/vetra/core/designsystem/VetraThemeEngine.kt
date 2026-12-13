@@ -16,6 +16,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
 @Composable
 fun VetraTheme(
@@ -29,6 +31,7 @@ fun VetraTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val systemDark = isSystemInDarkTheme()
     val useDarkTheme = darkTheme ?: when (themeMode) {
         VetraThemeMode.SYSTEM -> systemDark
@@ -73,6 +76,10 @@ fun VetraTheme(
                     statusBarStyle = barStyle,
                     navigationBarStyle = barStyle,
                 )
+                WindowCompat.setDecorFitsSystemWindows(componentActivity.window, false)
+                val insetsController = WindowCompat.getInsetsController(componentActivity.window, view)
+                insetsController.isAppearanceLightStatusBars = !useDarkTheme
+                insetsController.isAppearanceLightNavigationBars = !useDarkTheme
             }
         }
         onDispose {}

@@ -233,52 +233,38 @@ class VetraDocumentLaunchers(
         }
     }
 
-    fun launchPickKeyfile() {
+    private fun safeLaunch(action: () -> Unit) {
         vetraAppProvider().suppressNextBackgroundLockOnce()
-        pickKeyfileLauncher.launch(arrayOf("*/*"))
+        runCatching(action).onFailure { err ->
+            onSettingsError(err.message ?: "Unable to open system file picker")
+        }
     }
 
-    fun launchPickExternalKdbx() {
-        vetraAppProvider().suppressNextBackgroundLockOnce()
-        pickExternalKdbxLauncher.launch(arrayOf("*/*"))
-    }
+    fun launchPickKeyfile() = safeLaunch { pickKeyfileLauncher.launch(arrayOf("*/*")) }
+
+    fun launchPickExternalKdbx() = safeLaunch { pickExternalKdbxLauncher.launch(arrayOf("*/*")) }
 
     fun launchImportCsv(format: CsvImportFormat) {
         pendingCsvFormat = format
-        vetraAppProvider().suppressNextBackgroundLockOnce()
-        pickCsvLauncher.launch(arrayOf("text/*", "application/csv", "*/*"))
+        safeLaunch { pickCsvLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) }
     }
 
-    fun launchExportStandardKdbx() {
-        vetraAppProvider().suppressNextBackgroundLockOnce()
-        exportStandardKdbxLauncher.launch("vetra-export.kdbx")
-    }
+    fun launchExportStandardKdbx() = safeLaunch { exportStandardKdbxLauncher.launch("vetra-export.kdbx") }
 
-    fun launchExportLocalSnapshot() {
-        vetraAppProvider().suppressNextBackgroundLockOnce()
-        exportLocalSnapshotLauncher.launch("vetra-snapshot.kdbx")
-    }
+    fun launchExportLocalSnapshot() = safeLaunch { exportLocalSnapshotLauncher.launch("vetra-snapshot.kdbx") }
 
-    fun launchExportDiagnostics() {
-        vetraAppProvider().suppressNextBackgroundLockOnce()
-        exportDiagnosticsLauncher.launch("vetra-diagnostics.txt")
-    }
+    fun launchExportDiagnostics() = safeLaunch { exportDiagnosticsLauncher.launch("vetra-diagnostics.txt") }
 
     fun launchAddAttachment(entryUuid: String) {
         pendingAttachmentEntryUuid = entryUuid
-        vetraAppProvider().suppressNextBackgroundLockOnce()
-        pickAttachmentLauncher.launch(arrayOf("*/*"))
+        safeLaunch { pickAttachmentLauncher.launch(arrayOf("*/*")) }
     }
 
-    fun launchImportSteamMaFile() {
-        vetraAppProvider().suppressNextBackgroundLockOnce()
-        pickMaFileLauncher.launch(arrayOf("*/*"))
-    }
+    fun launchImportSteamMaFile() = safeLaunch { pickMaFileLauncher.launch(arrayOf("*/*")) }
 
     fun launchExportSteamMaFile(entryUuid: String) {
         pendingExportMaFileEntryUuid = entryUuid
-        vetraAppProvider().suppressNextBackgroundLockOnce()
-        exportMaFileLauncher.launch("steam-guard.maFile")
+        safeLaunch { exportMaFileLauncher.launch("steam-guard.maFile") }
     }
 
     fun submitMaFilePassphrase(passChars: CharArray) {

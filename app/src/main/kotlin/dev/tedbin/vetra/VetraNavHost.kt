@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.entryProvider
@@ -63,6 +64,7 @@ fun VetraNavHost(
     biometricRefreshNonce: Int,
     settingsStatusMessage: String?,
     settingsErrorMessage: String?,
+    settingsFeedbackNonce: Int,
     onUnlockWithPassword: (CharArray) -> Unit,
     onUnlockWithBiometric: () -> Unit,
     onCreateNewVault: (vaultName: String, passwordChars: CharArray, kdfPreset: KdfPreset) -> Unit,
@@ -74,6 +76,7 @@ fun VetraNavHost(
     onEnrollBiometric: () -> Unit,
     onDisableBiometric: () -> Unit,
     onRekeyMasterPassword: (CharArray, KdfPreset) -> Unit,
+    onScreenCaptureProtectionChanged: (Boolean) -> Unit,
     onClipboardDelayChanged: (Int) -> Unit,
     onAutoLockTimeoutChanged: (Int) -> Unit,
     onThemeModeChanged: (VetraThemeMode) -> Unit,
@@ -101,6 +104,7 @@ fun VetraNavHost(
     isUnlocking: Boolean,
     unlockError: String?,
 ) {
+    val context = LocalContext.current
     val activeSession by sessionController.session.collectAsState()
     val activeConflict by controller.activeConflict.collectAsState()
     val unlockedHandle: VaultHandle? = activeSession?.vaultHandle
@@ -127,15 +131,23 @@ fun VetraNavHost(
         }
     }
 
+    val biometricCapability = remember(biometricRefreshNonce) {
+        VetraBiometricHelper.inspectDeviceCapability(context)
+    }
     val hasBiometricSlot = remember(prefs.activeVaultId, biometricRefreshNonce) {
         controller.biometricKeyStore.hasSlot(prefs.activeVaultId)
     }
-    val hardwareTier = remember(prefs.activeVaultId, biometricRefreshNonce) {
-        controller.biometricKeyStore.hardwareTier(prefs.activeVaultId)
+    val hardwareTier = remember(prefs.activeVaultId, biometricRefreshNonce, biometricCapability) {
+        controller.biometricKeyStore.resolvedHardwareTier(
+            vaultId = prefs.activeVaultId,
+            hasStrongBoxFeature = biometricCapability.hasStrongBox,
+            biometricHardwareAvailable = biometricCapability.hardwareAvailable,
+        )
     }
 
     val currentRoute = backStack.lastOrNull()
     val showChrome = isUnlocked && (currentRoute?.showsTopLevelChrome() == true)
+    val isFullBleedScreen = currentRoute is UnlockKey
     val activeTab = currentRoute?.toTopLevelTabOrNull()
 
     val fabLabel = when (currentRoute) {
@@ -152,6 +164,7 @@ fun VetraNavHost(
     VetraOverlayHost {
         VetraAdaptiveScaffold(
             showChrome = showChrome,
+            isFullBleedScreen = isFullBleedScreen,
             activeTab = activeTab,
             glassState = glassState,
             fabLabel = fabLabel,
@@ -240,14 +253,17 @@ fun VetraNavHost(
                         pendingEncryptedMaFileName = pendingEncryptedMaFileName,
                         steamReloadNonce = steamReloadNonce,
                         hasBiometricSlot = hasBiometricSlot,
+                        biometricCapability = biometricCapability,
                         hardwareTier = hardwareTier,
                         settingsStatusMessage = settingsStatusMessage,
                         settingsErrorMessage = settingsErrorMessage,
+                        settingsFeedbackNonce = settingsFeedbackNonce,
                         persistMutation = persistMutation,
                         onCopySensitive = onCopySensitive,
                         onEnrollBiometric = onEnrollBiometric,
                         onDisableBiometric = onDisableBiometric,
                         onRekeyMasterPassword = onRekeyMasterPassword,
+                        onScreenCaptureProtectionChanged = onScreenCaptureProtectionChanged,
                         onPickKeyfile = onPickKeyfile,
                         onClearKeyfile = onClearKeyfile,
                         onPickExternalKdbx = onPickExternalKdbx,

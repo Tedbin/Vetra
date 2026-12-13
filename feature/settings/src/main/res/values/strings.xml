@@ -92,4 +92,18 @@
     <string name="settings_import_csv_action">Import %1$s CSV</string>
     <string name="settings_export_diagnostics">Export Log File</string>
     <string name="settings_about_line">Vetra v0.5.0-rc1 · Single-KDBX 4.1 · GPL-3.0-or-later</string>
+
+    <string name="settings_biometric_system_unenrolled">Hardware ready · Enroll fingerprint/face in Android Settings first</string>
+    <string name="settings_biometric_open_system">Set Up in System</string>
+    <string name="settings_screen_capture_title">Block Screenshots &amp; Recording</string>
+    <string name="settings_screen_capture_on_desc">Enabled (FLAG_SECURE): blocks screenshots, recording, and recents preview</string>
+    <string name="settings_screen_capture_off_desc">Disabled: screenshots and screen recording are currently allowed</string>
+    <string name="settings_autofill_desc">Configure Vetra as your Android Autofill provider</string>
+    <string name="settings_passkeys_desc">Manage Android Credential Provider &amp; Passkey sync</string>
+    <string name="settings_steam_guard_desc">Manage Steam Mobile Authenticator &amp; .maFile backups</string>
+    <string name="settings_dedup_desc">Scan and losslessly merge duplicate vault entries</string>
+    <string name="settings_wal_recovery_desc">Inspect SAF sync state and resolve cloud conflicts</string>
+    <string name="settings_export_kdbx_desc">Save a standard KeePass 2 / KDBX 4.1 backup file</string>
+    <string name="settings_switch_vault_desc">Open or bind another .kdbx file via system file picker</string>
+    <string name="settings_diagnostics_cleared">Diagnostic log cleared</string>
 </resources>

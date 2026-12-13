@@ -8,12 +8,15 @@ import android.os.LocaleList
 import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
+import android.view.autofill.AutofillManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
@@ -47,6 +50,7 @@ class MainActivity(
     private val unlockErrorState = mutableStateOf<String?>(null)
     private val settingsStatusState = mutableStateOf<String?>(null)
     private val settingsErrorState = mutableStateOf<String?>(null)
+    private val settingsFeedbackNonce = mutableIntStateOf(0)
     private val biometricRefreshNonce = mutableIntStateOf(0)
     private var highMemoryAcknowledged: Boolean = false
 
@@ -58,14 +62,14 @@ class MainActivity(
         onResetHighMemoryAck = { highMemoryAcknowledged = false },
         onUnlockBusyChanged = { isUnlockingState.value = it },
         onUnlockError = { unlockErrorState.value = it },
-        onSettingsStatus = { settingsStatusState.value = it },
-        onSettingsError = { settingsErrorState.value = it },
+        onSettingsStatus = { msg -> postSettingsStatus(msg) },
+        onSettingsError = { err -> postSettingsError(err) },
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
 
         vetraApp = application as VetraApplication
@@ -74,11 +78,13 @@ class MainActivity(
         docLaunchers.restorePersistedKeyfileIfBound()
         clipboardManager = SensitiveClipboardManager(applicationContext)
         screenRecordingGuard = ScreenRecordingGuard(windowManager, mainExecutor)
+        applyScreenCaptureProtection(prefsState.value.screenCaptureProtectionEnabled, updateGuard = false)
         diagnosticLog.record(DiagnosticCategory.LIFECYCLE, "MainActivity created")
 
         setContent {
             val isScreenRecording by screenRecordingGuard.isScreenRecording.collectAsState()
             val prefs = prefsState.value
+            val effectiveScreenRecording = prefs.screenCaptureProtectionEnabled && isScreenRecording
             val themeMode = runCatching { VetraThemeMode.valueOf(prefs.themeMode) }
                 .getOrDefault(VetraThemeMode.SYSTEM)
             val colorPalette = runCatching { VetraColorPalette.valueOf(prefs.colorPalette) }
@@ -95,7 +101,7 @@ class MainActivity(
                     sessionController = sessionController,
                     diagnosticLog = diagnosticLog,
                     prefs = prefs,
-                    isScreenRecordingActive = isScreenRecording,
+                    isScreenRecordingActive = effectiveScreenRecording,
                     selectedKeyfileName = docLaunchers.selectedKeyfileNameState.value,
                     pendingEncryptedMaFileName = docLaunchers.pendingEncryptedMaFileNameState.value,
                     steamReloadNonce = docLaunchers.steamReloadNonce.intValue,
@@ -103,6 +109,7 @@ class MainActivity(
                     biometricRefreshNonce = biometricRefreshNonce.intValue,
                     settingsStatusMessage = settingsStatusState.value,
                     settingsErrorMessage = settingsErrorState.value,
+                    settingsFeedbackNonce = settingsFeedbackNonce.intValue,
                     isUnlocking = isUnlockingState.value,
                     unlockError = unlockErrorState.value,
                     onUnlockWithPassword = { chars -> handleUnlockWithPassword(chars) },
@@ -122,6 +129,11 @@ class MainActivity(
                     onEnrollBiometric = { handleEnrollBiometric() },
                     onDisableBiometric = { handleDisableBiometric() },
                     onRekeyMasterPassword = { newChars, preset -> handleRekey(newChars, preset) },
+                    onScreenCaptureProtectionChanged = { enabled ->
+                        controller.prefsStore.updateScreenCaptureProtectionEnabled(enabled)
+                        prefsState.value = controller.prefsStore.read()
+                        applyScreenCaptureProtection(enabled, updateGuard = true)
+                    },
                     onClipboardDelayChanged = { sec ->
                         controller.prefsStore.updateClipboardClearDelaySec(sec)
                         prefsState.value = controller.prefsStore.read()
@@ -163,6 +175,7 @@ class MainActivity(
                         val updated = prefsState.value.autofillExcludedPackages + pkg
                         controller.prefsStore.updateAutofillRules(excludedPackages = updated)
                         prefsState.value = controller.prefsStore.read()
+                        postSettingsStatus(getString(R.string.settings_feedback_excluded_added, pkg))
                     },
                     onRemoveExcludedAutofillPackage = { pkg ->
                         val updated = prefsState.value.autofillExcludedPackages - pkg
@@ -197,7 +210,12 @@ class MainActivity(
     override fun onStart() {
         super.onStart()
         vetraApp.cancelBackgroundAutoLock()
-        screenRecordingGuard.start()
+        applyScreenCaptureProtection(prefsState.value.screenCaptureProtectionEnabled, updateGuard = true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        biometricRefreshNonce.intValue += 1
     }
 
     override fun onStop() {
@@ -212,6 +230,28 @@ class MainActivity(
         docLaunchers.close()
         clipboardManager.close()
         super.onDestroy()
+    }
+
+    private fun applyScreenCaptureProtection(enabled: Boolean, updateGuard: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (updateGuard) screenRecordingGuard.start()
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (updateGuard) screenRecordingGuard.stop()
+        }
+    }
+
+    private fun postSettingsStatus(msg: String?) {
+        settingsStatusState.value = msg
+        if (msg != null) settingsErrorState.value = null
+        settingsFeedbackNonce.intValue += 1
+    }
+
+    private fun postSettingsError(err: String?) {
+        settingsErrorState.value = err
+        if (err != null) settingsStatusState.value = null
+        settingsFeedbackNonce.intValue += 1
     }
 
     private fun applyAppLanguage(languageTag: String) {
@@ -247,23 +287,20 @@ class MainActivity(
                 controller.biometricKeyStore.clearSlot(prefsState.value.activeVaultId)
             }
             biometricRefreshNonce.intValue += 1
-            settingsStatusState.value = "Biometric unlock disabled"
-            settingsErrorState.value = null
+            postSettingsStatus(getString(R.string.settings_feedback_biometric_disabled))
         }
     }
 
     private fun handleRekey(newChars: CharArray, preset: KdfPreset) {
         lifecycleScope.launch {
-            settingsStatusState.value = null
-            settingsErrorState.value = null
             val keyfileCopy = docLaunchers.selectedKeyfileBytes?.copyOf()
             controller.rekeyMasterPassword(newChars, keyfileCopy, preset)
                 .onSuccess {
                     docLaunchers.clearSelectedKeyfile()
                     biometricRefreshNonce.intValue += 1
-                    settingsStatusState.value = "Master key updated (re-enroll biometric if needed)"
+                    postSettingsStatus(getString(R.string.settings_feedback_rekey_success))
                 }
-                .onFailure { err -> settingsErrorState.value = err.message ?: "Rekey failed" }
+                .onFailure { err -> postSettingsError(err.message ?: "Rekey failed") }
         }
     }
 
@@ -305,6 +342,27 @@ class MainActivity(
     }
 
     private fun handleEnrollBiometric() {
+        val capability = VetraBiometricHelper.inspectDeviceCapability(this)
+        if (!capability.hardwareAvailable) {
+            postSettingsError(capability.unavailableReason ?: "Biometric hardware unavailable")
+            return
+        }
+        if (!capability.systemEnrolled) {
+            vetraApp.suppressNextBackgroundLockOnce()
+            val enrollIntent = Intent(Settings.ACTION_BIOMETRIC_ENROLL).apply {
+                putExtra(
+                    Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG,
+                )
+            }
+            runCatching { startActivity(enrollIntent) }
+                .onFailure {
+                    runCatching { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+                        .onFailure { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+                }
+            postSettingsStatus(getString(R.string.settings_feedback_biometric_enroll_system))
+            return
+        }
         val handle = sessionController.session.value?.vaultHandle ?: return
         VetraBiometricHelper.enrollBiometric(
             activity = this,
@@ -313,31 +371,60 @@ class MainActivity(
             handle = handle,
             onSuccess = { tier ->
                 biometricRefreshNonce.intValue += 1
-                settingsStatusState.value = "Biometric enrolled (${tier.name})"
-                settingsErrorState.value = null
+                postSettingsStatus(getString(R.string.settings_feedback_biometric_enrolled, tier.name))
             },
-            onError = { msg ->
-                settingsErrorState.value = msg
-                settingsStatusState.value = null
-            },
+            onError = { msg -> postSettingsError(msg) },
         )
     }
 
     private fun openSystemAutofillSettings() {
-        val intent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
+        val afm = getSystemService(AutofillManager::class.java)
+        if (afm != null && afm.hasEnabledAutofillServices()) {
+            postSettingsStatus(getString(R.string.settings_feedback_autofill_active))
+            return
+        }
+        vetraApp.suppressNextBackgroundLockOnce()
+        val requestIntent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
             data = Uri.parse("package:$packageName")
         }
-        runCatching { startActivity(intent) }.onFailure {
-            runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        val launched = runCatching {
+            if (requestIntent.resolveActivity(packageManager) != null) {
+                startActivity(requestIntent)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (!launched) {
+            val fallbackLaunched = runCatching {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+                true
+            }.getOrDefault(false)
+            if (!fallbackLaunched) {
+                postSettingsError(getString(R.string.settings_feedback_system_settings_failed))
+            }
         }
     }
 
     private fun openSystemCredentialProviderSettings() {
-        val intent = Intent(Settings.ACTION_CREDENTIAL_PROVIDER).apply {
-            data = Uri.parse("package:$packageName")
+        vetraApp.suppressNextBackgroundLockOnce()
+        val intents = listOf(
+            Intent(Settings.ACTION_CREDENTIAL_PROVIDER).apply { data = Uri.parse("package:$packageName") },
+            Intent(Settings.ACTION_CREDENTIAL_PROVIDER),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        val launched = intents.any { intent ->
+            runCatching {
+                if (intent.resolveActivity(packageManager) != null) {
+                    startActivity(intent)
+                    true
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
         }
-        runCatching { startActivity(intent) }.onFailure {
-            runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        if (!launched) {
+            postSettingsError(getString(R.string.settings_feedback_system_settings_failed))
         }
     }
 }

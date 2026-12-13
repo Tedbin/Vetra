@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 
 /**
  * Non-secret application preferences for active Single-KDBX binding, appearance,
- * language, icon fetching, Autofill rules, and security timers.
+ * language, icon fetching, screen capture protection, Autofill rules, and security timers.
  *
  * Security invariant: NEVER stores master passwords, keyfile bytes, composite keys,
  * TOTP secrets, or entry data. Excluded from cloud backup via `data_extraction_rules.xml`.
@@ -18,6 +18,7 @@ data class VetraSecurityPreferences(
     val boundKeyfileDisplayName: String? = null,
     val clipboardClearDelaySec: Int = 30,
     val autoLockBackgroundTimeoutSec: Int = 0,
+    val screenCaptureProtectionEnabled: Boolean = true,
     val themeMode: String = "SYSTEM",
     val amoledBlack: Boolean = false,
     val colorPalette: String = "DYNAMIC_MONET",
@@ -52,6 +53,7 @@ class VetraPreferencesStore(
         boundKeyfileDisplayName = prefs.getString(KEY_KEYFILE_NAME, null)?.takeIf { it.isNotBlank() },
         clipboardClearDelaySec = prefs.getInt(KEY_CLIPBOARD_DELAY_SEC, 30).coerceIn(10, 120),
         autoLockBackgroundTimeoutSec = prefs.getInt(KEY_AUTO_LOCK_SEC, 0).coerceIn(0, 600),
+        screenCaptureProtectionEnabled = prefs.getBoolean(KEY_SCREEN_CAPTURE_PROTECTION, true),
         themeMode = prefs.getString(KEY_THEME_MODE, "SYSTEM") ?: "SYSTEM",
         amoledBlack = prefs.getBoolean(KEY_AMOLED_BLACK, false),
         colorPalette = prefs.getString(KEY_COLOR_PALETTE, "DYNAMIC_MONET") ?: "DYNAMIC_MONET",
@@ -90,6 +92,10 @@ class VetraPreferencesStore(
 
     fun updateAutoLockBackgroundTimeoutSec(seconds: Int) {
         prefs.edit().putInt(KEY_AUTO_LOCK_SEC, seconds.coerceIn(0, 600)).apply()
+    }
+
+    fun updateScreenCaptureProtectionEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SCREEN_CAPTURE_PROTECTION, enabled).apply()
     }
 
     fun updateAppearance(
@@ -137,6 +143,7 @@ class VetraPreferencesStore(
         private const val KEY_KEYFILE_NAME = "bound_keyfile_display_name"
         private const val KEY_CLIPBOARD_DELAY_SEC = "clipboard_clear_delay_sec"
         private const val KEY_AUTO_LOCK_SEC = "auto_lock_background_timeout_sec"
+        private const val KEY_SCREEN_CAPTURE_PROTECTION = "screen_capture_protection_enabled"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_AMOLED_BLACK = "amoled_black"
         private const val KEY_COLOR_PALETTE = "color_palette"

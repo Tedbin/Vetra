@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,7 +63,8 @@ fun Modifier.vetraGlassBackground(glassState: VetraGlassState): Modifier =
 
 /**
  * Subtle radial ambient backdrop paired with floating LiquidGlass containers
- * (e.g. Unlock hero card and top-level floating bars). Automatically softens on dark/AMOLED.
+ * (e.g. Unlock hero card and Appearance preview). Callers supply sizing via [modifier]
+ * so it works both full-screen and inside bounded preview cards without over-expanding sheets.
  */
 @Composable
 fun VetraAmbientBackdrop(
@@ -74,7 +77,6 @@ fun VetraAmbientBackdrop(
     val glowTertiary = scheme.tertiary.copy(alpha = if (isDark) 0.10f else 0.08f)
     Box(
         modifier = modifier
-            .fillMaxSize()
             .background(scheme.background)
             .background(
                 Brush.radialGradient(
@@ -253,8 +255,8 @@ fun VetraGlassFab(
 }
 
 /**
- * Standardized M3E ModalBottomSheet wrapper with rounded `28.dp` top corners and
- * high-contrast opaque surface for dense sheet content.
+ * Standardized M3E ModalBottomSheet wrapper with rounded `28.dp` top corners,
+ * clean edge-to-edge navigation-bar insets, and no top whitespace over-expansion.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -267,10 +269,17 @@ fun VetraSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        modifier = modifier,
+        modifier = modifier.statusBarsPadding(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        content = content,
-    )
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+    ) {
+        androidx.compose.foundation.layout.Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+            content = content,
+        )
+    }
 }

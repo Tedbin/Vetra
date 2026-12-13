@@ -1,20 +1,18 @@
 package dev.tedbin.vetra.feature.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,48 +22,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraIconBadge
+import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraSectionHeader
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
-import dev.tedbin.vetra.core.designsystem.segmentedItemShape
+import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
+import dev.tedbin.vetra.core.designsystem.VetraSettingsToggleRow
+import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.HardwareKeystoreTier
 import dev.tedbin.vetra.core.session.contentEqualsConstantTime
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
-
-@Composable
-internal fun SettingsSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .padding(start = 4.dp, top = 4.dp)
-            .semantics { heading() },
-    )
-}
-
-@Composable
-internal fun SettingsSegmentedCard(
-    index: Int,
-    count: Int,
-    onClick: (() -> Unit)? = null,
-    content: @Composable () -> Unit,
-) {
-    Surface(
-        shape = segmentedItemShape(index = index, count = count),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            content()
-        }
-    }
-}
 
 @Composable
 internal fun SettingsSecuritySection(
@@ -73,6 +42,7 @@ internal fun SettingsSecuritySection(
     onEnrollBiometric: () -> Unit,
     onDisableBiometric: () -> Unit,
     onRekeyMasterPassword: (newPasswordChars: CharArray, kdfPreset: KdfPreset) -> Unit,
+    onScreenCaptureProtectionChanged: (Boolean) -> Unit,
     onPickRekeyKeyfile: () -> Unit,
     onClearRekeyKeyfile: () -> Unit,
     onClipboardDelayChanged: (Int) -> Unit,
@@ -86,35 +56,63 @@ internal fun SettingsSecuritySection(
     val emptyPwError = stringResource(R.string.settings_rekey_empty_error)
     val mismatchPwError = stringResource(R.string.settings_rekey_mismatch_error)
 
-    SettingsSectionHeader(stringResource(R.string.settings_section_security))
+    val canTapEnroll = !state.isBusy && state.biometricHardwareAvailable
+    val tierColor = when (state.hardwareKeystoreTier) {
+        HardwareKeystoreTier.STRONG_BOX, HardwareKeystoreTier.TEE -> MaterialTheme.colorScheme.primaryContainer
+        HardwareKeystoreTier.UNAVAILABLE -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val tierContentColor = when (state.hardwareKeystoreTier) {
+        HardwareKeystoreTier.STRONG_BOX, HardwareKeystoreTier.TEE -> MaterialTheme.colorScheme.onPrimaryContainer
+        HardwareKeystoreTier.UNAVAILABLE -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    VetraSectionHeader(stringResource(R.string.settings_section_security))
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SettingsSegmentedCard(index = 0, count = 3) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.settings_biometric_title), style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = stringResource(R.string.settings_biometric_tier, state.hardwareKeystoreTier.name),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = if (state.hasBiometricEnrolled) {
-                        stringResource(R.string.settings_biometric_enrolled, state.activeVaultName)
-                    } else {
-                        stringResource(R.string.settings_biometric_not_enrolled)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        // 1. Biometric unlock card
+        VetraSegmentedCard(index = 0, count = 4) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VetraIconBadge(icon = VetraActionIcons.Fingerprint)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_biometric_title),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = when {
+                                state.hasBiometricEnrolled ->
+                                    stringResource(R.string.settings_biometric_enrolled, state.activeVaultName)
+                                state.biometricHardwareAvailable && !state.biometricSystemEnrolled ->
+                                    stringResource(R.string.settings_biometric_system_unenrolled)
+                                else ->
+                                    stringResource(R.string.settings_biometric_not_enrolled)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    VetraStatusPill(
+                        text = state.hardwareKeystoreTier.name,
+                        containerColor = tierColor,
+                        contentColor = tierContentColor,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        enabled = !state.isBusy && state.hardwareKeystoreTier != HardwareKeystoreTier.UNAVAILABLE,
+                        enabled = canTapEnroll,
                         onClick = onEnrollBiometric,
                     ) {
                         Text(
                             stringResource(
-                                if (state.hasBiometricEnrolled) {
-                                    R.string.settings_biometric_reenroll
-                                } else {
-                                    R.string.settings_biometric_enroll
+                                when {
+                                    state.hasBiometricEnrolled -> R.string.settings_biometric_reenroll
+                                    !state.biometricSystemEnrolled && state.biometricHardwareAvailable ->
+                                        R.string.settings_biometric_open_system
+                                    else -> R.string.settings_biometric_enroll
                                 },
                             ),
                         )
@@ -128,15 +126,110 @@ internal fun SettingsSecuritySection(
             }
         }
 
-        SettingsSegmentedCard(index = 1, count = 3) {
+        // 2. Screen capture & recording protection toggle
+        VetraSegmentedCard(
+            index = 1,
+            count = 4,
+            onClick = { onScreenCaptureProtectionChanged(!state.screenCaptureProtectionEnabled) },
+        ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                VetraSettingsToggleRow(
+                    icon = VetraIcons.Security,
+                    title = stringResource(R.string.settings_screen_capture_title),
+                    subtitle = stringResource(
+                        if (state.screenCaptureProtectionEnabled) {
+                            R.string.settings_screen_capture_on_desc
+                        } else {
+                            R.string.settings_screen_capture_off_desc
+                        },
+                    ),
+                    checked = state.screenCaptureProtectionEnabled,
+                    onCheckedChange = onScreenCaptureProtectionChanged,
+                    iconContainerColor = if (state.screenCaptureProtectionEnabled) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    iconTint = if (state.screenCaptureProtectionEnabled) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                if (state.screenCaptureProtectionEnabled && state.isScreenRecordingActive) {
+                    VetraStatusPill(
+                        text = stringResource(R.string.settings_screen_recording_active),
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+        }
+
+        // 3. Clipboard & auto-lock timers
+        VetraSegmentedCard(index = 2, count = 4) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    VetraIconBadge(icon = VetraIcons.Vault)
+                    Text(
+                        text = stringResource(R.string.settings_anti_surveillance_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.settings_clipboard_delay),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(15, 30, 60).forEach { sec ->
+                        FilterChip(
+                            selected = state.clipboardClearDelaySec == sec,
+                            onClick = { onClipboardDelayChanged(sec) },
+                            label = { Text("${sec}s") },
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Text(
+                    text = stringResource(R.string.settings_autolock_timeout),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        0 to stringResource(R.string.settings_timeout_immediate),
+                        30 to "30s",
+                        60 to stringResource(R.string.settings_timeout_1m),
+                        300 to stringResource(R.string.settings_timeout_5m),
+                    ).forEach { (sec, label) ->
+                        FilterChip(
+                            selected = state.autoLockBackgroundTimeoutSec == sec,
+                            onClick = { onAutoLockTimeoutChanged(sec) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Master key & password change
+        VetraSegmentedCard(index = 3, count = 4) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    VetraIconBadge(icon = VetraIcons.Key)
                     Text(
-                        stringResource(R.string.settings_master_key_title),
+                        text = stringResource(R.string.settings_master_key_title),
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f),
                     )
@@ -241,50 +334,6 @@ internal fun SettingsSecuritySection(
                         },
                     ) {
                         Text(stringResource(R.string.settings_apply_master_key))
-                    }
-                }
-            }
-        }
-
-        SettingsSegmentedCard(index = 2, count = 3) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.settings_anti_surveillance_title), style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = stringResource(
-                        if (state.isScreenRecordingActive) {
-                            R.string.settings_screen_recording_active
-                        } else {
-                            R.string.settings_screen_recording_armed
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(stringResource(R.string.settings_clipboard_delay), style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(15, 30, 60).forEach { sec ->
-                        FilterChip(
-                            selected = state.clipboardClearDelaySec == sec,
-                            onClick = { onClipboardDelayChanged(sec) },
-                            label = { Text("${sec}s") },
-                        )
-                    }
-                }
-                Text(stringResource(R.string.settings_autolock_timeout), style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(
-                        0 to stringResource(R.string.settings_timeout_immediate),
-                        30 to "30s",
-                        60 to stringResource(R.string.settings_timeout_1m),
-                        300 to stringResource(R.string.settings_timeout_5m),
-                    ).forEach { (sec, label) ->
-                        FilterChip(
-                            selected = state.autoLockBackgroundTimeoutSec == sec,
-                            onClick = { onAutoLockTimeoutChanged(sec) },
-                            label = { Text(label) },
-                        )
                     }
                 }
             }

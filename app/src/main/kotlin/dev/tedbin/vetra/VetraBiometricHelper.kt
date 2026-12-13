@@ -1,5 +1,7 @@
 package dev.tedbin.vetra
 
+import android.content.Context
+import android.content.pm.PackageManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -15,11 +17,59 @@ import kotlinx.coroutines.withContext
 import java.util.Arrays
 import javax.crypto.Cipher
 
+data class BiometricCapability(
+    val hardwareAvailable: Boolean,
+    val systemEnrolled: Boolean,
+    val hasStrongBox: Boolean,
+    val unavailableReason: String? = null,
+)
+
 /**
  * Class 3 StrongBox/TEE `BiometricPrompt.CryptoObject` helper for enrolling and unlocking
  * Vetra's sealed composite key slot. All KeyStore/FFI/disk work is offloaded to [Dispatchers.IO].
  */
 object VetraBiometricHelper {
+
+    fun inspectDeviceCapability(context: Context): BiometricCapability {
+        val hasStrongBox = runCatching {
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
+        }.getOrDefault(false)
+        val status = runCatching {
+            BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+        }.getOrDefault(BiometricManager.BIOMETRIC_STATUS_UNKNOWN)
+
+        return when (status) {
+            BiometricManager.BIOMETRIC_SUCCESS -> BiometricCapability(
+                hardwareAvailable = true,
+                systemEnrolled = true,
+                hasStrongBox = hasStrongBox,
+            )
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> BiometricCapability(
+                hardwareAvailable = true,
+                systemEnrolled = false,
+                hasStrongBox = hasStrongBox,
+                unavailableReason = "No Class 3 biometrics enrolled in Android Settings",
+            )
+            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> BiometricCapability(
+                hardwareAvailable = false,
+                systemEnrolled = false,
+                hasStrongBox = hasStrongBox,
+                unavailableReason = "Biometric sensor temporarily unavailable",
+            )
+            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> BiometricCapability(
+                hardwareAvailable = false,
+                systemEnrolled = false,
+                hasStrongBox = hasStrongBox,
+                unavailableReason = "No Class 3 biometric hardware detected",
+            )
+            else -> BiometricCapability(
+                hardwareAvailable = false,
+                systemEnrolled = false,
+                hasStrongBox = hasStrongBox,
+                unavailableReason = "Class 3 biometrics unavailable (status=$status)",
+            )
+        }
+    }
 
     fun enrollBiometric(
         activity: FragmentActivity,
@@ -69,7 +119,11 @@ object VetraBiometricHelper {
                     }
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                        onError(errString.toString())
+                        if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                            errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                        ) {
+                            onError(errString.toString())
+                        }
                     }
                 },
             )
@@ -114,7 +168,11 @@ object VetraBiometricHelper {
                     }
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                        onError(errString.toString())
+                        if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                            errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                        ) {
+                            onError(errString.toString())
+                        }
                     }
                 },
             )
