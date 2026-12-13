@@ -23,6 +23,10 @@ private val MONICA_METADATA_KEYS = setOf(
     "MonicaIsFavorite",
 )
 
+private val ALWAYS_RESERVED_CUSTOM_FIELD_KEYS = MONICA_METADATA_KEYS + setOf(
+    VETRA_BLOCK_ORDER_KEY,
+)
+
 private val BANK_CARD_RESERVED_KEYS = setOf(
     "CardNumber",
     "CardHolder",
@@ -60,10 +64,10 @@ private val SECURE_NOTE_RESERVED_KEYS = setOf(
 )
 
 internal fun reservedCustomFieldKeysFor(kind: EntryKind): Set<String> = when (kind) {
-    EntryKind.BankCard -> MONICA_METADATA_KEYS + BANK_CARD_RESERVED_KEYS
-    EntryKind.IdentityDoc -> MONICA_METADATA_KEYS + IDENTITY_DOC_RESERVED_KEYS
-    EntryKind.SecureNote -> MONICA_METADATA_KEYS + SECURE_NOTE_RESERVED_KEYS
-    else -> MONICA_METADATA_KEYS
+    EntryKind.BankCard -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS + BANK_CARD_RESERVED_KEYS
+    EntryKind.IdentityDoc -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS + IDENTITY_DOC_RESERVED_KEYS
+    EntryKind.SecureNote -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS + SECURE_NOTE_RESERVED_KEYS
+    else -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS
 }
 
 internal fun filterEditableCustomFields(
@@ -102,6 +106,7 @@ internal data class EntryEditFormSnapshot(
     val newFieldKey: String = "",
     val newFieldValue: String = "",
     val hasPendingSecretInput: Boolean = false,
+    val blockOrder: List<EntryContentBlock> = defaultEntryBlockOrder(kind),
 )
 
 internal fun hasUnsavedEntryChanges(

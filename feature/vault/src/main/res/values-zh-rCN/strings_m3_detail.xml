@@ -1,0 +1,33 @@
+<resources>
+    <string name="detail_loading">正在加载条目…</string>
+    <string name="detail_entry_not_found">条目不可用</string>
+    <string name="detail_entry_not_found_subtitle">该条目可能已被删除，或密码库当前已锁定。</string>
+    <string name="detail_copied_with_countdown">已复制 %1$s · %2$d 秒后自动清除</string>
+    <string name="detail_section_credentials">账号与密码</string>
+    <string name="detail_section_totp">一次性验证码</string>
+    <string name="detail_section_urls">关联网址</string>
+    <string name="detail_section_notes">备注</string>
+    <string name="detail_section_custom_fields">自定义字段</string>
+    <string name="detail_section_special_data">结构化数据</string>
+    <string name="detail_section_attachments">附件</string>
+    <string name="detail_section_history">历史版本</string>
+    <string name="detail_collapse">收起</string>
+    <string name="detail_expand">展开</string>
+    <string name="detail_open_url">打开网址</string>
+    <string name="detail_show_qr">展示二维码 / 条形码</string>
+    <string name="detail_totp_show_qr">展示 TOTP 二维码</string>
+    <string name="detail_copy_field">复制 %1$s</string>
+    <string name="detail_qr_dialog_title">%1$s · 码图</string>
+    <string name="detail_qr_tab_qrcode">二维码</string>
+    <string name="detail_qr_tab_code128">Code 128</string>
+    <string name="detail_qr_code128_unsupported">Code 128 仅支持不超过 120 个单行可见 ASCII 字符，请改用二维码展示。</string>
+    <string name="detail_qr_render_error">无法为当前内容生成码图。</string>
+    <string name="detail_qr_close">关闭</string>
+    <string name="detail_special_wifi">Wi-Fi 网络</string>
+    <string name="detail_special_ssh">SSH 密钥</string>
+    <string name="detail_special_gpg">GPG / PGP 密钥</string>
+    <string name="detail_special_ai_key">AI API 密钥</string>
+    <string name="detail_special_barcode">条码数据</string>
+    <string name="detail_special_structured_json">结构化数据</string>
+    <string name="detail_special_readonly_badge">只读</string>
+</resources>

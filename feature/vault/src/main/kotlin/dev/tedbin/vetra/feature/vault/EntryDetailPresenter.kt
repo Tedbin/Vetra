@@ -25,6 +25,7 @@ import kotlin.math.log2
 data class EntryDetailUiState(
     val detail: EntryDetail? = null,
     val groups: List<GroupSummary> = emptyList(),
+    val isLoading: Boolean = true,
     val isInRecycleBin: Boolean = false,
     val isReadOnlyLegacyKdbx3: Boolean = false,
     val revealedPassword: String? = null,
@@ -50,6 +51,9 @@ sealed interface EntryDetailEvent {
     data class QuickCopyProtectedField(
         val fieldName: String,
         val onSecretReady: (label: String, secret: String) -> Unit,
+    ) : EntryDetailEvent
+    data class QuickLoadTotpUri(
+        val onUriReady: (uri: String) -> Unit,
     ) : EntryDetailEvent
     data object HideSecrets : EntryDetailEvent
     data class RefreshOtp(val nowEpochSec: Long, val steamOffsetSec: Long = 0L) : EntryDetailEvent
@@ -77,6 +81,7 @@ fun EntryDetailPresenter(
 ): EntryDetailUiState {
     var detail by remember(entryUuid, handle) { mutableStateOf<EntryDetail?>(null) }
     var groups by remember(entryUuid, handle) { mutableStateOf<List<GroupSummary>>(emptyList()) }
+    var isLoading by remember(entryUuid, handle) { mutableStateOf(true) }
     var revealedPassword by remember(entryUuid, handle) { mutableStateOf<String?>(null) }
     var passwordStrengthTier by remember(entryUuid, handle) { mutableStateOf<Int?>(null) }
     var revealedProtectedFields by remember(entryUuid, handle) { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -104,6 +109,7 @@ fun EntryDetailPresenter(
         if (handle.isLocked()) {
             detail = null
             groups = emptyList()
+            isLoading = false
             revealedPassword = null
             passwordStrengthTier = null
             revealedProtectedFields = emptyMap()
@@ -111,6 +117,9 @@ fun EntryDetailPresenter(
             otpSnapshot = null
             nextOtpSnapshot = null
             return@LaunchedEffect
+        }
+        if (detail == null) {
+            isLoading = true
         }
         runCatching {
             val (loadedDetail, loadedGroups, tier) = withContext(ioDispatcher) {
@@ -144,6 +153,7 @@ fun EntryDetailPresenter(
         }.onFailure { err ->
             errorMessage = err.message ?: "Unable to load entry"
         }
+        isLoading = false
     }
 
     LaunchedEffect(entryUuid, handle, detail, otpNowSec, otpSteamOffset) {
@@ -226,6 +236,21 @@ fun EntryDetailPresenter(
                     if (raw != null) {
                         try {
                             if (raw.isNotEmpty()) event.onSecretReady(event.fieldName, raw.decodeToString())
+                        } finally {
+                            raw.fill(0)
+                        }
+                    }
+                }
+                is EntryDetailEvent.QuickLoadTotpUri -> {
+                    if (handle.isLocked()) return@collect
+                    val raw = runCatching {
+                        withContext(ioDispatcher) {
+                            handle.revealSecretUtf8(entryUuid, SecretFieldKey.TotpUri)
+                        }
+                    }.getOrNull()
+                    if (raw != null) {
+                        try {
+                            if (raw.isNotEmpty()) event.onUriReady(raw.decodeToString())
                         } finally {
                             raw.fill(0)
                         }
@@ -356,6 +381,7 @@ fun EntryDetailPresenter(
     return EntryDetailUiState(
         detail = detail,
         groups = groups,
+        isLoading = isLoading,
         isInRecycleBin = isInRecycleBin,
         isReadOnlyLegacyKdbx3 = handle.isReadOnlyLegacyKdbx3(),
         revealedPassword = revealedPassword,

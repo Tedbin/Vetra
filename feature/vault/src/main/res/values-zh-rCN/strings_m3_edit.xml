@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edit_loading_existing">正在加载条目…</string>
+    <string name="edit_blocks_section_title">内容区块</string>
+    <string name="edit_blocks_reorder_hint">长按卡片可拖拽排序</string>
+    <string name="edit_block_credentials">核心凭据</string>
+    <string name="edit_block_totp">动态验证码 (TOTP)</string>
+    <string name="edit_block_urls">网址与链接</string>
+    <string name="edit_block_notes">备注</string>
+    <string name="edit_block_custom_fields">自定义字段</string>
+    <string name="edit_add_content_action">添加内容</string>
+    <string name="edit_add_content_sheet_title">添加内容区块</string>
+    <string name="edit_add_content_all_added">所有内容区块均已显示</string>
+    <string name="edit_block_move_up">上移区块</string>
+    <string name="edit_block_move_down">下移区块</string>
+    <string name="edit_block_drag_handle">拖拽排序</string>
+    <string name="edit_error_title_required">请输入条目标题</string>
+    <string name="edit_error_totp_invalid">请输入有效的 otpauth:// 链接或 Base32 密钥</string>
+    <string name="edit_error_custom_key_empty">请输入字段名称</string>
+    <string name="edit_error_custom_key_duplicate">已存在同名自定义字段</string>
+    <string name="edit_error_custom_key_reserved">该字段名为系统保留键</string>
+</resources>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edit_loading_existing">Loading entry…</string>
+    <string name="edit_blocks_section_title">Content Blocks</string>
+    <string name="edit_blocks_reorder_hint">Long-press to reorder</string>
+    <string name="edit_block_credentials">Credentials</string>
+    <string name="edit_block_totp">One-Time Password (TOTP)</string>
+    <string name="edit_block_urls">Websites &amp; URLs</string>
+    <string name="edit_block_notes">Notes</string>
+    <string name="edit_block_custom_fields">Custom Fields</string>
+    <string name="edit_add_content_action">Add content</string>
+    <string name="edit_add_content_sheet_title">Add content block</string>
+    <string name="edit_add_content_all_added">All content blocks are already visible</string>
+    <string name="edit_block_move_up">Move block up</string>
+    <string name="edit_block_move_down">Move block down</string>
+    <string name="edit_block_drag_handle">Drag to reorder</string>
+    <string name="edit_error_title_required">Title is required</string>
+    <string name="edit_error_totp_invalid">Enter a valid otpauth:// URI or Base32 secret</string>
+    <string name="edit_error_custom_key_empty">Field name is required</string>
+    <string name="edit_error_custom_key_duplicate">A custom field with this name already exists</string>
+    <string name="edit_error_custom_key_reserved">This field name is reserved by Vetra</string>
+</resources>

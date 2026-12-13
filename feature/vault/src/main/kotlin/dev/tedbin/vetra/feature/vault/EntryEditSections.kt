@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
@@ -30,9 +32,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraDialog
@@ -125,20 +130,19 @@ internal fun EntryEditLoginCredentialsFields(
     username: String,
     onUsernameChange: (String) -> Unit,
     passwordState: TextFieldState,
-    totpState: TextFieldState,
-    hasExistingTotp: Boolean,
-    clearExistingTotp: Boolean,
-    onToggleClearTotp: () -> Unit,
     onOpenGenerator: () -> Unit,
-    onOpenScanner: () -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
     OutlinedTextField(
         value = username,
         onValueChange = onUsernameChange,
         label = { Text(stringResource(R.string.detail_username)) },
         singleLine = true,
+        enabled = !isSaving,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
         shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
     )
     VetraSecurePasswordField(
         state = passwordState,
@@ -150,8 +154,11 @@ internal fun EntryEditLoginCredentialsFields(
         enabled = !isSaving,
         isScreenRecordingActive = isScreenRecordingActive,
         showStrengthMeter = true,
+        imeAction = ImeAction.Next,
+        onKeyboardAction = { focusManager.moveFocus(FocusDirection.Down) },
         revealLabel = stringResource(R.string.detail_reveal),
         hideLabel = stringResource(R.string.detail_hide),
+        modifier = Modifier.bringIntoViewOnFocus(),
         trailingAction = {
             IconButton(enabled = !isSaving, onClick = onOpenGenerator) {
                 Icon(
@@ -163,8 +170,22 @@ internal fun EntryEditLoginCredentialsFields(
             }
         },
     )
+}
+
+@Composable
+internal fun EntryEditTotpBlockFields(
+    isSaving: Boolean,
+    isScreenRecordingActive: Boolean,
+    totpState: TextFieldState,
+    totpErrorText: String?,
+    hasExistingTotp: Boolean,
+    clearExistingTotp: Boolean,
+    onToggleClearTotp: () -> Unit,
+    onOpenScanner: () -> Unit,
+) {
     EntryTotpQrInputRow(
         totpState = totpState,
+        errorText = totpErrorText,
         enabled = !isSaving && !clearExistingTotp,
         isScreenRecordingActive = isScreenRecordingActive,
         onOpenScanner = onOpenScanner,
@@ -176,6 +197,57 @@ internal fun EntryEditLoginCredentialsFields(
             label = { Text(stringResource(R.string.edit_clear_totp)) },
         )
     }
+}
+
+@Composable
+internal fun EntryEditUrlsBlockFields(
+    urlsMultiline: String,
+    onUrlsChange: (String) -> Unit,
+    enabled: Boolean,
+) {
+    OutlinedTextField(
+        value = urlsMultiline,
+        onValueChange = onUrlsChange,
+        label = { Text(stringResource(R.string.detail_urls)) },
+        enabled = enabled,
+        minLines = 2,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
+    )
+}
+
+@Composable
+internal fun EntryEditNotesBlockFields(
+    isSecureNote: Boolean,
+    noteMarkdown: Boolean,
+    onNoteMarkdownChange: (Boolean) -> Unit,
+    notes: String,
+    onNotesChange: (String) -> Unit,
+    enabled: Boolean,
+) {
+    if (isSecureNote) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = !noteMarkdown,
+                onClick = { onNoteMarkdownChange(false) },
+                label = { Text(stringResource(R.string.note_format_plain)) },
+            )
+            FilterChip(
+                selected = noteMarkdown,
+                onClick = { onNoteMarkdownChange(true) },
+                label = { Text(stringResource(R.string.note_format_markdown)) },
+            )
+        }
+    }
+    OutlinedTextField(
+        value = notes,
+        onValueChange = onNotesChange,
+        label = { Text(stringResource(R.string.detail_notes)) },
+        enabled = enabled,
+        minLines = if (isSecureNote) 5 else 3,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
+    )
 }
 
 @Composable
@@ -216,90 +288,36 @@ internal fun CollapsibleEditSection(
 }
 
 @Composable
-internal fun EntryEditOrganizationSection(
-    selectedKind: EntryKind,
+internal fun EntryEditMetadataSection(
     expanded: Boolean,
     onToggle: () -> Unit,
-    urlsMultiline: String,
-    onUrlsChange: (String) -> Unit,
     tagsCsv: String,
     onTagsChange: (String) -> Unit,
-    notes: String,
-    onNotesChange: (String) -> Unit,
-) {
-    CollapsibleEditSection(
-        title = stringResource(R.string.edit_section_organization),
-        expanded = expanded,
-        onToggle = onToggle,
-    ) {
-        if (selectedKind != EntryKind.BankCard && selectedKind != EntryKind.IdentityDoc && selectedKind != EntryKind.SecureNote) {
-            OutlinedTextField(
-                value = urlsMultiline,
-                onValueChange = onUrlsChange,
-                label = { Text(stringResource(R.string.detail_urls)) },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        OutlinedTextField(
-            value = tagsCsv,
-            onValueChange = onTagsChange,
-            label = { Text(stringResource(R.string.detail_tags)) },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (selectedKind != EntryKind.SecureNote) {
-            OutlinedTextField(
-                value = notes,
-                onValueChange = onNotesChange,
-                label = { Text(stringResource(R.string.detail_notes)) },
-                minLines = 2,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun EntryEditAdvancedSection(
-    expanded: Boolean,
-    onToggle: () -> Unit,
     selectedIconKey: String?,
     onSelectIconKey: (String?) -> Unit,
     expiryDaysOption: Int,
     onSelectExpiryDays: (Int) -> Unit,
-    customFields: MutableList<Pair<String, String>>,
-    pendingProtectedFields: MutableList<Pair<String, CharArray>>,
-    newFieldKey: String,
-    onNewFieldKeyChange: (String) -> Unit,
-    newFieldValue: String,
-    onNewFieldValueChange: (String) -> Unit,
-    newFieldProtected: Boolean,
-    onNewFieldProtectedToggle: () -> Unit,
-    newProtectedFieldState: TextFieldState,
-    isScreenRecordingActive: Boolean,
+    enabled: Boolean,
 ) {
+    val focusManager = LocalFocusManager.current
     CollapsibleEditSection(
         title = stringResource(R.string.edit_section_advanced),
         expanded = expanded,
         onToggle = onToggle,
     ) {
+        OutlinedTextField(
+            value = tagsCsv,
+            onValueChange = onTagsChange,
+            label = { Text(stringResource(R.string.detail_tags)) },
+            singleLine = true,
+            enabled = enabled,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
+        )
         EntryIconPickerRow(selectedIconKey = selectedIconKey, onSelectIconKey = onSelectIconKey)
         EntryExpirySelectorRow(expiryDaysOption = expiryDaysOption, onSelectExpiryDays = onSelectExpiryDays)
-        CustomFieldsEditorSection(
-            customFields = customFields,
-            pendingProtectedFields = pendingProtectedFields,
-            newFieldKey = newFieldKey,
-            onNewFieldKeyChange = onNewFieldKeyChange,
-            newFieldValue = newFieldValue,
-            onNewFieldValueChange = onNewFieldValueChange,
-            newFieldProtected = newFieldProtected,
-            onNewFieldProtectedToggle = onNewFieldProtectedToggle,
-            newProtectedFieldState = newProtectedFieldState,
-            isScreenRecordingActive = isScreenRecordingActive,
-        )
     }
 }
 

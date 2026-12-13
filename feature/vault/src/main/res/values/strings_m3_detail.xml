@@ -1,0 +1,33 @@
+<resources>
+    <string name="detail_loading">Loading entry…</string>
+    <string name="detail_entry_not_found">Entry unavailable</string>
+    <string name="detail_entry_not_found_subtitle">This item may have been deleted or the vault is locked.</string>
+    <string name="detail_copied_with_countdown">Copied %1$s · clears in %2$ds</string>
+    <string name="detail_section_credentials">Credentials</string>
+    <string name="detail_section_totp">One-Time Password</string>
+    <string name="detail_section_urls">Websites</string>
+    <string name="detail_section_notes">Notes</string>
+    <string name="detail_section_custom_fields">Custom Fields</string>
+    <string name="detail_section_special_data">Structured Data</string>
+    <string name="detail_section_attachments">Attachments</string>
+    <string name="detail_section_history">Version History</string>
+    <string name="detail_collapse">Collapse</string>
+    <string name="detail_expand">Expand</string>
+    <string name="detail_open_url">Open URL</string>
+    <string name="detail_show_qr">Show QR / Barcode</string>
+    <string name="detail_totp_show_qr">Show TOTP QR</string>
+    <string name="detail_copy_field">Copy %1$s</string>
+    <string name="detail_qr_dialog_title">%1$s · Code</string>
+    <string name="detail_qr_tab_qrcode">QR Code</string>
+    <string name="detail_qr_tab_code128">Code 128</string>
+    <string name="detail_qr_code128_unsupported">Code 128 supports single-line printable ASCII up to 120 characters. Use QR Code instead.</string>
+    <string name="detail_qr_render_error">Unable to render code for this value.</string>
+    <string name="detail_qr_close">Close</string>
+    <string name="detail_special_wifi">Wi-Fi Network</string>
+    <string name="detail_special_ssh">SSH Key</string>
+    <string name="detail_special_gpg">GPG / PGP Key</string>
+    <string name="detail_special_ai_key">AI API Key</string>
+    <string name="detail_special_barcode">Barcode</string>
+    <string name="detail_special_structured_json">Structured Data</string>
+    <string name="detail_special_readonly_badge">Read-only</string>
+</resources>

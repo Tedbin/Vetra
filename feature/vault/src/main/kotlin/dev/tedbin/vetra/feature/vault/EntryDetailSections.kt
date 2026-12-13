@@ -4,74 +4,167 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
+import dev.tedbin.vetra.core.model.CustomFieldMeta
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.HistoryEntryDetail
+
+/**
+ * Filters custom fields for detail display using the entry-kind-specific reserved key set
+ * (never hiding BankCard/IdentityDoc keys on Login entries), plus `VETRA_BLOCK_ORDER`
+ * and any keys already rendered in special read-only blocks.
+ */
+internal fun filterVisibleDetailCustomFields(
+    detail: EntryDetail,
+    excludedKeys: Set<String> = emptySet(),
+): List<CustomFieldMeta> {
+    val reservedKeys = reservedCustomFieldKeysFor(detail.summary.kind)
+    return detail.customFields.filter { field ->
+        field.key != BLOCK_ORDER_FIELD_KEY &&
+            field.key !in reservedKeys &&
+            field.key !in excludedKeys &&
+            (field.isProtected || !field.plainValue.isNullOrBlank())
+    }
+}
 
 @Composable
 internal fun EntryDetailCustomFieldsCard(
     detail: EntryDetail,
     revealedProtectedFields: Map<String, String>,
     isScreenRecordingActive: Boolean,
+    excludedKeys: Set<String> = emptySet(),
     onEvent: (EntryDetailEvent) -> Unit,
-    onCopySensitive: (label: String, secret: String) -> Unit,
+    onCopyWithFeedback: (label: String, secret: String) -> Unit,
+    onShowQr: (DetailQrPayload) -> Unit,
 ) {
-    val reservedKeys = reservedCustomFieldKeysFor(detail.summary.kind)
-    val extraFields = detail.customFields.filter { it.key !in reservedKeys }
+    val extraFields = remember(detail, excludedKeys) {
+        filterVisibleDetailCustomFields(detail, excludedKeys)
+    }
     if (extraFields.isEmpty()) return
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+
+    var expanded by remember(detail.summary.uuid) { mutableStateOf(true) }
+
+    VetraConnectedCardGroup(
+        title = "${stringResource(R.string.detail_section_custom_fields)} (${extraFields.size})",
+        headerTrailing = {
+            IconButton(onClick = { expanded = !expanded }) {
+                Icon(
+                    imageVector = if (expanded) VetraExtraIcons.ExpandLess else VetraExtraIcons.ExpandMore,
+                    contentDescription = stringResource(if (expanded) R.string.detail_collapse else R.string.detail_expand),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        },
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.detail_custom_fields), style = MaterialTheme.typography.titleSmall)
-            extraFields.forEach { f ->
-                if (f.isProtected) {
-                    val revealed = if (isScreenRecordingActive) null else revealedProtectedFields[f.key]
+        if (!expanded) return@VetraConnectedCardGroup
+        extraFields.forEachIndexed { index, field ->
+            VetraConnectedCard(index = index, count = extraFields.size) {
+                if (field.isProtected) {
+                    val revealed = if (isScreenRecordingActive) null else revealedProtectedFields[field.key]
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                "${f.key} (${stringResource(R.string.detail_protected_badge)})",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "${field.key} · ${stringResource(R.string.detail_protected_badge)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Text(revealed ?: "••••••••", style = VetraSecretTypography.passwordMono)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
-                                enabled = !isScreenRecordingActive,
-                                onClick = { onEvent(EntryDetailEvent.ToggleRevealProtectedField(f.key)) },
-                            ) {
-                                Text(stringResource(if (revealed == null) R.string.detail_reveal else R.string.detail_hide))
+                            if (revealed != null) {
+                                SelectionContainer {
+                                    Text(text = revealed, style = VetraSecretTypography.passwordMono)
+                                }
+                            } else {
+                                Text(text = "••••••••••••", style = VetraSecretTypography.passwordMono)
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    onEvent(EntryDetailEvent.QuickCopyProtectedField(f.key, onCopySensitive))
-                                },
-                            ) { Text(stringResource(R.string.detail_copy)) }
+                        }
+                        FilledTonalIconButton(
+                            enabled = !isScreenRecordingActive,
+                            onClick = { onEvent(EntryDetailEvent.ToggleRevealProtectedField(field.key)) },
+                        ) {
+                            Icon(
+                                imageVector = if (revealed != null) DetailVisibilityOffIcon else VetraActionIcons.Visibility,
+                                contentDescription = stringResource(if (revealed == null) R.string.detail_reveal else R.string.detail_hide),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (!isScreenRecordingActive && revealed != null && revealed.isNotEmpty()) {
+                            FilledTonalIconButton(
+                                onClick = { onShowQr(DetailQrPayload(field.key, revealed)) },
+                            ) {
+                                Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_show_qr), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        FilledTonalIconButton(
+                            onClick = {
+                                if (revealed != null) {
+                                    onCopyWithFeedback(field.key, revealed)
+                                } else {
+                                    onEvent(EntryDetailEvent.QuickCopyProtectedField(field.key, onCopyWithFeedback))
+                                }
+                            },
+                        ) {
+                            Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy_field, field.key), modifier = Modifier.size(18.dp))
                         }
                     }
-                } else if (!f.plainValue.isNullOrBlank()) {
-                    Text("${f.key}: ${f.plainValue}", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    val plain = field.plainValue.orEmpty()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = field.key,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            SelectionContainer {
+                                Text(text = plain, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (!isScreenRecordingActive && plain.isNotBlank()) {
+                            FilledTonalIconButton(
+                                onClick = { onShowQr(DetailQrPayload(field.key, plain)) },
+                            ) {
+                                Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_show_qr), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        FilledTonalIconButton(
+                            onClick = { onCopyWithFeedback(field.key, plain) },
+                        ) {
+                            Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy_field, field.key), modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
         }
@@ -87,43 +180,50 @@ internal fun EntryDetailAttachmentsCard(
     onPreviewAttachment: (entryUuid: String, attachmentName: String) -> Unit,
     onDeleteAttachment: (String) -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "${stringResource(R.string.detail_attachments)} (${detail.attachments.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                if (!isReadOnly) {
-                    OutlinedButton(
-                        enabled = !isBusy,
-                        onClick = { onAddAttachment(detail.summary.uuid) },
-                    ) { Text(stringResource(R.string.detail_add_attachment)) }
+    if (detail.attachments.isEmpty() && isReadOnly) return
+    VetraConnectedCardGroup(
+        title = "${stringResource(R.string.detail_section_attachments)} (${detail.attachments.size})",
+        headerTrailing = if (!isReadOnly) {
+            {
+                TextButton(
+                    enabled = !isBusy,
+                    onClick = { onAddAttachment(detail.summary.uuid) },
+                ) {
+                    Text(stringResource(R.string.detail_add_attachment))
                 }
             }
-            detail.attachments.forEach { att ->
+        } else {
+            null
+        },
+    ) {
+        if (detail.attachments.isEmpty()) return@VetraConnectedCardGroup
+        detail.attachments.forEachIndexed { index, att ->
+            VetraConnectedCard(
+                index = index,
+                count = detail.attachments.size,
+                onClick = { onPreviewAttachment(detail.summary.uuid, att.name) },
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(
-                        onClick = { onPreviewAttachment(detail.summary.uuid, att.name) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("${att.name} (${formatByteSize(att.sizeBytes)})")
+                    Icon(VetraExtraIcons.Attachment, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(text = att.name, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = formatByteSize(att.sizeBytes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     if (!isReadOnly) {
-                        OutlinedButton(
+                        FilledTonalIconButton(
                             enabled = !isBusy,
                             onClick = { onDeleteAttachment(att.name) },
-                        ) { Text(stringResource(R.string.detail_delete)) }
+                        ) {
+                            Icon(VetraActionIcons.Delete, contentDescription = stringResource(R.string.detail_delete), modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }
@@ -140,27 +240,45 @@ internal fun EntryDetailHistorySection(
     onRestoreHistory: (Long) -> Unit,
 ) {
     if (detail.historyTimestampsEpochSec.isEmpty()) return
-    Text(
-        text = "${stringResource(R.string.detail_history)} (${detail.historyTimestampsEpochSec.size})",
-        style = MaterialTheme.typography.titleSmall,
-    )
-    detail.historyTimestampsEpochSec.forEach { ts ->
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(formatEpochTimestamp(ts), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(
-                    enabled = !isBusy,
-                    onClick = { onPreviewHistory(ts) },
-                ) { Text(stringResource(R.string.detail_preview_diff)) }
-                if (!isReadOnly) {
-                    OutlinedButton(
-                        enabled = !isBusy,
-                        onClick = { onRestoreHistory(ts) },
-                    ) { Text(stringResource(R.string.detail_restore_version)) }
+    var expanded by remember(detail.summary.uuid) { mutableStateOf(false) }
+
+    VetraConnectedCardGroup(
+        title = "${stringResource(R.string.detail_section_history)} (${detail.historyTimestampsEpochSec.size})",
+        headerTrailing = {
+            IconButton(onClick = { expanded = !expanded }) {
+                Icon(
+                    imageVector = if (expanded) VetraExtraIcons.ExpandLess else VetraExtraIcons.ExpandMore,
+                    contentDescription = stringResource(if (expanded) R.string.detail_collapse else R.string.detail_expand),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        },
+    ) {
+        if (!expanded) return@VetraConnectedCardGroup
+        detail.historyTimestampsEpochSec.forEachIndexed { index, ts ->
+            VetraConnectedCard(index = index, count = detail.historyTimestampsEpochSec.size) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = formatEpochTimestamp(ts),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(
+                            enabled = !isBusy,
+                            onClick = { onPreviewHistory(ts) },
+                        ) { Text(stringResource(R.string.detail_preview_diff)) }
+                        if (!isReadOnly) {
+                            TextButton(
+                                enabled = !isBusy,
+                                onClick = { onRestoreHistory(ts) },
+                            ) { Text(stringResource(R.string.detail_restore_version)) }
+                        }
+                    }
                 }
             }
         }

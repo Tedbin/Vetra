@@ -8,27 +8,31 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.OutlinedButton
-import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.material3.Button
-import dev.tedbin.vetra.core.designsystem.VetraIcons
-import androidx.compose.ui.Alignment
-import androidx.compose.material3.Icon
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.iconloader.KeePassBuiltinIcons
+import dev.tedbin.vetra.core.model.EntryKind
+import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
 /**
  * Kind-specific form inputs for BankCard entries mapped to standard KDBX `<String>` fields.
@@ -51,14 +55,20 @@ internal fun BankCardEditorSection(
     enabled: Boolean,
     isScreenRecordingActive: Boolean,
 ) {
+    val focus = LocalFocusManager.current
+    val nextOpts = KeyboardOptions(imeAction = ImeAction.Next)
+    val nextActs = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) })
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         VetraSecurePasswordField(
             state = cardNumberState,
             label = stringResource(R.string.card_number),
             enabled = enabled,
             isScreenRecordingActive = isScreenRecordingActive,
+            imeAction = ImeAction.Next,
+            onKeyboardAction = { focus.moveFocus(FocusDirection.Down) },
             revealLabel = stringResource(R.string.detail_reveal),
             hideLabel = stringResource(R.string.detail_hide),
+            modifier = Modifier.bringIntoViewOnFocus(),
         )
         OutlinedTextField(
             value = cardHolder,
@@ -66,7 +76,9 @@ internal fun BankCardEditorSection(
             label = { Text(stringResource(R.string.card_holder)) },
             singleLine = true,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = nextOpts,
+            keyboardActions = nextActs,
+            modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
@@ -75,7 +87,9 @@ internal fun BankCardEditorSection(
                 label = { Text(stringResource(R.string.card_expiry)) },
                 singleLine = true,
                 enabled = enabled,
-                modifier = Modifier.weight(1f),
+                keyboardOptions = nextOpts,
+                keyboardActions = nextActs,
+                modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
             OutlinedTextField(
                 value = cardBrand,
@@ -83,7 +97,9 @@ internal fun BankCardEditorSection(
                 label = { Text(stringResource(R.string.card_brand)) },
                 singleLine = true,
                 enabled = enabled,
-                modifier = Modifier.weight(1f),
+                keyboardOptions = nextOpts,
+                keyboardActions = nextActs,
+                modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
         }
         VetraSecurePasswordField(
@@ -91,16 +107,22 @@ internal fun BankCardEditorSection(
             label = stringResource(R.string.card_cvv),
             enabled = enabled,
             isScreenRecordingActive = isScreenRecordingActive,
+            imeAction = ImeAction.Next,
+            onKeyboardAction = { focus.moveFocus(FocusDirection.Down) },
             revealLabel = stringResource(R.string.detail_reveal),
             hideLabel = stringResource(R.string.detail_hide),
+            modifier = Modifier.bringIntoViewOnFocus(),
         )
         VetraSecurePasswordField(
             state = cardPinState,
             label = stringResource(R.string.card_pin),
             enabled = enabled,
             isScreenRecordingActive = isScreenRecordingActive,
+            imeAction = ImeAction.Next,
+            onKeyboardAction = { focus.moveFocus(FocusDirection.Down) },
             revealLabel = stringResource(R.string.detail_reveal),
             hideLabel = stringResource(R.string.detail_hide),
+            modifier = Modifier.bringIntoViewOnFocus(),
         )
         OutlinedTextField(
             value = cardBank,
@@ -108,14 +130,16 @@ internal fun BankCardEditorSection(
             label = { Text(stringResource(R.string.card_bank)) },
             singleLine = true,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = nextOpts,
+            keyboardActions = nextActs,
+            modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
         )
         OutlinedTextField(
             value = cardBilling,
             onValueChange = onCardBillingChange,
             label = { Text(stringResource(R.string.card_billing)) },
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
         )
     }
 }
@@ -141,6 +165,9 @@ internal fun IdentityDocEditorSection(
     enabled: Boolean,
     isScreenRecordingActive: Boolean,
 ) {
+    val focus = LocalFocusManager.current
+    val nextOpts = KeyboardOptions(imeAction = ImeAction.Next)
+    val nextActs = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) })
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
             value = docType,
@@ -148,7 +175,9 @@ internal fun IdentityDocEditorSection(
             label = { Text(stringResource(R.string.id_doc_type)) },
             singleLine = true,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = nextOpts,
+            keyboardActions = nextActs,
+            modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
         )
         OutlinedTextField(
             value = fullName,
@@ -156,15 +185,20 @@ internal fun IdentityDocEditorSection(
             label = { Text(stringResource(R.string.id_full_name)) },
             singleLine = true,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = nextOpts,
+            keyboardActions = nextActs,
+            modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
         )
         VetraSecurePasswordField(
             state = docNumberState,
             label = stringResource(R.string.id_doc_number),
             enabled = enabled,
             isScreenRecordingActive = isScreenRecordingActive,
+            imeAction = ImeAction.Next,
+            onKeyboardAction = { focus.moveFocus(FocusDirection.Down) },
             revealLabel = stringResource(R.string.detail_reveal),
             hideLabel = stringResource(R.string.detail_hide),
+            modifier = Modifier.bringIntoViewOnFocus(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
@@ -173,7 +207,9 @@ internal fun IdentityDocEditorSection(
                 label = { Text(stringResource(R.string.id_country)) },
                 singleLine = true,
                 enabled = enabled,
-                modifier = Modifier.weight(1f),
+                keyboardOptions = nextOpts,
+                keyboardActions = nextActs,
+                modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
             OutlinedTextField(
                 value = authority,
@@ -181,7 +217,9 @@ internal fun IdentityDocEditorSection(
                 label = { Text(stringResource(R.string.id_authority)) },
                 singleLine = true,
                 enabled = enabled,
-                modifier = Modifier.weight(1f),
+                keyboardOptions = nextOpts,
+                keyboardActions = nextActs,
+                modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -191,7 +229,9 @@ internal fun IdentityDocEditorSection(
                 label = { Text(stringResource(R.string.id_issue_date)) },
                 singleLine = true,
                 enabled = enabled,
-                modifier = Modifier.weight(1f),
+                keyboardOptions = nextOpts,
+                keyboardActions = nextActs,
+                modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
             OutlinedTextField(
                 value = birthDate,
@@ -199,15 +239,14 @@ internal fun IdentityDocEditorSection(
                 label = { Text(stringResource(R.string.id_birth_date)) },
                 singleLine = true,
                 enabled = enabled,
-                modifier = Modifier.weight(1f),
+                keyboardOptions = nextOpts,
+                keyboardActions = nextActs,
+                modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
         }
     }
 }
 
-/**
- * Horizontal selector for standard KeePass 0..68 built-in icons.
- */
 @Composable
 internal fun EntryIconPickerRow(
     selectedIconKey: String?,
@@ -233,9 +272,6 @@ internal fun EntryIconPickerRow(
     }
 }
 
-/**
- * Entry expiration quick selector (Never / 30d / 90d / 365d).
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EntryExpirySelectorRow(
@@ -267,6 +303,7 @@ internal fun EntryExpirySelectorRow(
 
 @Composable
 internal fun CustomFieldsEditorSection(
+    selectedKind: EntryKind,
     customFields: MutableList<Pair<String, String>>,
     pendingProtectedFields: MutableList<Pair<String, CharArray>>,
     newFieldKey: String,
@@ -278,15 +315,34 @@ internal fun CustomFieldsEditorSection(
     newProtectedFieldState: TextFieldState,
     isScreenRecordingActive: Boolean,
 ) {
-    Text(stringResource(R.string.detail_custom_fields), style = MaterialTheme.typography.titleSmall)
+    val focus = LocalFocusManager.current
+    var showKeyError by remember { mutableStateOf(false) }
+    val keyError = validateCustomFieldKey(
+        rawKey = newFieldKey,
+        kind = selectedKind,
+        existingPlainKeys = customFields.map { it.first },
+        existingProtectedKeys = pendingProtectedFields.map { it.first },
+    )
+    val keyErrorText = if (showKeyError && keyError != null) {
+        stringResource(
+            when (keyError) {
+                CustomFieldKeyError.EMPTY -> R.string.edit_error_custom_key_empty
+                CustomFieldKeyError.DUPLICATE -> R.string.edit_error_custom_key_duplicate
+                CustomFieldKeyError.RESERVED -> R.string.edit_error_custom_key_reserved
+            },
+        )
+    } else {
+        null
+    }
+
     customFields.forEachIndexed { idx, (k, v) ->
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("$k: $v", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             OutlinedButton(onClick = { customFields.removeAt(idx) }) { Text(stringResource(R.string.detail_delete)) }
         }
     }
     pendingProtectedFields.forEachIndexed { idx, (k, _) ->
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("$k: ••••••••", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             OutlinedButton(onClick = {
                 pendingProtectedFields[idx].second.fill('\u0000')
@@ -297,10 +353,14 @@ internal fun CustomFieldsEditorSection(
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = newFieldKey,
-            onValueChange = onNewFieldKeyChange,
+            onValueChange = { onNewFieldKeyChange(it); if (showKeyError) showKeyError = false },
             label = { Text(stringResource(R.string.edit_field_key)) },
+            isError = keyErrorText != null,
+            supportingText = keyErrorText?.let { msg -> { Text(msg) } },
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Right) }),
+            modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
         )
         if (newFieldProtected) {
             VetraSecurePasswordField(
@@ -309,7 +369,7 @@ internal fun CustomFieldsEditorSection(
                 isScreenRecordingActive = isScreenRecordingActive,
                 revealLabel = stringResource(R.string.detail_reveal),
                 hideLabel = stringResource(R.string.detail_hide),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
         } else {
             OutlinedTextField(
@@ -317,7 +377,7 @@ internal fun CustomFieldsEditorSection(
                 onValueChange = onNewFieldValueChange,
                 label = { Text(stringResource(R.string.edit_field_value)) },
                 singleLine = true,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
         }
     }
@@ -328,9 +388,13 @@ internal fun CustomFieldsEditorSection(
             label = { Text(stringResource(R.string.edit_field_protected)) },
         )
         OutlinedButton(
-            enabled = newFieldKey.isNotBlank() &&
-                (if (newFieldProtected) newProtectedFieldState.text.isNotEmpty() else newFieldValue.isNotBlank()),
             onClick = {
+                if (keyError != null) {
+                    showKeyError = true
+                    return@OutlinedButton
+                }
+                val hasVal = if (newFieldProtected) newProtectedFieldState.text.isNotEmpty() else newFieldValue.isNotBlank()
+                if (!hasVal) return@OutlinedButton
                 if (newFieldProtected) {
                     val chars = newProtectedFieldState.text.toZeroizableCharArray()
                     newProtectedFieldState.clearText()
@@ -340,64 +404,8 @@ internal fun CustomFieldsEditorSection(
                     onNewFieldValueChange("")
                 }
                 onNewFieldKeyChange("")
+                showKeyError = false
             },
         ) { Text(stringResource(R.string.edit_add_custom_field)) }
-    }
-}
-
-@Composable
-internal fun EntryTotpQrInputRow(
-    totpState: TextFieldState,
-    enabled: Boolean,
-    isScreenRecordingActive: Boolean,
-    onOpenScanner: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        VetraSecurePasswordField(
-            state = totpState,
-            label = stringResource(R.string.edit_totp_label),
-            enabled = enabled,
-            isScreenRecordingActive = isScreenRecordingActive,
-            revealLabel = stringResource(R.string.detail_reveal),
-            hideLabel = stringResource(R.string.detail_hide),
-            modifier = Modifier.weight(1f),
-        )
-        FilledTonalIconButton(enabled = enabled, onClick = onOpenScanner) {
-            Icon(
-                imageVector = VetraIcons.QrCode,
-                contentDescription = stringResource(R.string.edit_scan_qr),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun EntryEditTopBar(
-    isEditing: Boolean,
-    isSaving: Boolean,
-    isLoadingExisting: Boolean,
-    onCancel: () -> Unit,
-    onSave: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FilledTonalIconButton(enabled = !isSaving, onClick = onCancel) {
-            Icon(VetraIcons.Close, contentDescription = stringResource(R.string.edit_cancel))
-        }
-        Text(
-            text = stringResource(if (isEditing) R.string.edit_edit_entry else R.string.edit_new_entry),
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
-        Button(enabled = !isSaving && !isLoadingExisting, onClick = onSave) {
-            Text(stringResource(R.string.edit_save))
-        }
     }
 }
