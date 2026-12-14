@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,17 +76,13 @@ fun AppearanceSettingsScreen(
     onSolidHighContrastModeChanged: (Boolean) -> Unit = {},
     glassState: VetraGlassState = rememberVetraGlassState(),
 ) {
+    val scrollState = rememberScrollState()
     VetraAmbientBackdrop(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             VetraSimpleGlassTopBar(
                 glassState = glassState,
                 title = stringResource(R.string.appearance_screen_title),
+                scrolled = scrollState.value > 0,
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(
@@ -101,7 +96,8 @@ fun AppearanceSettingsScreen(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 AppearanceSettingsContent(

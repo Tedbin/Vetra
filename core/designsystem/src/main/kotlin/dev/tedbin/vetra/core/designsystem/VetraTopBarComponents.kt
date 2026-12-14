@@ -9,15 +9,18 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +28,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -37,8 +43,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * Floating glass top bar with title, optional count pill, right-anchored expandable search pill,
- * and trailing action icons. Honors reduced-motion policy and handles system back while search is expanded.
+ * Edge-to-Edge immersive top bar with title, optional count pill, right-anchored expandable search
+ * pill, and trailing action icons.
+ *
+ * Layout contract:
+ * - Left title region always takes `Modifier.weight(1f)` with `maxLines = 1, Ellipsis` so titles
+ *   never collapse into narrow vertical strips on 360dp screens at 110% display scale.
+ * - Keep visible trailing icons to at most 3 (including Search); place extra actions inside
+ *   [overflowMenuContent] which automatically renders a 48dp `⋮` overflow button.
  */
 @Composable
 fun VetraSearchableGlassTopBar(
@@ -53,10 +65,16 @@ fun VetraSearchableGlassTopBar(
     clearSearchContentDescription: String,
     modifier: Modifier = Modifier,
     badgeCount: Int? = null,
+    scrolled: Boolean = false,
+    consumeStatusBarInsets: Boolean = true,
+    navigationIcon: (@Composable () -> Unit)? = null,
+    moreContentDescription: String = "More",
+    overflowMenuContent: (@Composable ColumnScope.(dismiss: () -> Unit) -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val reducedMotion = isVetraReducedMotionEnabled
     val focusRequester = remember { FocusRequester() }
+    var overflowExpanded by remember { mutableStateOf(false) }
 
     BackHandler(enabled = isSearchExpanded) {
         onSearchQueryChange("")
@@ -66,6 +84,8 @@ fun VetraSearchableGlassTopBar(
     VetraGlassTopBar(
         glassState = glassState,
         modifier = modifier,
+        scrolled = scrolled || isSearchExpanded,
+        consumeStatusBarInsets = consumeStatusBarInsets,
     ) {
         AnimatedContent(
             targetState = isSearchExpanded,
@@ -85,7 +105,7 @@ fun VetraSearchableGlassTopBar(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .background(
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f),
                             shape = CircleShape,
                         )
                         .padding(horizontal = 6.dp),
@@ -97,6 +117,7 @@ fun VetraSearchableGlassTopBar(
                             onSearchQueryChange("")
                             onSearchExpandedChange(false)
                         },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(
                             imageVector = VetraIcons.Back,
@@ -131,7 +152,10 @@ fun VetraSearchableGlassTopBar(
                         )
                     }
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
+                        IconButton(
+                            onClick = { onSearchQueryChange("") },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
                             Icon(
                                 imageVector = VetraIcons.Close,
                                 contentDescription = clearSearchContentDescription,
@@ -145,10 +169,11 @@ fun VetraSearchableGlassTopBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .padding(start = 6.dp),
+                        .padding(start = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    navigationIcon?.invoke()
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
@@ -168,7 +193,10 @@ fun VetraSearchableGlassTopBar(
                             VetraStatusPill(text = badgeCount.toString())
                         }
                     }
-                    IconButton(onClick = { onSearchExpandedChange(true) }) {
+                    IconButton(
+                        onClick = { onSearchExpandedChange(true) },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
                         Icon(
                             imageVector = VetraIcons.Search,
                             contentDescription = searchContentDescription,
@@ -176,6 +204,26 @@ fun VetraSearchableGlassTopBar(
                         )
                     }
                     actions()
+                    if (overflowMenuContent != null) {
+                        Box {
+                            IconButton(
+                                onClick = { overflowExpanded = true },
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = VetraActionIcons.MoreVert,
+                                    contentDescription = moreContentDescription,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = overflowExpanded,
+                                onDismissRequest = { overflowExpanded = false },
+                            ) {
+                                overflowMenuContent { overflowExpanded = false }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -183,27 +231,35 @@ fun VetraSearchableGlassTopBar(
 }
 
 /**
- * Simple title-only glass top bar for Security Center and Settings tabs.
+ * Simple title-only immersive top bar for Security Center, Settings, and secondary pages.
  */
 @Composable
 fun VetraSimpleGlassTopBar(
     glassState: VetraGlassState,
     title: String,
     modifier: Modifier = Modifier,
+    scrolled: Boolean = false,
+    consumeStatusBarInsets: Boolean = true,
     navigationIcon: (@Composable () -> Unit)? = null,
+    moreContentDescription: String = "More",
+    overflowMenuContent: (@Composable ColumnScope.(dismiss: () -> Unit) -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    var overflowExpanded by remember { mutableStateOf(false) }
+
     VetraGlassTopBar(
         glassState = glassState,
         modifier = modifier,
+        scrolled = scrolled,
+        consumeStatusBarInsets = consumeStatusBarInsets,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .padding(horizontal = 6.dp),
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             navigationIcon?.invoke()
             Text(
@@ -217,6 +273,26 @@ fun VetraSimpleGlassTopBar(
                     .semantics { heading() },
             )
             actions()
+            if (overflowMenuContent != null) {
+                Box {
+                    IconButton(
+                        onClick = { overflowExpanded = true },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = VetraActionIcons.MoreVert,
+                            contentDescription = moreContentDescription,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = overflowExpanded,
+                        onDismissRequest = { overflowExpanded = false },
+                    ) {
+                        overflowMenuContent { overflowExpanded = false }
+                    }
+                }
+            }
         }
     }
 }

@@ -12,13 +12,13 @@ internal val VetraTealLightScheme = lightColorScheme(
     secondaryContainer = Color(0xFFCCE8E7), onSecondaryContainer = Color(0xFF051F1F),
     tertiary = Color(0xFF4B607C), onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFD3E4FF), onTertiaryContainer = Color(0xFF041C35),
-    background = Color(0xFFF4FBF9), onBackground = Color(0xFF161D1D),
-    surface = Color(0xFFF4FBF9), onSurface = Color(0xFF161D1D),
+    background = Color(0xFFEEF3F2), onBackground = Color(0xFF161D1D),
+    surface = Color(0xFFEEF3F2), onSurface = Color(0xFF161D1D),
     surfaceVariant = Color(0xFFDAE5E4), onSurfaceVariant = Color(0xFF3F4948),
     outline = Color(0xFF6F7979), outlineVariant = Color(0xFFBEC9C8),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFEEF5F3),
-    surfaceContainer = Color(0xFFE8EFEE), surfaceContainerHigh = Color(0xFFE2E9E8),
-    surfaceContainerHighest = Color(0xFFDDE4E3),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFF5F8F8), surfaceContainerHigh = Color(0xFFE5ECEB),
+    surfaceContainerHighest = Color(0xFFDAE3E2),
 )
 
 internal val VetraTealDarkScheme = darkColorScheme(
@@ -44,13 +44,13 @@ internal val ObsidianIndigoLightScheme = lightColorScheme(
     secondaryContainer = Color(0xFFDFE1F9), onSecondaryContainer = Color(0xFF171A2C),
     tertiary = Color(0xFF77536D), onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFFFD7F2), onTertiaryContainer = Color(0xFF2D1228),
-    background = Color(0xFFFBF8FF), onBackground = Color(0xFF1B1B21),
-    surface = Color(0xFFFBF8FF), onSurface = Color(0xFF1B1B21),
+    background = Color(0xFFF0EFF7), onBackground = Color(0xFF1B1B21),
+    surface = Color(0xFFF0EFF7), onSurface = Color(0xFF1B1B21),
     surfaceVariant = Color(0xFFE3E1EC), onSurfaceVariant = Color(0xFF46464F),
     outline = Color(0xFF767680), outlineVariant = Color(0xFFC7C5D0),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF5F2FA),
-    surfaceContainer = Color(0xFFEFEDF4), surfaceContainerHigh = Color(0xFFE9E7EF),
-    surfaceContainerHighest = Color(0xFFE3E1E9),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFF7F6FC), surfaceContainerHigh = Color(0xFFE8E6F0),
+    surfaceContainerHighest = Color(0xFFDEDCE8),
 )
 
 internal val ObsidianIndigoDarkScheme = darkColorScheme(
@@ -76,13 +76,13 @@ internal val AmberVaultLightScheme = lightColorScheme(
     secondaryContainer = Color(0xFFFFDCBE), onSecondaryContainer = Color(0xFF291806),
     tertiary = Color(0xFF58633A), onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFDCE8B4), onTertiaryContainer = Color(0xFF161F01),
-    background = Color(0xFFFFF8F4), onBackground = Color(0xFF221A14),
-    surface = Color(0xFFFFF8F4), onSurface = Color(0xFF221A14),
+    background = Color(0xFFF6EFE9), onBackground = Color(0xFF221A14),
+    surface = Color(0xFFF6EFE9), onSurface = Color(0xFF221A14),
     surfaceVariant = Color(0xFFF2DFD1), onSurfaceVariant = Color(0xFF51443A),
     outline = Color(0xFF837469), outlineVariant = Color(0xFFD5C3B5),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFFF1E7),
-    surfaceContainer = Color(0xFFFCEBE0), surfaceContainerHigh = Color(0xFFF6E5DA),
-    surfaceContainerHighest = Color(0xFFF0DFD4),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFFCF7F2), surfaceContainerHigh = Color(0xFFEEE4DB),
+    surfaceContainerHighest = Color(0xFFE6DAD0),
 )
 
 internal val AmberVaultDarkScheme = darkColorScheme(
@@ -108,13 +108,13 @@ internal val RoseQuartzLightScheme = lightColorScheme(
     secondaryContainer = Color(0xFFFFD9E2), onSecondaryContainer = Color(0xFF2B151C),
     tertiary = Color(0xFF7C5635), onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFFFDCC1), onTertiaryContainer = Color(0xFF2E1500),
-    background = Color(0xFFFFF8F8), onBackground = Color(0xFF22191C),
-    surface = Color(0xFFFFF8F8), onSurface = Color(0xFF22191C),
+    background = Color(0xFFF6EEF0), onBackground = Color(0xFF22191C),
+    surface = Color(0xFFF6EEF0), onSurface = Color(0xFF22191C),
     surfaceVariant = Color(0xFFF2DDE1), onSurfaceVariant = Color(0xFF514347),
     outline = Color(0xFF837377), outlineVariant = Color(0xFFD5C2C6),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFFF0F2),
-    surfaceContainer = Color(0xFFFAEAED), surfaceContainerHigh = Color(0xFFF5E4E7),
-    surfaceContainerHighest = Color(0xFFEFDFE1),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFFCF6F8), surfaceContainerHigh = Color(0xFFEEE2E5),
+    surfaceContainerHighest = Color(0xFFE6D8DC),
 )
 
 internal val RoseQuartzDarkScheme = darkColorScheme(
@@ -140,13 +140,13 @@ internal val CatppuccinLatteScheme = lightColorScheme(
     secondaryContainer = Color(0xFFEDD9FF), onSecondaryContainer = Color(0xFF2A0054),
     tertiary = Color(0xFF179299), onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFC5F2F5), onTertiaryContainer = Color(0xFF002022),
-    background = Color(0xFFEFF1F5), onBackground = Color(0xFF4C4F69),
-    surface = Color(0xFFEFF1F5), onSurface = Color(0xFF4C4F69),
+    background = Color(0xFFEAECEF), onBackground = Color(0xFF4C4F69),
+    surface = Color(0xFFEAECEF), onSurface = Color(0xFF4C4F69),
     surfaceVariant = Color(0xFFDCE0E8), onSurfaceVariant = Color(0xFF5C5F77),
     outline = Color(0xFF8C8FA1), outlineVariant = Color(0xFFBCC0CC),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFE6E9EF),
-    surfaceContainer = Color(0xFFDCE0E8), surfaceContainerHigh = Color(0xFFCCD0DA),
-    surfaceContainerHighest = Color(0xFFBCC0CC),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFF4F6F9), surfaceContainerHigh = Color(0xFFDCE0E8),
+    surfaceContainerHighest = Color(0xFFCCD0DA),
 )
 
 private fun catppuccinDarkScheme(

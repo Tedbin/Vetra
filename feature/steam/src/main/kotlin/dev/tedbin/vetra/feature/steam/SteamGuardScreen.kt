@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -35,8 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +47,9 @@ import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
+import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
+import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
+import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -75,68 +77,40 @@ fun SteamGuardScreen(
     var pendingNetworkAction by remember { mutableStateOf<PendingSteamNetworkAction?>(null) }
     var cardTheme by remember { mutableStateOf(SteamCardTheme.CLASSIC) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showBackButton) {
+    val glassState = rememberVetraGlassState()
+    val listState = rememberLazyListState()
+    Column(modifier = modifier.fillMaxSize()) {
+        VetraSimpleGlassTopBar(
+            glassState = glassState,
+            title = stringResource(R.string.steam_title),
+            scrolled = listState.canScrollBackward,
+            navigationIcon = if (showBackButton) {
+                {
+                    FilledTonalIconButton(onClick = { haptics.segmentTick(); onBackClick() }, modifier = Modifier.size(48.dp)) {
+                        Icon(VetraIcons.Back, contentDescription = stringResource(R.string.steam_back), modifier = Modifier.size(20.dp))
+                    }
+                }
+            } else null,
+            actions = {
                 FilledTonalIconButton(
-                    onClick = {
-                        haptics.segmentTick()
-                        onBackClick()
-                    },
+                    enabled = !state.isBusy,
+                    onClick = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.AlignTime },
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(
-                        imageVector = VetraIcons.Back,
-                        contentDescription = stringResource(R.string.steam_back),
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Icon(VetraActionIcons.Sync, contentDescription = stringResource(R.string.steam_align_time), modifier = Modifier.size(20.dp))
                 }
-            }
-            Text(
-                text = stringResource(R.string.steam_title),
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-            FilledTonalIconButton(
-                enabled = !state.isBusy,
-                onClick = {
-                    haptics.segmentTick()
-                    pendingNetworkAction = PendingSteamNetworkAction.AlignTime
-                },
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(
-                    imageVector = VetraActionIcons.Sync,
-                    contentDescription = stringResource(R.string.steam_align_time),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Button(
-                onClick = {
-                    haptics.segmentTick()
-                    showBindDialog = true
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.steam_bind_action),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+                Button(
+                    onClick = { haptics.segmentTick(); showBindDialog = true },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.steam_bind_action), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+            },
+        )
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
 
         VetraScreenRecordingBanner(
             visible = isScreenRecordingActive,
@@ -215,6 +189,7 @@ fun SteamGuardScreen(
             val otp = selected?.let { state.codeByEntryUuid[it.entryUuid] }
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -381,9 +356,10 @@ fun SteamGuardScreen(
                 }
 
                 item(key = "bottom_spacer") {
-                    Spacer(modifier = Modifier.navigationBarsPadding().height(92.dp))
+                    Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding))
                 }
             }
+        }
         }
     }
 

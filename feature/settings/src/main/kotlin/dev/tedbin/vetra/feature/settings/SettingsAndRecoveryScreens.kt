@@ -67,6 +67,7 @@ import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.HardwareKeystoreTier
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 import kotlinx.coroutines.launch
+import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 
 @Immutable
 data class SettingsUiState(
@@ -268,18 +269,21 @@ fun SettingsScreen(
         targetVaultName = state.switchingTargetVaultName,
         modifier = modifier.fillMaxSize(),
     ) {
+        val scrollState = rememberScrollState()
         Box(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            Column(modifier = Modifier.fillMaxSize()) {
                 VetraSimpleGlassTopBar(
                     glassState = glassState,
                     title = stringResource(R.string.settings_title),
+                    scrolled = scrollState.value > 0,
                     navigationIcon = onBackClick?.let { back ->
                         { IconButton(onClick = back) { Icon(VetraIcons.Back, stringResource(R.string.settings_back), modifier = Modifier.size(20.dp)) } }
                     },
                 )
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth().imePadding().verticalScroll(scrollState).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -361,9 +365,10 @@ fun SettingsScreen(
                         VetraSegmentedCard(1, 2, onClick = onRerunOnboarding) { VetraSettingsActionRow(VetraExtraIcons.AutoAwesome, stringResource(R.string.m5_t4_settings_rerun_onboarding_title), stringResource(R.string.m5_t4_settings_rerun_onboarding_desc)) }
                     }
                 }
-                Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp))
+                Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding))
+                }
             }
-            SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
+            SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = VetraDockContentBottomPadding, start = 16.dp, end = 16.dp))
         }
     }
 

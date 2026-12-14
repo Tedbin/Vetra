@@ -53,6 +53,7 @@ import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.statusBarsPadding
 
 internal data class VetraNavLiveState(
     val unlockedHandle: VaultHandle?,
@@ -314,12 +315,13 @@ fun VetraNavHost(
                         AuthenticatorLiveNotificationController.dismiss(context)
                         onLockVault()
                     },
+                    hasTopBanner = isUnlocked && activeConflict != null && currentRoute !is WalRecoveryKey,
                     banner = {
                         if (isUnlocked && activeConflict != null && currentRoute !is WalRecoveryKey) {
                             val conflict = activeConflict
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),

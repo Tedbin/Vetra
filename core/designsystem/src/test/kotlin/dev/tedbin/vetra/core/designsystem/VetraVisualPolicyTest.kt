@@ -53,9 +53,12 @@ class VetraVisualPolicyTest {
     }
 
     @Test
-    fun darkGlassContrastAndSheetScrimMeetHighOpacityFloors() {
+    fun darkAndLightGlassContrastAndSheetScrimMeetHighOpacityFloors() {
         assertTrue(VetraGlassContrastPolicy.glassTintAlpha(isDark = true, isSolidHighContrast = false) >= 0.80f)
+        assertEquals(0.92f, VetraGlassContrastPolicy.LIGHT_GLASS_TINT_ALPHA, 0.001f)
+        assertEquals(0.92f, VetraGlassContrastPolicy.glassTintAlpha(isDark = false, isSolidHighContrast = false), 0.001f)
         assertEquals(1.0f, VetraGlassContrastPolicy.glassTintAlpha(isDark = true, isSolidHighContrast = true), 0.001f)
+        assertEquals(1.0f, VetraGlassContrastPolicy.glassTintAlpha(isDark = false, isSolidHighContrast = true), 0.001f)
         assertTrue(VetraGlassContrastPolicy.sheetScrimAlpha(isDark = true, isSolidHighContrast = false) >= 0.75f)
         assertTrue(VetraGlassContrastPolicy.sheetScrimAlpha(isDark = true, isSolidHighContrast = true) >= 0.80f)
     }

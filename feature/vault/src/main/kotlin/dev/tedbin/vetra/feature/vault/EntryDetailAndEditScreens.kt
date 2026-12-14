@@ -40,6 +40,7 @@ import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.WindowInsets
 
 @Composable
 fun EntryDetailScreen(
@@ -103,6 +104,7 @@ fun EntryDetailScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Column {
                 EntryDetailTopBar(

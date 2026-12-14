@@ -58,6 +58,7 @@ import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntrySummary
+import androidx.compose.foundation.layout.WindowInsets
 
 const val MIN_RECYCLE_BIN_RETENTION_DAYS = 7
 const val MAX_RECYCLE_BIN_RETENTION_DAYS = 90
@@ -121,6 +122,7 @@ fun RecycleBinScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(

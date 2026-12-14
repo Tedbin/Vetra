@@ -56,6 +56,8 @@ import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import kotlinx.coroutines.launch
+import androidx.compose.material3.DropdownMenuItem
+import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 
 @Composable
 fun VaultListScreen(
@@ -194,46 +196,45 @@ fun VaultListScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = VetraM3eTokens.ListHorizontalPadding, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (!isSearchExpanded) {
-                    FilledTonalIconButton(onClick = { showGroupSheet = true }) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            VetraSearchableGlassTopBar(
+                glassState = glassState,
+                title = activeGroupName ?: stringResource(if (state.isReadOnlyLegacyKdbx3) R.string.vault_title_readonly else R.string.vault_title),
+                badgeCount = sortedEntries.size,
+                searchQuery = state.searchQuery,
+                isSearchExpanded = isSearchExpanded,
+                onSearchExpandedChange = { isSearchExpanded = it },
+                onSearchQueryChange = { onEvent(VaultListEvent.SearchQueryChanged(it)) },
+                searchPlaceholder = stringResource(R.string.vault_search_hint),
+                searchContentDescription = stringResource(R.string.vault_search_hint),
+                clearSearchContentDescription = stringResource(R.string.vault_clear_search),
+                moreContentDescription = stringResource(R.string.common_more),
+                scrolled = listState.canScrollBackward,
+                navigationIcon = {
+                    IconButton(onClick = { showGroupSheet = true }) {
                         Icon(VetraIcons.Folder, contentDescription = stringResource(R.string.vault_groups_button), modifier = Modifier.size(20.dp))
                     }
-                }
-                VetraSearchableGlassTopBar(
-                    glassState = glassState,
-                    title = activeGroupName ?: stringResource(if (state.isReadOnlyLegacyKdbx3) R.string.vault_title_readonly else R.string.vault_title),
-                    badgeCount = sortedEntries.size,
-                    searchQuery = state.searchQuery,
-                    isSearchExpanded = isSearchExpanded,
-                    onSearchExpandedChange = { isSearchExpanded = it },
-                    onSearchQueryChange = { onEvent(VaultListEvent.SearchQueryChanged(it)) },
-                    searchPlaceholder = stringResource(R.string.vault_search_hint),
-                    searchContentDescription = stringResource(R.string.vault_search_hint),
-                    clearSearchContentDescription = stringResource(R.string.vault_clear_search),
-                    modifier = Modifier.weight(1f),
-                    actions = {
-                        IconButton(onClick = { haptics.segmentTick(); showQuickCopyActions = !showQuickCopyActions }) {
-                            Icon(
-                                imageVector = VetraIcons.Copy,
-                                contentDescription = stringResource(R.string.vault_copy_password),
-                                tint = if (showQuickCopyActions) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                        IconButton(onClick = { showSortSheet = true }) { Icon(VetraExtraIcons.Sort, contentDescription = stringResource(R.string.vault_sort_button), modifier = Modifier.size(20.dp)) }
-                        IconButton(onClick = onLockClick) { Icon(VetraIcons.Vault, contentDescription = stringResource(R.string.vault_lock_button), modifier = Modifier.size(20.dp)) }
-                    },
-                )
-            }
+                },
+                actions = {
+                    IconButton(onClick = { showSortSheet = true }) { Icon(VetraExtraIcons.Sort, contentDescription = stringResource(R.string.vault_sort_button), modifier = Modifier.size(20.dp)) }
+                },
+                overflowMenuContent = { dismiss ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.vault_copy_password)) },
+                        leadingIcon = { Icon(VetraIcons.Copy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = { haptics.segmentTick(); showQuickCopyActions = !showQuickCopyActions; dismiss() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.vault_lock_button)) },
+                        leadingIcon = { Icon(VetraIcons.Vault, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = { dismiss(); onLockClick() },
+                    )
+                },
+            )
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = VetraM3eTokens.ListHorizontalPadding, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
 
             VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.detail_screen_recording_warning))
             VaultPullToSearchIndicator(progress = pullProgress)
@@ -325,13 +326,14 @@ fun VaultListScreen(
                     )
                 }
             }
+            }
         }
 
         AnimatedVisibility(
             visible = selectedUuids.isNotEmpty(),
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = VetraDockContentBottomPadding),
         ) {
             VaultMultiSelectActionBar(
                 selectedCount = selectedUuids.size,
@@ -361,7 +363,7 @@ fun VaultListScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (selectedUuids.isNotEmpty()) 164.dp else 96.dp, start = 16.dp, end = 16.dp),
+                .padding(bottom = if (selectedUuids.isNotEmpty()) 164.dp else VetraDockContentBottomPadding, start = 16.dp, end = 16.dp),
         )
     }
 

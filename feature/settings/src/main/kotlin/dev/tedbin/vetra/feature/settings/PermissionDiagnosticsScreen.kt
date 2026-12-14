@@ -56,6 +56,7 @@ import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.session.TemporaryScreenshotAllowance
 import dev.tedbin.vetra.core.session.findTemporaryScreenshotHost
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.WindowInsets
 
 enum class PermissionDiagnosticGroup(@param:StringRes val titleRes: Int) {
     CREDENTIALS_AND_AUTOFILL(R.string.m5_t4_perm_group_credentials),
@@ -294,6 +295,7 @@ fun PermissionDiagnosticsScreen(
 
     Scaffold(
         modifier = modifier,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.m5_t4_perm_screen_title)) },

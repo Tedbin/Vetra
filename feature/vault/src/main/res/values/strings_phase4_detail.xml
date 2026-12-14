@@ -12,4 +12,5 @@
     <string name="detail_facet_show_raw_uri">View raw URI</string>
     <string name="detail_facet_hide_raw_uri">Hide raw URI</string>
     <string name="detail_facet_copy_uri">Copy URI</string>
+    <string name="common_more">More</string>
 </resources>

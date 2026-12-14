@@ -52,6 +52,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenuItem
+import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
 
 /**
  * Unified Authenticator & Passkey management tab with M3E connected cards, 1-col/2-col tile toggle,
@@ -233,11 +238,10 @@ internal fun AuthenticatorTabScreen(
         }
     }
 
+    val totpListState = rememberLazyListState()
+    val passkeyListState = rememberLazyListState()
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             VetraSearchableGlassTopBar(
                 glassState = glassState,
                 title = stringResource(R.string.authenticator_title),
@@ -249,20 +253,12 @@ internal fun AuthenticatorTabScreen(
                 searchPlaceholder = stringResource(R.string.authenticator_search_hint),
                 searchContentDescription = stringResource(R.string.authenticator_search_action),
                 clearSearchContentDescription = stringResource(R.string.authenticator_clear_search),
+                moreContentDescription = stringResource(R.string.common_more),
+                scrolled = if (activeSegment == 0) totpListState.canScrollBackward else passkeyListState.canScrollBackward,
                 actions = {
                     if (activeSegment == 0) {
-                        IconButton(onClick = { haptics.segmentTick(); onToggleTwoColumn(!twoColumn) }) {
-                            Icon(
-                                imageVector = if (twoColumn) VetraExtraIcons.Sort else VetraActionIcons.Badge,
-                                contentDescription = stringResource(if (twoColumn) R.string.authenticator_layout_list else R.string.authenticator_layout_tiles),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
                         IconButton(onClick = { haptics.segmentTick(); qrStatus = null; qrError = null; showQrSheet = true }) {
                             Icon(VetraIcons.QrCode, stringResource(R.string.authenticator_import_qr), modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(onClick = { haptics.segmentTick(); onOpenSteamGuard() }) {
-                            Icon(VetraIcons.Key, stringResource(R.string.authenticator_open_steam_guard), modifier = Modifier.size(20.dp))
                         }
                     } else {
                         IconButton(onClick = { haptics.segmentTick(); onOpenCredentialProviderSettings() }) {
@@ -270,7 +266,25 @@ internal fun AuthenticatorTabScreen(
                         }
                     }
                 },
+                overflowMenuContent = if (activeSegment == 0) {
+                    { dismiss ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(if (twoColumn) R.string.authenticator_layout_list else R.string.authenticator_layout_tiles)) },
+                            leadingIcon = { Icon(if (twoColumn) VetraExtraIcons.Sort else VetraActionIcons.Badge, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = { haptics.segmentTick(); onToggleTwoColumn(!twoColumn); dismiss() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.authenticator_open_steam_guard)) },
+                            leadingIcon = { Icon(VetraIcons.Key, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = { haptics.segmentTick(); dismiss(); onOpenSteamGuard() },
+                        )
+                    }
+                } else null,
             )
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
 
             VetraScreenRecordingBanner(
                 visible = isScreenRecordingActive,
@@ -303,6 +317,7 @@ internal fun AuthenticatorTabScreen(
                         }
                     },
                     onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
+                    listState = passkeyListState,
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -317,7 +332,7 @@ internal fun AuthenticatorTabScreen(
                         },
                     )
                 } else if (twoColumn) {
-                    LazyColumn(modifier = Modifier.weight(1f)) {
+                    LazyColumn(state = totpListState, modifier = Modifier.weight(1f)) {
                         item(key = "totp_tile_grid") {
                             AuthenticatorTotpTileGrid(
                                 entries = filteredEntries,
@@ -330,10 +345,11 @@ internal fun AuthenticatorTabScreen(
                                 onPinLiveNotification = ::handleTogglePin,
                             )
                         }
-                        item { Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp)) }
+                        item { Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding)) }
                     }
                 } else {
                     LazyColumn(
+                        state = totpListState,
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
                     ) {
@@ -359,15 +375,16 @@ internal fun AuthenticatorTabScreen(
                                 isPinnedLiveNotification = pinnedLiveEntryId == entry.uuid,
                             )
                         }
-                        item { Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp)) }
+                        item { Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding)) }
                     }
                 }
+            }
             }
         }
 
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp, start = 16.dp, end = 16.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = VetraDockContentBottomPadding, start = 16.dp, end = 16.dp),
         )
     }
 

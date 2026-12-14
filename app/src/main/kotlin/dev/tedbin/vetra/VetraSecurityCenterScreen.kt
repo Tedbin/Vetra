@@ -51,6 +51,7 @@ import dev.tedbin.vetra.feature.vault.collectExpiringWalletAlerts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 
 /**
  * Plan 1 "Crystalline Vault" Security Center tab powered by zero-plaintext Rust `auditVaultHealth`
@@ -107,17 +108,21 @@ internal fun SecurityCenterTabScreen(
         ((r?.totalLoginEntries ?: 0) - weakSet.size - reusedOnly - oldOnly).coerceAtLeast(0)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    val scrollState = rememberScrollState()
+    Column(modifier = Modifier.fillMaxSize()) {
         VetraSimpleGlassTopBar(
             glassState = glassState,
             title = stringResource(R.string.security_center_title),
+            scrolled = scrollState.value > 0,
         )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
 
         SecurityHealthGaugeCard(
             score = r?.score ?: 100,
@@ -209,7 +214,8 @@ internal fun SecurityCenterTabScreen(
             onOpenSecureNotes = onOpenSecureNotes,
         )
 
-        Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp))
+        Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding))
+        }
     }
 }
 

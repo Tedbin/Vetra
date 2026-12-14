@@ -70,7 +70,7 @@ data class VetraVisualPolicy(
  */
 object VetraGlassContrastPolicy {
     const val DARK_GLASS_TINT_ALPHA = 0.82f
-    const val LIGHT_GLASS_TINT_ALPHA = 0.42f
+    const val LIGHT_GLASS_TINT_ALPHA = 0.92f
     const val DARK_SHEET_SCRIM_ALPHA = 0.78f
     const val LIGHT_SHEET_SCRIM_ALPHA = 0.56f
     const val SOLID_HIGH_CONTRAST_SCRIM_ALPHA = 0.84f

@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
@@ -65,6 +67,7 @@ internal fun AuthenticatorPasskeySection(
     onOpenEntry: (String) -> Unit,
     onDeletePasskey: (PasskeyMatch) -> Unit,
     onOpenCredentialProviderSettings: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberVetraHaptics()
@@ -107,6 +110,7 @@ internal fun AuthenticatorPasskeySection(
         }
     } else {
         LazyColumn(
+            state = listState,
             modifier = modifier,
             verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
         ) {

@@ -3,4 +3,5 @@
     <string name="nav_tab_notes">笔记</string>
     <string name="nav_tab_passkey">密钥</string>
     <string name="authenticator_live_notification_permission_missing">请先在系统设置中开启通知权限以固定实时验证码</string>
+    <string name="common_more">更多</string>
 </resources>

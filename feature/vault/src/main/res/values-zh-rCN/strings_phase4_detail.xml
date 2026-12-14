@@ -12,4 +12,5 @@
     <string name="detail_facet_show_raw_uri">查看原始 URI</string>
     <string name="detail_facet_hide_raw_uri">收起原始 URI</string>
     <string name="detail_facet_copy_uri">复制 URI</string>
+    <string name="common_more">更多</string>
 </resources>

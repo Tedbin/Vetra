@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
@@ -18,10 +20,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,11 +67,11 @@ object VetraSecureFieldPolicy {
  * Secure password field v2 backed by [BasicSecureTextField] with [InterceptPlatformTextInput]
  * forcing `IME_FLAG_NO_PERSONALIZED_LEARNING` and `IME_FLAG_NO_EXTRACT_UI`.
  *
- * Security invariants:
+ * Security & visual invariants:
  * - Never persists plaintext into `rememberSaveable`.
  * - Forces obfuscated mode whenever [isScreenRecordingActive] is `true`.
- * - Supports Issue #118 keyboard policy ([VetraSecureFieldPolicy]), configurable [imeAction] /
- *   [onKeyboardAction], and multiline wrapping ([singleLine] = `false`) for revealed private keys.
+ * - Unified M3E filled field styling (`surfaceContainer` + subtle hairline border) and standard
+ *   48dp eye [IconButton] visibility toggle so password fields align cleanly with adjacent inputs.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -102,7 +105,7 @@ fun VetraSecurePasswordField(
     val borderColor = when {
         !errorText.isNullOrBlank() -> scheme.error
         isFocused -> scheme.primary
-        else -> scheme.outlineVariant
+        else -> scheme.outlineVariant.copy(alpha = 0.65f)
     }
     val borderWidth = if (isFocused || !errorText.isNullOrBlank()) 1.5.dp else 1.dp
     val textStyle = VetraSecretTypography.passwordMono.copy(color = scheme.onSurface)
@@ -124,25 +127,29 @@ fun VetraSecurePasswordField(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (!errorText.isNullOrBlank()) scheme.error else scheme.onSurfaceVariant,
+                color = when {
+                    !errorText.isNullOrBlank() -> scheme.error
+                    isFocused -> scheme.primary
+                    else -> scheme.onSurfaceVariant
+                },
             )
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
-            color = scheme.surfaceContainerLowest,
+            color = scheme.surfaceContainer,
             border = BorderStroke(borderWidth, borderColor),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(vertical = 10.dp),
+                        .padding(vertical = 12.dp),
                 ) {
                     if (state.text.isEmpty() && !placeholder.isNullOrBlank()) {
                         Text(
@@ -194,13 +201,20 @@ fun VetraSecurePasswordField(
                     }
                 }
                 if (showVisibilityToggle) {
-                    TextButton(
+                    IconButton(
                         onClick = { isRevealed = !isRevealed },
                         enabled = enabled && !isScreenRecordingActive,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
-                        Text(
-                            text = if (effectiveRevealed) hideLabel else revealLabel,
-                            style = MaterialTheme.typography.labelMedium,
+                        Icon(
+                            imageVector = if (effectiveRevealed) {
+                                VetraActionIcons.VisibilityOff
+                            } else {
+                                VetraActionIcons.Visibility
+                            },
+                            contentDescription = if (effectiveRevealed) hideLabel else revealLabel,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }

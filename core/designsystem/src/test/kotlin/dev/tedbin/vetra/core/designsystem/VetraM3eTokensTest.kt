@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,6 +57,27 @@ class VetraM3eTokensTest {
         assertEquals(24.dp, VetraM3eTokens.ConnectedCardOuterRadius)
         assertEquals(4.dp, VetraM3eTokens.ConnectedCardInnerRadius)
         assertEquals(28.dp, VetraM3eTokens.ModalSheetTopRadius)
+        assertEquals(104.dp, VetraDockContentBottomPadding)
+    }
+
+    @Test
+    fun lightPalettesSeparateCoolMistCanvasFromPureWhiteCards() {
+        assertEquals(Color(0xFFEEF3F2), VetraTealLightScheme.background)
+        assertEquals(Color.White, VetraTealLightScheme.surfaceContainerLow)
+        assertEquals(Color.White, VetraTealLightScheme.surfaceContainerLowest)
+
+        VetraColorPalette.entries.forEach { palette ->
+            val scheme = resolveVetraColorScheme(
+                palette = palette,
+                isDark = false,
+                oledPureBlack = false,
+            )
+            assertNotEquals(scheme.background, scheme.surfaceContainerLow)
+            assertTrue(
+                "Expected card surface brighter than canvas in $palette",
+                scheme.surfaceContainerLow.luminance() > scheme.background.luminance(),
+            )
+        }
     }
 
     @Test
@@ -98,7 +120,7 @@ class VetraM3eTokensTest {
     }
 
     @Test
-    fun oledCardBorderAppliesHalfDpCoolTealHairline() {
+    fun oledAndLightCardBordersApplyHalfDpHairline() {
         assertEquals(Color(0xFF222B2B), oledBorderLow)
         assertEquals(Color(0xFF2A3636), oledBorderHigh)
         assertEquals(0.5.dp, VetraOledTokens.oledBorderWidth)
@@ -110,12 +132,23 @@ class VetraM3eTokensTest {
         )
         assertEquals(BorderStroke(0.5.dp, Color(0xFF222B2B)), oledStroke)
 
-        val normalStroke = VetraM3eTokens.resolveCardBorderStroke(
+        val lightStroke = VetraM3eTokens.resolveCardBorderStroke(
             highContrast = false,
             oledPureBlack = false,
             outlineColor = Color(0xFF7B8989),
+            isLightSurface = true,
+            lightBorderColor = Color(0xFFCFDAD8),
         )
-        assertNull(normalStroke)
+        assertNotNull(lightStroke)
+        assertEquals(0.5.dp, lightStroke?.width)
+
+        val darkNormalStroke = VetraM3eTokens.resolveCardBorderStroke(
+            highContrast = false,
+            oledPureBlack = false,
+            outlineColor = Color(0xFF7B8989),
+            isLightSurface = false,
+        )
+        assertNull(darkNormalStroke)
     }
 
     @Test

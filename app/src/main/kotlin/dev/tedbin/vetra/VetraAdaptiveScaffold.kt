@@ -17,7 +17,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,7 +32,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FloatingActionButton
@@ -37,6 +43,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -47,6 +54,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraStatusBarConsumedByBanner
 import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
 import dev.tedbin.vetra.core.designsystem.VetraGlassBottomBar
 import dev.tedbin.vetra.core.designsystem.VetraGlassContrastPolicy
@@ -63,9 +71,10 @@ import dev.tedbin.vetra.core.navigation.VetraRoute
  * 3-tier adaptive edge-to-edge navigation scaffold driven dynamically by [dockDestinations]:
  * - Always paints [MaterialTheme.colorScheme.background] edge-to-edge behind status bar,
  *   display cutout, and navigation bar.
+ * - Does NOT pre-consume `statusBarsPadding()` at the root so every screen's immersive top bar
+ *   extends seamlessly from `y = 0` behind the status bar and consumes status bar insets once.
  * - Renders customizable 3–5 destinations in compact BottomBar and tablet NavigationRail
  *   with single-line non-wrapping labels.
- * - Keeps [content] in a single stable composition slot across chrome visibility changes.
  */
 @Composable
 internal fun VetraAdaptiveScaffold(
@@ -82,6 +91,7 @@ internal fun VetraAdaptiveScaffold(
     fabOverlayDismissible: Boolean = false,
     onDismissFabOverlay: () -> Unit = {},
     fabContent: (@Composable () -> Unit)? = null,
+    hasTopBanner: Boolean = false,
     banner: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
@@ -117,15 +127,29 @@ internal fun VetraAdaptiveScaffold(
                                 Modifier
                             } else {
                                 Modifier
-                                    .statusBarsPadding()
-                                    .displayCutoutPadding()
+                                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                                     .then(if (!showChrome) Modifier.navigationBarsPadding() else Modifier)
                             },
                         ),
                 ) {
                     banner()
-                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                        content()
+                    CompositionLocalProvider(LocalVetraStatusBarConsumedByBanner provides hasTopBanner) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .then(
+                                    if (hasTopBanner) {
+                                        Modifier.consumeWindowInsets(
+                                            WindowInsets.statusBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Top)),
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
+                            content()
+                        }
                     }
                 }
 
@@ -255,8 +279,7 @@ internal fun VetraAdaptiveScaffold(
                                 Modifier
                             } else {
                                 Modifier
-                                    .statusBarsPadding()
-                                    .displayCutoutPadding()
+                                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                                     .navigationBarsPadding()
                             },
                         ),
@@ -304,18 +327,31 @@ internal fun VetraAdaptiveScaffold(
 
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         banner()
-                        Box(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            contentAlignment = if (isMedium && showChrome) Alignment.TopCenter else Alignment.TopStart,
-                        ) {
+                        CompositionLocalProvider(LocalVetraStatusBarConsumedByBanner provides hasTopBanner) {
                             Box(
-                                modifier = if (isMedium && showChrome) {
-                                    Modifier.widthIn(max = 720.dp).fillMaxSize()
-                                } else {
-                                    Modifier.fillMaxSize()
-                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (hasTopBanner) {
+                                            Modifier.consumeWindowInsets(
+                                                WindowInsets.statusBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Top)),
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                                contentAlignment = if (isMedium && showChrome) Alignment.TopCenter else Alignment.TopStart,
                             ) {
-                                content()
+                                Box(
+                                    modifier = if (isMedium && showChrome) {
+                                        Modifier.widthIn(max = 720.dp).fillMaxSize()
+                                    } else {
+                                        Modifier.fillMaxSize()
+                                    },
+                                ) {
+                                    content()
+                                }
                             }
                         }
                     }

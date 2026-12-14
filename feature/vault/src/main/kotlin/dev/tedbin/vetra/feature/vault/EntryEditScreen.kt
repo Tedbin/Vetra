@@ -48,6 +48,7 @@ import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.VaultTemplateContract
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
+import androidx.compose.foundation.layout.WindowInsets
 
 @Composable
 fun EntryEditScreen(
@@ -293,6 +294,7 @@ fun EntryEditScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 EntryEditTopBar(existingEntryUuid != null, state.isSaving, isLoadingExisting, ::requestCancel, ::submitSave)

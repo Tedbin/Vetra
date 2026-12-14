@@ -58,6 +58,7 @@ import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.WindowInsets
 
 /**
  * 100% offline QR / OTP URI import sheet supporting immersive CameraX scanning,
@@ -112,6 +113,7 @@ fun OfflineQrScannerScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(

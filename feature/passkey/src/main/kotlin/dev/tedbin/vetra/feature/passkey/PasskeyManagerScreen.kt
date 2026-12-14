@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Button
@@ -41,10 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
@@ -54,7 +52,9 @@ import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
+import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
+import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 import dev.tedbin.vetra.core.model.PasskeyMatch
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
@@ -215,31 +215,24 @@ fun PasskeyManagerScreen(
         }.onFailure { err -> errorMsg = err.message }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+    val glassState = rememberVetraGlassState()
+    val vaultListState = rememberLazyListState()
+    val hwListState = rememberLazyListState()
+    Column(modifier = modifier.fillMaxSize()) {
+        VetraSimpleGlassTopBar(
+            glassState = glassState,
+            title = stringResource(R.string.passkey_manager_title),
+            scrolled = if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) hwListState.canScrollBackward else vaultListState.canScrollBackward,
+            navigationIcon = {
+                FilledTonalIconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) {
+                    Icon(VetraIcons.Back, contentDescription = stringResource(R.string.passkey_manager_back))
+                }
+            },
+        )
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            FilledTonalIconButton(
-                onClick = onBackClick,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(VetraIcons.Back, contentDescription = stringResource(R.string.passkey_manager_back))
-            }
-            Text(
-                text = stringResource(R.string.passkey_manager_title),
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-        }
 
         VetraScreenRecordingBanner(
             visible = isScreenRecordingActive,
@@ -265,7 +258,7 @@ fun PasskeyManagerScreen(
         errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
         if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) {
-            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(state = hwListState, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     HardwareKeyManagementSection(
                         state = hardwareKeyState,
@@ -325,6 +318,7 @@ fun PasskeyManagerScreen(
                 }
             } else {
                 LazyColumn(
+                    state = vaultListState,
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
                 ) {
@@ -345,6 +339,7 @@ fun PasskeyManagerScreen(
                     item { Spacer(modifier = Modifier.height(24.dp)) }
                 }
             }
+        }
         }
     }
 
