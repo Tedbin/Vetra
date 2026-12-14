@@ -9,16 +9,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
@@ -41,7 +46,6 @@ import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
-import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.model.PasskeyMatch
@@ -52,11 +56,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.DropdownMenuItem
-import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
 
 /**
  * Unified Authenticator & Passkey management tab with M3E connected cards, 1-col/2-col tile toggle,
@@ -96,6 +95,7 @@ internal fun AuthenticatorTabScreen(
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
     var isImportingQr by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<EntrySummary>>(emptyList()) }
+    var steamEntryUuids by remember { mutableStateOf<Set<String>>(emptySet()) }
     var passkeys by remember { mutableStateOf<List<PasskeyMatch>>(emptyList()) }
     var otpByUuid by remember { mutableStateOf<Map<String, OtpCodeSnapshot>>(emptyMap()) }
     var nextOtpByUuid by remember { mutableStateOf<Map<String, OtpCodeSnapshot>>(emptyMap()) }
@@ -111,7 +111,7 @@ internal fun AuthenticatorTabScreen(
     fun handleResolvedCopy(entry: EntrySummary, resolution: CopyableOtpResolution) {
         if (isScreenRecordingActive) return
         if (resolution.code.isBlank()) {
-            onOpenEntry(entry.uuid)
+            if (isSteamAuthenticatorEntry(entry, steamEntryUuids)) onOpenSteamGuard() else onOpenEntry(entry.uuid)
             return
         }
         haptics.confirm()
@@ -178,16 +178,20 @@ internal fun AuthenticatorTabScreen(
     }
 
     LaunchedEffect(handle, reloadNonce) {
-        val (loadedEntries, loadedPasskeys) = withContext(Dispatchers.IO) {
-            val e = try {
-                handle.listEntries(includeRecycleBin = false).filter { it.hasTotp || it.kind == EntryKind.SteamGuard }
+        val (unified, loadedPasskeys) = withContext(Dispatchers.IO) {
+            val allEntries = try {
+                handle.listEntries(includeRecycleBin = false)
+            } catch (ce: CancellationException) { throw ce } catch (_: Exception) { emptyList() }
+            val steamAccounts = try {
+                handle.listSteamAccounts()
             } catch (ce: CancellationException) { throw ce } catch (_: Exception) { emptyList() }
             val p = try {
                 handle.listAllPasskeys()
             } catch (ce: CancellationException) { throw ce } catch (_: Exception) { emptyList() }
-            e to p
+            unifyAuthenticatorEntries(allEntries, steamAccounts) to p
         }
-        entries = loadedEntries
+        entries = unified.entries
+        steamEntryUuids = unified.steamEntryUuids
         passkeys = loadedPasskeys
     }
 
@@ -216,18 +220,12 @@ internal fun AuthenticatorTabScreen(
         }
     }
 
-    val totpCount = remember(entries) { entries.count { it.kind != EntryKind.SteamGuard } }
-    val steamCount = remember(entries) { entries.count { it.kind == EntryKind.SteamGuard } }
+    val (totpCount, steamCount) = remember(entries, steamEntryUuids) {
+        countAuthenticatorSegments(entries, steamEntryUuids)
+    }
     val normalizedQuery = searchQuery.trim()
-    val filteredEntries = remember(entries, filter, normalizedQuery) {
-        val byKind = when (filter) {
-            "TOTP" -> entries.filter { it.kind != EntryKind.SteamGuard }
-            "STEAM" -> entries.filter { it.kind == EntryKind.SteamGuard }
-            else -> entries
-        }
-        if (normalizedQuery.isEmpty()) byKind else byKind.filter {
-            it.title.contains(normalizedQuery, ignoreCase = true) || it.subtitle.contains(normalizedQuery, ignoreCase = true)
-        }
+    val filteredEntries = remember(entries, steamEntryUuids, filter, normalizedQuery) {
+        filterAuthenticatorEntries(entries, steamEntryUuids, filter, normalizedQuery)
     }
     val filteredPasskeys = remember(passkeys, normalizedQuery) {
         if (normalizedQuery.isEmpty()) passkeys else passkeys.filter {
@@ -283,102 +281,105 @@ internal fun AuthenticatorTabScreen(
             )
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-
-            VetraScreenRecordingBanner(
-                visible = isScreenRecordingActive,
-                message = stringResource(R.string.authenticator_screen_recording_banner),
-            )
-
-            AuthenticatorSegmentSelector(activeSegment, entries.size, passkeys.size) { activeSegment = it }
-
-            if (activeSegment == 1) {
-                AuthenticatorPasskeySection(
-                    passkeys = filteredPasskeys,
-                    isReadOnly = isReadOnly,
-                    isBusy = isDeletingPasskey,
-                    onOpenEntry = onOpenEntry,
-                    onDeletePasskey = { target ->
-                        scope.launch {
-                            isDeletingPasskey = true
-                            val outcome = try {
-                                withContext(Dispatchers.IO) { handle.deletePasskey(target.entryUuid) }
-                                persistMutation()
-                                reloadNonce += 1
-                                Result.success(Unit)
-                            } catch (ce: CancellationException) { throw ce } catch (err: Exception) { Result.failure(err) } finally { isDeletingPasskey = false }
-                            if (outcome.isSuccess) {
-                                haptics.confirm(); snackbarHostState.showSnackbar(passkeyDeletedMsg)
-                            } else {
-                                haptics.reject()
-                                snackbarHostState.showSnackbar(outcome.exceptionOrNull()?.message ?: context.getString(R.string.error_delete_failed))
-                            }
-                        }
-                    },
-                    onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
-                    listState = passkeyListState,
-                    modifier = Modifier.weight(1f),
+                VetraScreenRecordingBanner(
+                    visible = isScreenRecordingActive,
+                    message = stringResource(R.string.authenticator_screen_recording_banner),
                 )
-            } else {
-                AuthenticatorFilterRow(filter, entries.size, totpCount, steamCount) { filter = it }
 
-                if (filteredEntries.isEmpty()) {
-                    AuthenticatorEmptyStateCard(
-                        isSearchActive = normalizedQuery.isNotEmpty(),
-                        isSteamFilter = filter == "STEAM",
-                        onActionClick = {
-                            if (filter == "STEAM") onOpenSteamGuard() else { qrStatus = null; qrError = null; showQrSheet = true }
-                        },
-                    )
-                } else if (twoColumn) {
-                    LazyColumn(state = totpListState, modifier = Modifier.weight(1f)) {
-                        item(key = "totp_tile_grid") {
-                            AuthenticatorTotpTileGrid(
-                                entries = filteredEntries,
-                                snapshots = otpByUuid,
-                                nextSnapshots = nextOtpByUuid,
-                                isScreenRecordingActive = isScreenRecordingActive,
-                                pinnedEntryId = pinnedLiveEntryId,
-                                onCardClick = { entry -> if (entry.kind == EntryKind.SteamGuard) onOpenSteamGuard() else onOpenEntry(entry.uuid) },
-                                onCopyResolved = ::handleResolvedCopy,
-                                onPinLiveNotification = ::handleTogglePin,
-                            )
-                        }
-                        item { Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding)) }
-                    }
-                } else {
-                    LazyColumn(
-                        state = totpListState,
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
-                    ) {
-                        itemsIndexed(filteredEntries, key = { _, item -> item.uuid }) { idx, entry ->
-                            val snap = otpByUuid[entry.uuid]
-                            val nextSnap = nextOtpByUuid[entry.uuid]
-                            val copyNow = {
-                                val resolved = resolveCopyableOtpCode(snap?.code.orEmpty(), nextSnap?.code, snap?.remainingSec ?: 0)
-                                if (resolved.code.isNotBlank()) handleResolvedCopy(entry, resolved)
-                                else if (entry.kind == EntryKind.SteamGuard) onOpenSteamGuard()
+                AuthenticatorSegmentSelector(activeSegment, entries.size, passkeys.size) { activeSegment = it }
+
+                if (activeSegment == 1) {
+                    AuthenticatorPasskeySection(
+                        passkeys = filteredPasskeys,
+                        isReadOnly = isReadOnly,
+                        isBusy = isDeletingPasskey,
+                        onOpenEntry = onOpenEntry,
+                        onDeletePasskey = { target ->
+                            scope.launch {
+                                isDeletingPasskey = true
+                                val outcome = try {
+                                    withContext(Dispatchers.IO) { handle.deletePasskey(target.entryUuid) }
+                                    persistMutation()
+                                    reloadNonce += 1
+                                    Result.success(Unit)
+                                } catch (ce: CancellationException) { throw ce } catch (err: Exception) { Result.failure(err) } finally { isDeletingPasskey = false }
+                                if (outcome.isSuccess) {
+                                    haptics.confirm(); snackbarHostState.showSnackbar(passkeyDeletedMsg)
+                                } else {
+                                    haptics.reject()
+                                    snackbarHostState.showSnackbar(outcome.exceptionOrNull()?.message ?: context.getString(R.string.error_delete_failed))
+                                }
                             }
-                            AuthenticatorTotpCard(
-                                index = idx,
-                                count = filteredEntries.size,
-                                entry = entry,
-                                snapshot = snap,
-                                nextSnapshot = nextSnap,
-                                isScreenRecordingActive = isScreenRecordingActive,
-                                onCardClick = copyNow,
-                                onCopyClick = copyNow,
-                                onCopyResolved = { resolution -> handleResolvedCopy(entry, resolution) },
-                                onPinLiveNotification = { handleTogglePin(entry) },
-                                isPinnedLiveNotification = pinnedLiveEntryId == entry.uuid,
-                            )
+                        },
+                        onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
+                        listState = passkeyListState,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    AuthenticatorFilterRow(filter, entries.size, totpCount, steamCount) { filter = it }
+
+                    if (filteredEntries.isEmpty()) {
+                        AuthenticatorEmptyStateCard(
+                            isSearchActive = normalizedQuery.isNotEmpty(),
+                            isSteamFilter = filter == "STEAM",
+                            onActionClick = {
+                                if (filter == "STEAM") onOpenSteamGuard() else { qrStatus = null; qrError = null; showQrSheet = true }
+                            },
+                        )
+                    } else if (twoColumn) {
+                        LazyColumn(state = totpListState, modifier = Modifier.weight(1f)) {
+                            item(key = "totp_tile_grid") {
+                                AuthenticatorTotpTileGrid(
+                                    entries = filteredEntries,
+                                    steamEntryUuids = steamEntryUuids,
+                                    snapshots = otpByUuid,
+                                    nextSnapshots = nextOtpByUuid,
+                                    isScreenRecordingActive = isScreenRecordingActive,
+                                    pinnedEntryId = pinnedLiveEntryId,
+                                    onCardClick = { entry ->
+                                        if (isSteamAuthenticatorEntry(entry, steamEntryUuids)) onOpenSteamGuard() else onOpenEntry(entry.uuid)
+                                    },
+                                    onCopyResolved = ::handleResolvedCopy,
+                                    onPinLiveNotification = ::handleTogglePin,
+                                )
+                            }
+                            item { Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding)) }
                         }
-                        item { Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding)) }
+                    } else {
+                        LazyColumn(
+                            state = totpListState,
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+                        ) {
+                            itemsIndexed(filteredEntries, key = { _, item -> item.uuid }) { idx, entry ->
+                                val snap = otpByUuid[entry.uuid]
+                                val nextSnap = nextOtpByUuid[entry.uuid]
+                                val isSteam = isSteamAuthenticatorEntry(entry, steamEntryUuids)
+                                val copyNow = {
+                                    val resolved = resolveCopyableOtpCode(snap?.code.orEmpty(), nextSnap?.code, snap?.remainingSec ?: 0)
+                                    handleResolvedCopy(entry, resolved)
+                                }
+                                AuthenticatorTotpCard(
+                                    index = idx,
+                                    count = filteredEntries.size,
+                                    entry = entry,
+                                    isSteam = isSteam,
+                                    snapshot = snap,
+                                    nextSnapshot = nextSnap,
+                                    isScreenRecordingActive = isScreenRecordingActive,
+                                    onCardClick = copyNow,
+                                    onCopyClick = copyNow,
+                                    onCopyResolved = { resolution -> handleResolvedCopy(entry, resolution) },
+                                    onPinLiveNotification = { handleTogglePin(entry) },
+                                    isPinnedLiveNotification = pinnedLiveEntryId == entry.uuid,
+                                )
+                            }
+                            item { Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding)) }
+                        }
                     }
                 }
-            }
             }
         }
 

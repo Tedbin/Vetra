@@ -160,7 +160,7 @@ internal fun VaultEntryOtpBadge(
         Box(
             modifier = modifier
                 .minimumInteractiveComponentSize()
-                .widthIn(max = 128.dp)
+                .widthIn(max = 96.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(enabled = canCopy, role = Role.Button) { onCopyOtp(otpSnapshot.code) },
             contentAlignment = Alignment.Center,

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="detail_more_actions">更多操作</string>
+    <string name="detail_technical_fields_header">高级 / 技术字段 (%1$d)</string>
+    <string name="detail_attachments_empty">暂无附件</string>
+    <string name="detail_history_empty">暂无历史记录</string>
+    <string name="edit_drag_to_reorder">长按拖动排序</string>
+    <string name="edit_select_icon">选择图标</string>
+    <string name="edit_password_strength_prefix">强度：%1$s</string>
+</resources>

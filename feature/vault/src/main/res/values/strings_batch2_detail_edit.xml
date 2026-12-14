@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="detail_more_actions">More actions</string>
+    <string name="detail_technical_fields_header">Advanced / Technical fields (%1$d)</string>
+    <string name="detail_attachments_empty">No attachments yet</string>
+    <string name="detail_history_empty">No version history yet</string>
+    <string name="edit_drag_to_reorder">Drag to reorder</string>
+    <string name="edit_select_icon">Select icon</string>
+    <string name="edit_password_strength_prefix">Strength: %1$s</string>
+</resources>

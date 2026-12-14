@@ -4,6 +4,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,14 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -33,7 +31,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraDialog
+import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
@@ -147,9 +147,11 @@ internal fun VaultEntriesListBody(
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = isVetraReducedMotionEnabled
+    val endAvoidancePadding = resolveVaultListEndPaddingDp(alphabetLetters.size).dp
     Box(modifier = modifier.fillMaxWidth()) {
         LazyColumn(
             state = listState,
+            contentPadding = PaddingValues(end = endAvoidancePadding),
             modifier = Modifier.fillMaxSize().nestedScroll(pullToSearchConnection),
             verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
         ) {
@@ -221,14 +223,17 @@ internal fun VaultEntriesListBody(
                     }
                 }
             }
-            item { Spacer(modifier = Modifier.navigationBarsPadding().height(112.dp)) }
+            item { Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding + 16.dp)) }
         }
 
-        if (alphabetLetters.isNotEmpty()) {
+        if (alphabetLetters.size >= 2) {
             VaultAlphabetScrollbar(
                 letters = alphabetLetters,
                 onLetterSelected = onAlphabetLetterSelected,
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp, bottom = 72.dp),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 2.dp, top = 4.dp, bottom = 156.dp),
             )
         }
     }
@@ -253,6 +258,7 @@ internal fun VaultEntryRowItem(
 ) {
     val haptics = rememberVetraHaptics()
     val isSelected = entry.uuid in selectedUuids
+    val resolvedTitle = resolveEntryDisplayTitle(entry, stringResource(R.string.vault_entry_untitled))
     VaultEntryRow(
         entry = entry,
         index = index,
@@ -276,7 +282,7 @@ internal fun VaultEntryRowItem(
             onEvent(
                 VaultListEvent.QuickCopyPassword(
                     entryUuid = entry.uuid,
-                    entryTitle = entry.title,
+                    entryTitle = resolvedTitle,
                     onSecretReady = { label, secret ->
                         haptics.confirm()
                         onCopySensitive(label, secret)
@@ -293,7 +299,7 @@ internal fun VaultEntryRowItem(
         onToggleFavorite = { onEvent(VaultListEvent.ToggleFavorite(entry.uuid)) },
         onSwipeDelete = {
             if (state.isRecycleBinSelected) onRequestPermanentDelete(entry)
-            else onEvent(VaultListEvent.SwipeTrashEntry(entry.uuid, entry.title))
+            else onEvent(VaultListEvent.SwipeTrashEntry(entry.uuid, resolvedTitle))
         },
         onRestoreClick = { onEvent(VaultListEvent.RestoreEntry(entry.uuid)) },
         cardModifier = cardModifier,
@@ -322,7 +328,8 @@ internal fun VaultFilterChipsSection(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FilterChip(
+        VetraFilterPill(
+            label = stringResource(R.string.vault_filter_all),
             selected = !state.favoritesOnly && state.selectedKind == null && !walletFilterActive,
             onClick = {
                 haptics.segmentTick()
@@ -330,23 +337,23 @@ internal fun VaultFilterChipsSection(
                 if (state.favoritesOnly) onEvent(VaultListEvent.ToggleFavoritesOnly(false))
                 if (state.selectedKind != null) onEvent(VaultListEvent.SelectKind(null))
             },
-            label = { Text(stringResource(R.string.vault_filter_all), maxLines = 1, softWrap = false) },
         )
-        FilterChip(
+        VetraFilterPill(
+            label = stringResource(R.string.vault_filter_favorites),
             selected = state.favoritesOnly,
             onClick = { haptics.segmentTick(); onEvent(VaultListEvent.ToggleFavoritesOnly(!state.favoritesOnly)) },
-            label = { Text(stringResource(R.string.vault_filter_favorites), maxLines = 1, softWrap = false) },
         )
-        FilterChip(
+        VetraFilterPill(
+            label = stringResource(R.string.vault_kind_login),
             selected = !walletFilterActive && state.selectedKind == EntryKind.Login,
             onClick = {
                 haptics.segmentTick()
                 onWalletFilterChanged(false)
                 onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.Login) null else EntryKind.Login))
             },
-            label = { Text(stringResource(R.string.vault_kind_login), maxLines = 1, softWrap = false) },
         )
-        FilterChip(
+        VetraFilterPill(
+            label = stringResource(R.string.vault_filter_wallet),
             selected = walletFilterActive,
             onClick = {
                 haptics.segmentTick()
@@ -357,25 +364,24 @@ internal fun VaultFilterChipsSection(
                     onEvent(VaultListEvent.SelectKind(null))
                 }
             },
-            label = { Text(stringResource(R.string.vault_filter_wallet), maxLines = 1, softWrap = false) },
         )
-        FilterChip(
+        VetraFilterPill(
+            label = stringResource(R.string.vault_kind_note),
             selected = !walletFilterActive && state.selectedKind == EntryKind.SecureNote,
             onClick = {
                 haptics.segmentTick()
                 onWalletFilterChanged(false)
                 onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.SecureNote) null else EntryKind.SecureNote))
             },
-            label = { Text(stringResource(R.string.vault_kind_note), maxLines = 1, softWrap = false) },
         )
-        FilterChip(
+        VetraFilterPill(
+            label = stringResource(R.string.vault_kind_passkey),
             selected = !walletFilterActive && state.selectedKind == EntryKind.Passkey,
             onClick = {
                 haptics.segmentTick()
                 onWalletFilterChanged(false)
                 onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.Passkey) null else EntryKind.Passkey))
             },
-            label = { Text(stringResource(R.string.vault_kind_passkey), maxLines = 1, softWrap = false) },
         )
     }
 
@@ -384,21 +390,21 @@ internal fun VaultFilterChipsSection(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(
+            VetraFilterPill(
+                label = stringResource(R.string.vault_kind_card),
                 selected = walletSubFilter == VaultWalletSubFilter.BANK_CARD,
                 onClick = {
                     haptics.segmentTick()
                     onWalletSubFilterChanged(if (walletSubFilter == VaultWalletSubFilter.BANK_CARD) VaultWalletSubFilter.ALL_WALLET else VaultWalletSubFilter.BANK_CARD)
                 },
-                label = { Text(stringResource(R.string.vault_kind_card), maxLines = 1, softWrap = false) },
             )
-            FilterChip(
+            VetraFilterPill(
+                label = stringResource(R.string.vault_kind_identity),
                 selected = walletSubFilter == VaultWalletSubFilter.IDENTITY_DOC,
                 onClick = {
                     haptics.segmentTick()
                     onWalletSubFilterChanged(if (walletSubFilter == VaultWalletSubFilter.IDENTITY_DOC) VaultWalletSubFilter.ALL_WALLET else VaultWalletSubFilter.IDENTITY_DOC)
                 },
-                label = { Text(stringResource(R.string.vault_kind_identity), maxLines = 1, softWrap = false) },
             )
         }
     }
@@ -408,17 +414,17 @@ internal fun VaultFilterChipsSection(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(
+            VetraFilterPill(
+                label = stringResource(R.string.vault_tag_all),
                 selected = state.selectedTag == null,
+                leadingIcon = VetraExtraIcons.Tag,
                 onClick = { haptics.segmentTick(); onEvent(VaultListEvent.SelectTag(null)) },
-                leadingIcon = { Icon(VetraExtraIcons.Tag, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                label = { Text(stringResource(R.string.vault_tag_all)) },
             )
             state.availableTags.forEach { tag ->
-                FilterChip(
+                VetraFilterPill(
+                    label = "#$tag",
                     selected = state.selectedTag.equals(tag, ignoreCase = true),
                     onClick = { haptics.segmentTick(); onEvent(VaultListEvent.SelectTag(if (state.selectedTag == tag) null else tag)) },
-                    label = { Text("#$tag") },
                 )
             }
         }

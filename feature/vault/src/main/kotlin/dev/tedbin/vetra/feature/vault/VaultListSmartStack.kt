@@ -66,6 +66,26 @@ internal fun normalizeEntryDomain(entry: EntrySummary): String? {
     return host.removePrefix("www.").removePrefix("m.").takeIf { it.isNotBlank() }
 }
 
+/**
+ * Resolves a non-empty display title for list rows, avatars, sorting, and alphabet indexing:
+ * `title -> username (subtitle) -> urlHost -> unnamedFallback`.
+ */
+internal fun resolveEntryDisplayTitle(
+    entry: EntrySummary,
+    unnamedFallback: String,
+): String {
+    val trimmedTitle = entry.title.trim()
+    if (trimmedTitle.isNotEmpty()) return trimmedTitle
+    val trimmedUsername = entry.subtitle.trim()
+    if (trimmedUsername.isNotEmpty()) return trimmedUsername
+    val host = normalizeEntryDomain(entry)
+    if (!host.isNullOrBlank()) return host
+    return unnamedFallback
+}
+
+internal fun resolveVaultListEndPaddingDp(alphabetLetterCount: Int): Int =
+    if (alphabetLetterCount >= 2) 24 else 0
+
 internal sealed interface VaultListSlot {
     data class Single(val entry: EntrySummary) : VaultListSlot
     data class DomainStack(
@@ -122,23 +142,24 @@ internal fun resolveAlphabetTargetLazyIndex(
     slots: List<VaultListSlot>,
     targetLetter: Char,
     leadingItemOffset: Int = 0,
+    unnamedFallback: String = "",
 ): Int {
     var cursor = leadingItemOffset
     for (slot in slots) {
         when (slot) {
             is VaultListSlot.Single -> {
-                if (entryAlphabetBucket(slot.entry.title) == targetLetter) return cursor
+                if (entryAlphabetBucket(resolveEntryDisplayTitle(slot.entry, unnamedFallback)) == targetLetter) return cursor
                 cursor += 1
             }
             is VaultListSlot.DomainStack -> {
                 val headerMatches = entryAlphabetBucket(slot.domain) == targetLetter ||
-                    slot.entries.any { entryAlphabetBucket(it.title) == targetLetter }
+                    slot.entries.any { entryAlphabetBucket(resolveEntryDisplayTitle(it, unnamedFallback)) == targetLetter }
                 if (!slot.isExpanded) {
                     if (headerMatches) return cursor
                     cursor += 1
                 } else {
                     if (entryAlphabetBucket(slot.domain) == targetLetter) return cursor
-                    val childIdx = slot.entries.indexOfFirst { entryAlphabetBucket(it.title) == targetLetter }
+                    val childIdx = slot.entries.indexOfFirst { entryAlphabetBucket(resolveEntryDisplayTitle(it, unnamedFallback)) == targetLetter }
                     if (childIdx >= 0) return cursor + 1 + childIdx
                     cursor += 1 + slot.entries.size
                 }
@@ -152,11 +173,12 @@ internal fun resolveGroupedAlphabetLazyIndex(
     groupedSections: List<Pair<EntryKind, List<EntrySummary>>>,
     targetLetter: Char,
     leadingItemOffset: Int = 0,
+    unnamedFallback: String = "",
 ): Int {
     var cursor = leadingItemOffset
     for ((_, groupEntries) in groupedSections) {
         cursor += 1
-        val idx = groupEntries.indexOfFirst { entryAlphabetBucket(it.title) == targetLetter }
+        val idx = groupEntries.indexOfFirst { entryAlphabetBucket(resolveEntryDisplayTitle(it, unnamedFallback)) == targetLetter }
         if (idx >= 0) return cursor + idx
         cursor += groupEntries.size
     }

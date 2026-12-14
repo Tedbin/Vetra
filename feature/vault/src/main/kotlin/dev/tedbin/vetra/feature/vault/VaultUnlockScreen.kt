@@ -2,13 +2,11 @@ package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -17,10 +15,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -149,6 +145,10 @@ fun VaultUnlockScreen(
     val reducedMotion = isVetraReducedMotionEnabled
     val shakeOffset = remember { Animatable(0f) }
     val orderedRecent = remember(recentVaults) { RecentVaultSwitcherReducer.normalizeRecent(recentVaults) }
+    val showQuickSwitcher = shouldShowRecentVaultSwitcher(orderedRecent)
+    val activeCoveredBySwitcher = showQuickSwitcher &&
+        activeVaultId != null &&
+        orderedRecent.any { it.vaultId == activeVaultId }
     val interactionBlocked = isUnlocking || isSwitchingVault
     val hardwareBadge = remember(hardwareTier) { BiometricCompositeKeyStore.hardwareProtectionBadgeLabel(hardwareTier) }
     val extendedColors = LocalVetraExtendedColors.current
@@ -208,45 +208,48 @@ fun VaultUnlockScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    VetraCrystalShieldEmblem(size = 64.dp)
+                    VaultUnlockAmbientEmblem()
                     Text(
                         text = "Vetra",
                         style = MaterialTheme.typography.headlineLarge,
                         modifier = Modifier.semantics { heading() },
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = activeVaultName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 220.dp),
-                        )
-                        VetraStatusPill(
-                            text = if (boundSafUriDisplay != null) "SAF" else "LOCAL",
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                        if (hardwareBadge != null) {
-                            VetraStatusPill(
-                                text = hardwareBadge,
-                                containerColor = extendedColors.hardwareBadgeContainer,
-                                contentColor = extendedColors.hardwareBadgeContent,
-                            )
+                    if (!activeCoveredBySwitcher || hardwareBadge != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!activeCoveredBySwitcher) {
+                                Text(
+                                    text = activeVaultName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 220.dp),
+                                )
+                                VetraStatusPill(
+                                    text = if (boundSafUriDisplay != null) "SAF" else "LOCAL",
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            if (hardwareBadge != null) {
+                                VetraStatusPill(
+                                    text = hardwareBadge,
+                                    containerColor = extendedColors.hardwareBadgeContainer,
+                                    contentColor = extendedColors.hardwareBadgeContent,
+                                )
+                            }
                         }
                     }
 
-                    if (orderedRecent.isNotEmpty()) {
+                    if (showQuickSwitcher) {
                         RecentVaultQuickSwitcherCard(
                             activeVaultId = activeVaultId,
                             recentVaults = orderedRecent,
@@ -269,35 +272,10 @@ fun VaultUnlockScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             if (hasBiometricSlot) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                                        modifier = Modifier
-                                            .size(64.dp)
-                                            .clip(CircleShape)
-                                            .clickable(enabled = !interactionBlocked, role = Role.Button, onClick = onUnlockWithBiometric),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = VetraActionIcons.Fingerprint,
-                                                contentDescription = stringResource(R.string.unlock_biometric_hero),
-                                                modifier = Modifier.size(32.dp),
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = stringResource(R.string.unlock_biometric_hero),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
+                                VaultUnlockBiometricHero(
+                                    enabled = !interactionBlocked,
+                                    onUnlockWithBiometric = onUnlockWithBiometric,
+                                )
                             } else {
                                 Text(
                                     text = stringResource(R.string.unlock_title),

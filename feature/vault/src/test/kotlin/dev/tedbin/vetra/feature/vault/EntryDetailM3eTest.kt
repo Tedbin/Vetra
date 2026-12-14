@@ -17,6 +17,7 @@ class EntryDetailM3eTest {
         kind: EntryKind,
         customFields: List<CustomFieldMeta>,
         hasPasskey: Boolean = false,
+        hasTotp: Boolean = false,
     ): EntryDetail = EntryDetail(
         summary = EntrySummary(
             uuid = "u-1",
@@ -27,7 +28,7 @@ class EntryDetailM3eTest {
             urls = emptyList(),
             tags = emptyList(),
             isFavorite = false,
-            hasTotp = false,
+            hasTotp = hasTotp,
             hasPasskey = hasPasskey,
             hasAttachments = false,
             iconKey = null,
@@ -95,6 +96,38 @@ class EntryDetailM3eTest {
 
         val bankVisible = filterVisibleDetailCustomFields(sampleDetail(EntryKind.BankCard, fields)).map { it.key }
         assertEquals(listOf("DocType", "CustomNote"), bankVisible)
+    }
+
+    @Test
+    fun technicalCustomFieldsArePartitionedForDefaultCollapsedSubgroup() {
+        val fields = listOf(
+            CustomFieldMeta("otp", null, true),
+            CustomFieldMeta("TimeOtp-Secret-Base32", null, true),
+            CustomFieldMeta("TimeOtp-Period", "30", false),
+            CustomFieldMeta("TOTP Seed", null, true),
+            CustomFieldMeta("TOTP Settings", "30;6", false),
+            CustomFieldMeta("MonicaLocalId", "42", false),
+            CustomFieldMeta("RecoveryEmail", "backup@example.com", false),
+        )
+
+        val withTotp = partitionDetailCustomFields(sampleDetail(EntryKind.Login, fields, hasTotp = true))
+        assertEquals(listOf("RecoveryEmail"), withTotp.regularFields.map { it.key })
+        assertEquals(
+            listOf("otp", "TimeOtp-Secret-Base32", "TimeOtp-Period", "TOTP Seed", "TOTP Settings", "MonicaLocalId"),
+            withTotp.technicalFields.map { it.key },
+        )
+
+        val withoutTotp = partitionDetailCustomFields(sampleDetail(EntryKind.Login, fields, hasTotp = false))
+        assertEquals(listOf("MonicaLocalId"), withoutTotp.technicalFields.map { it.key })
+        assertTrue(withoutTotp.regularFields.any { it.key == "otp" })
+        assertTrue(withoutTotp.regularFields.any { it.key == "RecoveryEmail" })
+
+        assertTrue(isTechnicalCustomFieldKey("MonicaLocalId", hasParsedTotp = false))
+        assertTrue(isTechnicalCustomFieldKey("otp", hasParsedTotp = true))
+        assertTrue(isTechnicalCustomFieldKey("TimeOtp-Algorithm", hasParsedTotp = true))
+        assertTrue(isTechnicalCustomFieldKey("TOTP Settings", hasParsedTotp = true))
+        assertFalse(isTechnicalCustomFieldKey("TOTP Settings", hasParsedTotp = false))
+        assertFalse(isTechnicalCustomFieldKey("RecoveryEmail", hasParsedTotp = true))
     }
 
     @Test

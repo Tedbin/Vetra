@@ -9,14 +9,13 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +44,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
@@ -56,8 +56,6 @@ import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import kotlinx.coroutines.launch
-import androidx.compose.material3.DropdownMenuItem
-import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 
 @Composable
 fun VaultListScreen(
@@ -107,6 +105,7 @@ fun VaultListScreen(
     var batchTagInput by remember { mutableStateOf("") }
     val copiedMsg = stringResource(R.string.vault_copied_snackbar)
     val undoLabel = stringResource(R.string.delete_undo_action)
+    val untitledFallback = stringResource(R.string.vault_entry_untitled)
     val activeGroupName = state.groups.firstOrNull { it.uuid == state.selectedGroupUuid }?.name
 
     LaunchedEffect(state.batchDeleteCompletedToken) {
@@ -129,13 +128,13 @@ fun VaultListScreen(
     val walletFilteredEntries = remember(state.entries, walletFilterActive, walletSubFilter) {
         filterVaultEntriesForWallet(state.entries, walletFilterActive, walletSubFilter)
     }
-    val sortedEntries = remember(walletFilteredEntries, sortOrder) {
+    val sortedEntries = remember(walletFilteredEntries, sortOrder, untitledFallback) {
         when (sortOrder) {
             VaultSortOrder.TITLE_ASC -> walletFilteredEntries.sortedWith(
-                compareByDescending<EntrySummary> { it.isFavorite }.thenBy { it.title.lowercase() },
+                compareByDescending<EntrySummary> { it.isFavorite }.thenBy { resolveEntryDisplayTitle(it, untitledFallback).lowercase() },
             )
             VaultSortOrder.TITLE_DESC -> walletFilteredEntries.sortedWith(
-                compareByDescending<EntrySummary> { it.isFavorite }.thenByDescending { it.title.lowercase() },
+                compareByDescending<EntrySummary> { it.isFavorite }.thenByDescending { resolveEntryDisplayTitle(it, untitledFallback).lowercase() },
             )
             VaultSortOrder.MODIFIED_NEWEST -> walletFilteredEntries.sortedByDescending { it.updatedAtEpochSec }
             VaultSortOrder.MODIFIED_OLDEST -> walletFilteredEntries.sortedBy { it.updatedAtEpochSec }
@@ -152,9 +151,9 @@ fun VaultListScreen(
             enableStacking = groupMode == VaultGroupMode.NONE && !state.isRecycleBinSelected && state.searchQuery.isBlank(),
         )
     }
-    val alphabetLetters = remember(sortedEntries, sortOrder) {
+    val alphabetLetters = remember(sortedEntries, sortOrder, untitledFallback) {
         if ((sortOrder == VaultSortOrder.TITLE_ASC || sortOrder == VaultSortOrder.TITLE_DESC) && sortedEntries.size >= 8) {
-            sortedEntries.map { entryAlphabetBucket(it.title) }.distinct()
+            sortedEntries.map { entryAlphabetBucket(resolveEntryDisplayTitle(it, untitledFallback)) }.distinct()
         } else {
             emptyList()
         }
@@ -235,97 +234,96 @@ fun VaultListScreen(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = VetraM3eTokens.ListHorizontalPadding, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.detail_screen_recording_warning))
+                VaultPullToSearchIndicator(progress = pullProgress)
 
-            VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.detail_screen_recording_warning))
-            VaultPullToSearchIndicator(progress = pullProgress)
-
-            if (state.isLegacyKdbx3 || state.isReadOnlyLegacyKdbx3) {
-                VaultKdbx3UpgradeBanner(onUpgradeClick = onUpgradeKdbx3Click)
-            }
-
-            VaultFilterChipsSection(
-                state = state, walletFilterActive = walletFilterActive, walletSubFilter = walletSubFilter,
-                onWalletFilterChanged = { active -> walletFilterActive = active; if (!active) walletSubFilter = VaultWalletSubFilter.ALL_WALLET },
-                onWalletSubFilterChanged = { walletSubFilter = it }, onEvent = onEvent,
-            )
-
-            if (!state.isReadOnlyLegacyKdbx3 && state.isRecycleBinSelected && sortedEntries.isNotEmpty()) {
-                OutlinedButton(enabled = !state.isBusy, onClick = { showEmptyBinDialog = true }) { Text(stringResource(R.string.vault_empty_recycle_bin)) }
-            }
-
-            state.statusMessage?.let { Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-            state.errorMessage?.let { Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-
-            if (sortedEntries.isEmpty()) {
-                VaultThreeStateEmptyCard(
-                    emptyKind = resolveVaultEmptyState(
-                        isRecycleBinSelected = state.isRecycleBinSelected,
-                        searchQuery = state.searchQuery,
-                        selectedKind = state.selectedKind ?: if (walletFilterActive) EntryKind.BankCard else null,
-                        selectedTag = state.selectedTag,
-                        favoritesOnly = state.favoritesOnly,
-                    ),
-                    isReadOnly = state.isReadOnlyLegacyKdbx3,
-                    onCreateEntryClick = onCreateEntryClick,
-                    onClearFiltersClick = {
-                        isSearchExpanded = false
-                        walletFilterActive = false
-                        walletSubFilter = VaultWalletSubFilter.ALL_WALLET
-                        onEvent(VaultListEvent.SearchQueryChanged(""))
-                        onEvent(VaultListEvent.SelectKind(null))
-                        onEvent(VaultListEvent.SelectTag(null))
-                        onEvent(VaultListEvent.ToggleFavoritesOnly(false))
-                    },
-                )
-            } else {
-                val quickCopyConfig = VaultQuickCopyConfig(
-                    enabled = showQuickCopyActions,
-                    onCopyUsername = { entry ->
-                        if (entry.subtitle.isNotBlank()) {
-                            onCopySensitive("Username", entry.subtitle)
-                            coroutineScope.launch { snackbarHostState.showSnackbar(copiedMsg) }
-                        }
-                    },
-                )
-                CompositionLocalProvider(
-                    LocalVaultEntryCardModifier provides entryCardModifier,
-                    LocalVaultQuickCopyConfig provides quickCopyConfig,
-                ) {
-                    VaultEntriesListBody(
-                        listState = listState,
-                        pullToSearchConnection = pullToSearchConnection,
-                        groupMode = groupMode,
-                        groupedSections = groupedSections,
-                        smartStackedSlots = smartStackedSlots,
-                        alphabetLetters = alphabetLetters,
-                        state = state,
-                        listDensity = listDensity,
-                        isScreenRecordingActive = isScreenRecordingActive,
-                        selectedUuids = selectedUuids,
-                        onToggleSelection = { uuid ->
-                            selectedUuids = if (uuid in selectedUuids) selectedUuids - uuid else selectedUuids + uuid
-                        },
-                        onToggleDomainExpand = { domain ->
-                            haptics.segmentTick()
-                            expandedDomains = if (domain in expandedDomains) expandedDomains - domain else expandedDomains + domain
-                        },
-                        onEntryClick = onEntryClick,
-                        onEvent = onEvent,
-                        onRequestPermanentDelete = { pendingPermanentDeleteEntry = it },
-                        onCopySensitive = onCopySensitive,
-                        onCopiedSnackbar = { coroutineScope.launch { snackbarHostState.showSnackbar(copiedMsg) } },
-                        onAlphabetLetterSelected = { letter ->
-                            val targetIdx = if (groupMode == VaultGroupMode.BY_KIND) {
-                                resolveGroupedAlphabetLazyIndex(groupedSections, letter)
-                            } else {
-                                resolveAlphabetTargetLazyIndex(smartStackedSlots, letter)
-                            }
-                            if (targetIdx >= 0) coroutineScope.launch { listState.scrollToItem(targetIdx) }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                if (state.isLegacyKdbx3 || state.isReadOnlyLegacyKdbx3) {
+                    VaultKdbx3UpgradeBanner(onUpgradeClick = onUpgradeKdbx3Click)
                 }
-            }
+
+                VaultFilterChipsSection(
+                    state = state, walletFilterActive = walletFilterActive, walletSubFilter = walletSubFilter,
+                    onWalletFilterChanged = { active -> walletFilterActive = active; if (!active) walletSubFilter = VaultWalletSubFilter.ALL_WALLET },
+                    onWalletSubFilterChanged = { walletSubFilter = it }, onEvent = onEvent,
+                )
+
+                if (!state.isReadOnlyLegacyKdbx3 && state.isRecycleBinSelected && sortedEntries.isNotEmpty()) {
+                    OutlinedButton(enabled = !state.isBusy, onClick = { showEmptyBinDialog = true }) { Text(stringResource(R.string.vault_empty_recycle_bin)) }
+                }
+
+                state.statusMessage?.let { Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                state.errorMessage?.let { Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+
+                if (sortedEntries.isEmpty()) {
+                    VaultThreeStateEmptyCard(
+                        emptyKind = resolveVaultEmptyState(
+                            isRecycleBinSelected = state.isRecycleBinSelected,
+                            searchQuery = state.searchQuery,
+                            selectedKind = state.selectedKind ?: if (walletFilterActive) EntryKind.BankCard else null,
+                            selectedTag = state.selectedTag,
+                            favoritesOnly = state.favoritesOnly,
+                        ),
+                        isReadOnly = state.isReadOnlyLegacyKdbx3,
+                        onCreateEntryClick = onCreateEntryClick,
+                        onClearFiltersClick = {
+                            isSearchExpanded = false
+                            walletFilterActive = false
+                            walletSubFilter = VaultWalletSubFilter.ALL_WALLET
+                            onEvent(VaultListEvent.SearchQueryChanged(""))
+                            onEvent(VaultListEvent.SelectKind(null))
+                            onEvent(VaultListEvent.SelectTag(null))
+                            onEvent(VaultListEvent.ToggleFavoritesOnly(false))
+                        },
+                    )
+                } else {
+                    val quickCopyConfig = VaultQuickCopyConfig(
+                        enabled = showQuickCopyActions,
+                        onCopyUsername = { entry ->
+                            if (entry.subtitle.isNotBlank()) {
+                                onCopySensitive("Username", entry.subtitle)
+                                coroutineScope.launch { snackbarHostState.showSnackbar(copiedMsg) }
+                            }
+                        },
+                    )
+                    CompositionLocalProvider(
+                        LocalVaultEntryCardModifier provides entryCardModifier,
+                        LocalVaultQuickCopyConfig provides quickCopyConfig,
+                    ) {
+                        VaultEntriesListBody(
+                            listState = listState,
+                            pullToSearchConnection = pullToSearchConnection,
+                            groupMode = groupMode,
+                            groupedSections = groupedSections,
+                            smartStackedSlots = smartStackedSlots,
+                            alphabetLetters = alphabetLetters,
+                            state = state,
+                            listDensity = listDensity,
+                            isScreenRecordingActive = isScreenRecordingActive,
+                            selectedUuids = selectedUuids,
+                            onToggleSelection = { uuid ->
+                                selectedUuids = if (uuid in selectedUuids) selectedUuids - uuid else selectedUuids + uuid
+                            },
+                            onToggleDomainExpand = { domain ->
+                                haptics.segmentTick()
+                                expandedDomains = if (domain in expandedDomains) expandedDomains - domain else expandedDomains + domain
+                            },
+                            onEntryClick = onEntryClick,
+                            onEvent = onEvent,
+                            onRequestPermanentDelete = { pendingPermanentDeleteEntry = it },
+                            onCopySensitive = onCopySensitive,
+                            onCopiedSnackbar = { coroutineScope.launch { snackbarHostState.showSnackbar(copiedMsg) } },
+                            onAlphabetLetterSelected = { letter ->
+                                val targetIdx = if (groupMode == VaultGroupMode.BY_KIND) {
+                                    resolveGroupedAlphabetLazyIndex(groupedSections, letter, unnamedFallback = untitledFallback)
+                                } else {
+                                    resolveAlphabetTargetLazyIndex(smartStackedSlots, letter, unnamedFallback = untitledFallback)
+                                }
+                                if (targetIdx >= 0) coroutineScope.launch { listState.scrollToItem(targetIdx) }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
         }
 

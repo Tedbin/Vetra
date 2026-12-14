@@ -6,13 +6,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,8 +40,9 @@ import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.EntryDetail
 
 /**
- * Lightweight Plan 1 Hero card for EntryDetailScreen: `48dp` avatar + title + group pill +
+ * Lightweight compact Hero card for EntryDetailScreen: `48dp` avatar + title + group pill +
  * inline tags/status badges so primary credentials and bound TOTP stay above the fold.
+ * Move-group action is consolidated into the top app bar overflow (`⋮`) menu.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -50,11 +52,10 @@ internal fun EntryDetailLightweightHeroCard(
     isBusy: Boolean,
     isReadOnly: Boolean,
     isInRecycleBin: Boolean,
-    canMoveGroup: Boolean,
     onRestoreClick: () -> Unit,
-    onMoveGroupClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val displayTitle = resolveEntryDisplayTitle(detail.summary, stringResource(R.string.vault_entry_untitled))
     VetraConnectedCard(
         position = ConnectedCardPosition.Single,
         modifier = modifier,
@@ -66,7 +67,7 @@ internal fun EntryDetailLightweightHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VaultThreeTierEntryAvatar(
-                    title = detail.summary.title,
+                    title = displayTitle,
                     urls = detail.summary.urls,
                     iconKey = detail.summary.iconKey,
                     fallbackIcon = entryKindFallbackIcon(detail.summary.kind),
@@ -78,7 +79,7 @@ internal fun EntryDetailLightweightHeroCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = detail.summary.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.titleLarge,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -121,18 +122,13 @@ internal fun EntryDetailLightweightHeroCard(
                     }
                 }
             }
-            if (!isReadOnly && (isInRecycleBin || canMoveGroup)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isInRecycleBin) {
-                        Button(enabled = !isBusy, onClick = onRestoreClick) {
-                            Text(stringResource(R.string.vault_restore))
-                        }
-                    }
-                    if (canMoveGroup) {
-                        OutlinedButton(enabled = !isBusy, onClick = onMoveGroupClick) {
-                            Text(stringResource(R.string.detail_move_group))
-                        }
-                    }
+            if (!isReadOnly && isInRecycleBin) {
+                Button(
+                    enabled = !isBusy,
+                    onClick = onRestoreClick,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.vault_restore))
                 }
             }
         }
@@ -167,8 +163,16 @@ internal fun EntryDetailPasskeyInfoCard(
                         VetraForceLtr { SelectionContainer { Text(text = info.rpId, style = MaterialTheme.typography.bodyLarge) } }
                     }
                     if (info.rpId.isNotBlank()) {
-                        FilledTonalIconButton(onClick = { onCopyWithFeedback("RP ID", info.rpId) }) {
-                            Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
+                        IconButton(
+                            onClick = { onCopyWithFeedback("RP ID", info.rpId) },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                VetraIcons.Copy,
+                                contentDescription = stringResource(R.string.detail_copy),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                 }
@@ -182,8 +186,16 @@ internal fun EntryDetailPasskeyInfoCard(
                             Text(text = stringResource(R.string.detail_passkey_username), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             SelectionContainer { Text(text = info.username, style = MaterialTheme.typography.bodyMedium) }
                         }
-                        FilledTonalIconButton(onClick = { onCopyWithFeedback("Username", info.username) }) {
-                            Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
+                        IconButton(
+                            onClick = { onCopyWithFeedback("Username", info.username) },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                VetraIcons.Copy,
+                                contentDescription = stringResource(R.string.detail_copy),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                 }
@@ -215,7 +227,7 @@ internal fun EntryDetailPasskeyInfoCard(
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        TextButton(onClick = { showAdvanced = !showAdvanced }) {
+                        TextButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(stringResource(if (showAdvanced) R.string.detail_collapse else R.string.detail_expand))
                         }
                     }
@@ -224,49 +236,54 @@ internal fun EntryDetailPasskeyInfoCard(
                             val revealed = if (isScreenRecordingActive) null else revealedProtectedFields[field.key]
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(text = field.key, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     when {
-                                        field.isProtected && isScreenRecordingActive -> {
-                                            VetraMaskedSecretBox(maskText = "••••••••••••")
+                                        field.isProtected && isScreenRecordingActive -> VetraMaskedSecretBox(maskText = "••••••••••••")
+                                        field.isProtected -> VetraForceLtr {
+                                            Text(
+                                                text = revealed ?: "••••••••••••",
+                                                style = VetraSecretTypography.passwordMono,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
-                                        field.isProtected -> {
-                                            VetraForceLtr {
-                                                Text(
-                                                    text = revealed ?: "••••••••••••",
-                                                    style = VetraSecretTypography.passwordMono,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                        else -> {
-                                            VetraForceLtr {
-                                                SelectionContainer { Text(text = field.plainValue.orEmpty(), style = MaterialTheme.typography.bodySmall) }
-                                            }
+                                        else -> VetraForceLtr {
+                                            SelectionContainer { Text(text = field.plainValue.orEmpty(), style = MaterialTheme.typography.bodySmall) }
                                         }
                                     }
                                 }
                                 if (field.isProtected) {
-                                    FilledTonalIconButton(enabled = !isScreenRecordingActive, onClick = { onToggleRevealProtectedField(field.key) }) {
+                                    IconButton(
+                                        enabled = !isScreenRecordingActive,
+                                        onClick = { onToggleRevealProtectedField(field.key) },
+                                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                    ) {
                                         Icon(
-                                            imageVector = if (revealed != null) DetailVisibilityOffIcon else VetraActionIcons.Visibility,
+                                            imageVector = if (revealed != null) VetraActionIcons.VisibilityOff else VetraActionIcons.Visibility,
                                             contentDescription = stringResource(if (revealed == null) R.string.detail_reveal else R.string.detail_hide),
-                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
                                         )
                                     }
                                 }
-                                FilledTonalIconButton(
+                                IconButton(
                                     onClick = {
                                         if (field.isProtected) {
                                             if (revealed != null) onCopyWithFeedback(field.key, revealed) else onQuickCopyProtectedField(field.key)
                                         } else onCopyWithFeedback(field.key, field.plainValue.orEmpty())
                                     },
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                 ) {
-                                    Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy_field, field.key), modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        VetraIcons.Copy,
+                                        contentDescription = stringResource(R.string.detail_copy_field, field.key),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
                                 }
                             }
                         }

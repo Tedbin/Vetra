@@ -5,9 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,7 +82,7 @@ internal fun EntryDetailSpecialBlocksSection(
                 VetraConnectedCard(index = index, count = block.fields.size) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -113,7 +114,7 @@ internal fun EntryDetailSpecialBlocksSection(
                             }
                         }
                         if (field.isSensitive) {
-                            FilledTonalIconButton(
+                            IconButton(
                                 enabled = !isScreenRecordingActive,
                                 onClick = {
                                     if (protectedKey != null) {
@@ -126,22 +127,30 @@ internal fun EntryDetailSpecialBlocksSection(
                                         }
                                     }
                                 },
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                             ) {
                                 Icon(
-                                    imageVector = if (isRevealed) DetailVisibilityOffIcon else VetraActionIcons.Visibility,
+                                    imageVector = if (isRevealed) VetraActionIcons.VisibilityOff else VetraActionIcons.Visibility,
                                     contentDescription = stringResource(if (isRevealed) R.string.detail_hide else R.string.detail_reveal),
-                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
-                        if (!isScreenRecordingActive && isRevealed && displayValue.isNotBlank()) {
-                            FilledTonalIconButton(
+                        if (block.kind == SpecialReadonlyKind.BARCODE && !isScreenRecordingActive && isRevealed && displayValue.isNotBlank()) {
+                            IconButton(
                                 onClick = { onShowQr(DetailQrPayload(field.label, displayValue, preferredFormat)) },
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                             ) {
-                                Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_show_qr), modifier = Modifier.size(18.dp))
+                                Icon(
+                                    VetraIcons.QrCode,
+                                    contentDescription = stringResource(R.string.detail_show_qr),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                         }
-                        FilledTonalIconButton(
+                        IconButton(
                             onClick = {
                                 if (protectedKey != null) {
                                     onQuickCopyProtectedField(protectedKey)
@@ -149,8 +158,14 @@ internal fun EntryDetailSpecialBlocksSection(
                                     onCopyPlain(field.label, field.value)
                                 }
                             },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         ) {
-                            Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy_field, field.label), modifier = Modifier.size(18.dp))
+                            Icon(
+                                VetraIcons.Copy,
+                                contentDescription = stringResource(R.string.detail_copy_field, field.label),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                 }

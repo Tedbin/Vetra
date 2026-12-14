@@ -277,7 +277,7 @@ internal fun resolveVisibleEntryBlocks(
                 hasExistingTotp ||
                 hasTotpInput ||
                 block in explicitlyShown
-            EntryContentBlock.URLS -> hasUrls || block in explicitlyShown
+            EntryContentBlock.URLS -> kind == EntryKind.Login || hasUrls || block in explicitlyShown
             EntryContentBlock.NOTES -> kind == EntryKind.SecureNote || hasNotes || block in explicitlyShown
             EntryContentBlock.CUSTOM_FIELDS -> hasCustomFields || block in explicitlyShown
         }

@@ -22,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -42,14 +41,13 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
-import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
-import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
+import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
+import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
-import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
-import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -99,11 +97,13 @@ fun SteamGuardScreen(
                 ) {
                     Icon(VetraActionIcons.Sync, contentDescription = stringResource(R.string.steam_align_time), modifier = Modifier.size(20.dp))
                 }
-                Button(
-                    onClick = { haptics.segmentTick(); showBindDialog = true },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.steam_bind_action), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                if (state.accounts.isNotEmpty()) {
+                    Button(
+                        onClick = { haptics.segmentTick(); showBindDialog = true },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.steam_bind_action), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             },
         )
@@ -111,255 +111,247 @@ fun SteamGuardScreen(
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            VetraScreenRecordingBanner(
+                visible = isScreenRecordingActive,
+                message = stringResource(R.string.steam_screen_recording_banner),
+            )
 
-        VetraScreenRecordingBanner(
-            visible = isScreenRecordingActive,
-            message = stringResource(R.string.steam_screen_recording_banner),
-        )
-
-        state.statusMessage?.let { msg ->
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
-        }
-        state.errorMessage?.let { err ->
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = err,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
-        }
-
-        if (state.accounts.isEmpty()) {
-            VetraConnectedCard(
-                position = ConnectedCardPosition.Single,
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
-            ) {
-                Column(
+            state.statusMessage?.let { msg ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    VetraEmptyIllustration(kind = VetraEmptyIllustrationKind.EMPTY_AUTHENTICATOR)
                     Text(
-                        text = stringResource(R.string.steam_empty_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        text = stringResource(R.string.steam_empty_desc),
+                        text = msg,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Button(
-                        onClick = {
-                            haptics.confirm()
-                            showBindDialog = true
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.steam_bind_action),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
                 }
             }
-        } else {
-            val selected = state.accounts.firstOrNull { it.entryUuid == state.selectedEntryUuid }
-            val otp = selected?.let { state.codeByEntryUuid[it.entryUuid] }
+            state.errorMessage?.let { err ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = err,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item(key = "account_chips") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            if (state.accounts.isEmpty()) {
+                VetraConnectedCard(
+                    position = ConnectedCardPosition.Single,
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        state.accounts.forEach { acc ->
-                            FilterChip(
-                                selected = acc.entryUuid == state.selectedEntryUuid,
-                                onClick = {
-                                    haptics.segmentTick()
-                                    onEvent(SteamGuardEvent.SelectAccount(acc.entryUuid))
-                                },
-                                label = {
-                                    Text(
-                                        text = acc.accountName.ifBlank { acc.steamId },
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
+                        SteamEmptyShieldIllustration()
+                        Text(
+                            text = stringResource(R.string.steam_empty_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = stringResource(R.string.steam_empty_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Button(
+                            onClick = {
+                                haptics.confirm()
+                                showBindDialog = true
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.steam_bind_action),
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
                 }
+            } else {
+                val selected = state.accounts.firstOrNull { it.entryUuid == state.selectedEntryUuid }
+                val otp = selected?.let { state.codeByEntryUuid[it.entryUuid] }
 
-                if (selected != null) {
-                    item(key = "hero_card") {
-                        SteamTokenHeroCard(
-                            account = selected,
-                            otp = otp,
-                            timeOffsetSec = state.timeOffsetSec,
-                            theme = cardTheme,
-                            isScreenRecordingActive = isScreenRecordingActive,
-                            onSelectTheme = {
-                                haptics.segmentTick()
-                                cardTheme = it
-                            },
-                            onCopyCode = { code ->
-                                haptics.confirm()
-                                onCopyCode(code)
-                            },
-                        )
-                    }
-
-                    item(key = "action_buttons") {
-                        FlowRow(
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "account_chips") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            OutlinedButton(
-                                enabled = !state.isBusy,
-                                onClick = {
-                                    haptics.segmentTick()
-                                    pendingNetworkAction = PendingSteamNetworkAction.RefreshConfirmations
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.steam_confirmations),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            OutlinedButton(
-                                enabled = !state.isBusy,
-                                onClick = {
-                                    haptics.segmentTick()
-                                    showQrLoginDialog = true
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.steam_qr_login),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            OutlinedButton(
-                                enabled = !state.isBusy,
-                                onClick = {
-                                    haptics.segmentTick()
-                                    showTokenDialog = true
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.steam_tokens),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            OutlinedButton(
-                                enabled = !state.isBusy,
-                                onClick = {
-                                    haptics.segmentTick()
-                                    onExportMaFileClick(selected.entryUuid)
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.steam_export_mafile),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
+                            state.accounts.forEach { acc ->
+                                VetraFilterPill(
+                                    label = acc.accountName.ifBlank { acc.steamId },
+                                    selected = acc.entryUuid == state.selectedEntryUuid,
+                                    onClick = {
+                                        haptics.segmentTick()
+                                        onEvent(SteamGuardEvent.SelectAccount(acc.entryUuid))
+                                    },
                                 )
                             }
                         }
                     }
 
-                    item(key = "identity_and_recovery") {
-                        SteamIdentityAndRecoveryCard(
-                            steamIdRaw = selected.steamId,
-                            revealedRecoveryCode = if (state.recoveryCodeMasked) null else state.revealedRecoveryCode,
-                            isScreenRecordingActive = isScreenRecordingActive,
-                            onCopyValue = { value ->
+                    if (selected != null) {
+                        item(key = "hero_card") {
+                            SteamTokenHeroCard(
+                                account = selected,
+                                otp = otp,
+                                timeOffsetSec = state.timeOffsetSec,
+                                theme = cardTheme,
+                                isScreenRecordingActive = isScreenRecordingActive,
+                                onSelectTheme = {
+                                    haptics.segmentTick()
+                                    cardTheme = it
+                                },
+                                onCopyCode = { code ->
+                                    haptics.confirm()
+                                    onCopyCode(code)
+                                },
+                            )
+                        }
+
+                        item(key = "action_buttons") {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                OutlinedButton(
+                                    enabled = !state.isBusy,
+                                    onClick = {
+                                        haptics.segmentTick()
+                                        pendingNetworkAction = PendingSteamNetworkAction.RefreshConfirmations
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.steam_confirmations),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                OutlinedButton(
+                                    enabled = !state.isBusy,
+                                    onClick = {
+                                        haptics.segmentTick()
+                                        showQrLoginDialog = true
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.steam_qr_login),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                OutlinedButton(
+                                    enabled = !state.isBusy,
+                                    onClick = {
+                                        haptics.segmentTick()
+                                        showTokenDialog = true
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.steam_tokens),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                OutlinedButton(
+                                    enabled = !state.isBusy,
+                                    onClick = {
+                                        haptics.segmentTick()
+                                        onExportMaFileClick(selected.entryUuid)
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.steam_export_mafile),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        item(key = "identity_and_recovery") {
+                            SteamIdentityAndRecoveryCard(
+                                steamIdRaw = selected.steamId,
+                                revealedRecoveryCode = if (state.recoveryCodeMasked) null else state.revealedRecoveryCode,
+                                isScreenRecordingActive = isScreenRecordingActive,
+                                onCopyValue = { value ->
+                                    haptics.confirm()
+                                    onCopyCode(value)
+                                },
+                                onRequestRevealRecoveryCode = {
+                                    haptics.segmentTick()
+                                    showRecoveryConfirmDialog = true
+                                },
+                                onHideRecoveryCode = {
+                                    haptics.segmentTick()
+                                    onEvent(SteamGuardEvent.HideRecoveryCode)
+                                },
+                            )
+                        }
+                    }
+
+                    if (state.confirmations.isNotEmpty()) {
+                        item(key = "confirmations_header") {
+                            Text(
+                                text = stringResource(R.string.steam_confirmations_section, state.confirmations.size),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+
+                    itemsIndexed(state.confirmations, key = { _, item -> item.id }) { idx, item ->
+                        SteamConfirmationCard(
+                            index = idx,
+                            count = state.confirmations.size,
+                            item = item,
+                            isBusy = state.isBusy,
+                            onReject = {
+                                haptics.reject()
+                                pendingNetworkAction =
+                                    PendingSteamNetworkAction.RespondConfirmation(item, allow = false)
+                            },
+                            onAllow = {
                                 haptics.confirm()
-                                onCopyCode(value)
-                            },
-                            onRequestRevealRecoveryCode = {
-                                haptics.segmentTick()
-                                showRecoveryConfirmDialog = true
-                            },
-                            onHideRecoveryCode = {
-                                haptics.segmentTick()
-                                onEvent(SteamGuardEvent.HideRecoveryCode)
+                                pendingNetworkAction =
+                                    PendingSteamNetworkAction.RespondConfirmation(item, allow = true)
                             },
                         )
                     }
-                }
 
-                if (state.confirmations.isNotEmpty()) {
-                    item(key = "confirmations_header") {
-                        Text(
-                            text = stringResource(R.string.steam_confirmations_section, state.confirmations.size),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                    item(key = "bottom_spacer") {
+                        Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding))
                     }
-                }
-
-                itemsIndexed(state.confirmations, key = { _, item -> item.id }) { idx, item ->
-                    SteamConfirmationCard(
-                        index = idx,
-                        count = state.confirmations.size,
-                        item = item,
-                        isBusy = state.isBusy,
-                        onReject = {
-                            haptics.reject()
-                            pendingNetworkAction =
-                                PendingSteamNetworkAction.RespondConfirmation(item, allow = false)
-                        },
-                        onAllow = {
-                            haptics.confirm()
-                            pendingNetworkAction =
-                                PendingSteamNetworkAction.RespondConfirmation(item, allow = true)
-                        },
-                    )
-                }
-
-                item(key = "bottom_spacer") {
-                    Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding))
                 }
             }
-        }
         }
     }
 

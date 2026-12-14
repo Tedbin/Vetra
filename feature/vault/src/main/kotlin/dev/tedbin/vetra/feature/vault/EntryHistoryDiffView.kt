@@ -8,13 +8,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
@@ -53,10 +54,6 @@ internal const val MASKED_SECRET_BULLETS = "••••••••"
 private const val KDBX4_EPOCH_OFFSET_SEC = 62_135_596_800L
 private const val UNIX_MILLIS_THRESHOLD = 100_000_000_000L
 
-/**
- * Normalizes a raw history timestamp into Unix epoch seconds, defending against
- * millisecond timestamps and unshifted KDBX4 `0001-01-01`-based second offsets.
- */
 internal fun normalizeHistoryTimelineEpochSec(rawTimestamp: Long): Long = when {
     rawTimestamp <= 0L -> 0L
     rawTimestamp >= UNIX_MILLIS_THRESHOLD -> rawTimestamp / 1_000L
@@ -64,10 +61,6 @@ internal fun normalizeHistoryTimelineEpochSec(rawTimestamp: Long): Long = when {
     else -> rawTimestamp
 }
 
-/**
- * Orders history snapshot timestamps newest-first while preserving each raw value
- * so Rust-side `getHistoryEntryDetail` / `restoreHistoryVersion` lookups match verbatim.
- */
 internal fun orderHistoryTimelineTimestamps(timestamps: List<Long>): List<Long> =
     timestamps.sortedByDescending { normalizeHistoryTimelineEpochSec(it) }
 
@@ -231,24 +224,43 @@ internal fun EntryHistoryTimelineSection(
         orderHistoryTimelineTimestamps(detail.historyTimestampsEpochSec)
     }
     val totalVersions = orderedTimestamps.size
+    val cardCount = if (expanded) totalVersions + 1 else 1
 
-    VetraConnectedCardGroup(
-        title = "${stringResource(R.string.history_timeline_title)} ($totalVersions)",
-        headerTrailing = {
-            IconButton(onClick = { expanded = !expanded }) {
+    VetraConnectedCardGroup {
+        VetraConnectedCard(
+            position = if (expanded) ConnectedCardPosition.First else ConnectedCardPosition.Single,
+            onClick = { expanded = !expanded },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = VetraExtraIcons.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = "${stringResource(R.string.history_timeline_title)} ($totalVersions)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
                 Icon(
                     imageVector = if (expanded) VetraExtraIcons.ExpandLess else VetraExtraIcons.ExpandMore,
                     contentDescription = stringResource(if (expanded) R.string.detail_collapse else R.string.detail_expand),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
             }
-        },
-    ) {
+        }
         if (!expanded) return@VetraConnectedCardGroup
         orderedTimestamps.forEachIndexed { index, ts ->
             val versionNumber = totalVersions - index
             val isSelected = previewingHistory?.timestampEpochSec == ts
-            VetraConnectedCard(index = index, count = totalVersions) {
+            VetraConnectedCard(index = index + 1, count = cardCount) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -281,12 +293,16 @@ internal fun EntryHistoryTimelineSection(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(enabled = !isBusy, onClick = { if (isSelected) onDismissPreview() else onPreviewHistory(ts) }) {
+                        TextButton(
+                            enabled = !isBusy,
+                            onClick = { if (isSelected) onDismissPreview() else onPreviewHistory(ts) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
                             Text(stringResource(if (isSelected) R.string.history_hide_diff_action else R.string.history_compare_action))
                         }
                     }
 
-                    if (isSelected && previewingHistory != null) {
+                    if (isSelected) {
                         val diffs = remember(previewingHistory, detail, revealedHistoryPassword, revealedCurrentPassword, historyPasswordChanged, effectiveReveal) {
                             computeHistoryFieldDiffs(
                                 oldEntry = previewingHistory,
@@ -306,7 +322,7 @@ internal fun EntryHistoryTimelineSection(
                             } else {
                                 TextButton(onClick = { revealSensitiveDiff = !revealSensitiveDiff; onToggleRevealHistoryPassword(ts) }) {
                                     Icon(
-                                        imageVector = if (effectiveReveal) DetailVisibilityOffIcon else VetraActionIcons.Visibility,
+                                        imageVector = if (effectiveReveal) VetraActionIcons.VisibilityOff else VetraActionIcons.Visibility,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -338,10 +354,10 @@ internal fun EntryHistoryTimelineSection(
 
                         if (!isReadOnly) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Button(enabled = !isBusy, onClick = { onRestoreHistory(ts) }) {
+                                Button(enabled = !isBusy, onClick = { onRestoreHistory(ts) }, modifier = Modifier.heightIn(min = 48.dp)) {
                                     Text(stringResource(R.string.history_rollback_action))
                                 }
-                                OutlinedButton(enabled = !isBusy, onClick = { onSaveAsNewEntry(ts) }) {
+                                OutlinedButton(enabled = !isBusy, onClick = { onSaveAsNewEntry(ts) }, modifier = Modifier.heightIn(min = 48.dp)) {
                                     Text(stringResource(R.string.history_save_as_new))
                                 }
                             }

@@ -4,10 +4,10 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,11 +15,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,9 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.focus.onFocusEvent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
@@ -50,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
-import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
@@ -59,6 +60,39 @@ import kotlinx.coroutines.launch
 
 private val DRAG_UNIFIED_CORNER_RADIUS = 20.dp
 private const val NON_DRAGGING_DIM_ALPHA = 0.78f
+
+/**
+ * Self-contained Material Rounded DragHandle 24dp vector icon (two horizontal rounded bars),
+ * cleanly visually distinct from expand/collapse chevrons without pulling material-icons-extended.
+ */
+private val EntryDragHandleIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "DragHandle",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(5f, 9f)
+            horizontalLineTo(19f)
+            curveTo(19.55f, 9f, 20f, 9.45f, 20f, 10f)
+            curveTo(20f, 10.55f, 19.55f, 11f, 19f, 11f)
+            horizontalLineTo(5f)
+            curveTo(4.45f, 11f, 4f, 10.55f, 4f, 10f)
+            curveTo(4f, 9.45f, 4.45f, 9f, 5f, 9f)
+            close()
+            moveTo(5f, 13f)
+            horizontalLineTo(19f)
+            curveTo(19.55f, 13f, 20f, 13.45f, 20f, 14f)
+            curveTo(20f, 14.55f, 19.55f, 15f, 19f, 15f)
+            horizontalLineTo(5f)
+            curveTo(4.45f, 15f, 4f, 14.55f, 4f, 14f)
+            curveTo(4f, 13.45f, 4.45f, 13f, 5f, 13f)
+            close()
+        }
+    }.build()
+}
 
 /**
  * Automatically brings focused form inputs into view above the software keyboard.
@@ -90,15 +124,16 @@ internal fun EntryContentBlock.labelRes(): Int = when (this) {
 /**
  * M3E connected card stream with continuous multi-slot long-press drag reordering
  * (`key(block)` + `rememberUpdatedState` + `.pointerInput(block)`), animated 20dp
- * unified drag corners, non-dragging dim focus (`0.78f`), drag handle, and >=48dp a11y controls.
+ * unified drag corners, lifted shadow elevation, non-dragging dim focus (`0.78f`),
+ * and trailing DragHandle (completely eliminating ^/v arrow ambiguity with collapse chevrons).
  */
 @Composable
 internal fun EntryEditReorderableBlocksList(
     visibleBlocks: List<EntryContentBlock>,
     enabled: Boolean,
     onReorderVisible: (fromVisibleIndex: Int, toVisibleIndex: Int) -> Unit,
-    onMoveUp: (EntryContentBlock) -> Unit,
-    onMoveDown: (EntryContentBlock) -> Unit,
+    onMoveUp: (EntryContentBlock) -> Unit = {},
+    onMoveDown: (EntryContentBlock) -> Unit = {},
     blockContent: @Composable ColumnScope.(EntryContentBlock) -> Unit,
 ) {
     val haptics = rememberVetraHaptics()
@@ -119,7 +154,7 @@ internal fun EntryEditReorderableBlocksList(
         headerTrailing = {
             if (canReorder) {
                 Text(
-                    text = stringResource(R.string.edit_blocks_reorder_hint),
+                    text = stringResource(R.string.edit_drag_to_reorder),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -251,16 +286,6 @@ internal fun EntryEditReorderableBlocksList(
                             title = stringResource(block.labelRes()),
                             showDragHandle = canReorder && enabled,
                             isDragging = isDragging,
-                            canMoveUp = enabled && index > 0,
-                            canMoveDown = enabled && index < visibleBlocks.lastIndex,
-                            onMoveUp = {
-                                haptics.segmentTick()
-                                onMoveUp(block)
-                            },
-                            onMoveDown = {
-                                haptics.segmentTick()
-                                onMoveDown(block)
-                            },
                         )
                         blockContent(block)
                     }
@@ -275,22 +300,13 @@ private fun EntryEditBlockHeader(
     title: String,
     showDragHandle: Boolean,
     isDragging: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
 ) {
+    val dragDesc = stringResource(R.string.edit_drag_to_reorder)
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (showDragHandle) {
-            EntryBlockDragHandle(
-                tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                contentDescription = stringResource(R.string.edit_blocks_reorder_hint),
-            )
-        }
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
@@ -298,48 +314,20 @@ private fun EntryEditBlockHeader(
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = onMoveUp,
-                enabled = canMoveUp,
+        if (showDragHandle) {
+            Box(
+                modifier = Modifier
+                    .sizeIn(minWidth = 40.dp, minHeight = 36.dp)
+                    .semantics { contentDescription = dragDesc },
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = VetraExtraIcons.ExpandLess,
-                    contentDescription = stringResource(R.string.edit_block_move_up),
-                    modifier = Modifier.size(20.dp),
+                    imageVector = EntryDragHandleIcon,
+                    contentDescription = null,
+                    tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
                 )
             }
-            IconButton(
-                onClick = onMoveDown,
-                enabled = canMoveDown,
-            ) {
-                Icon(
-                    imageVector = VetraExtraIcons.ExpandMore,
-                    contentDescription = stringResource(R.string.edit_block_move_down),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun EntryBlockDragHandle(
-    tint: Color,
-    contentDescription: String,
-) {
-    Canvas(
-        modifier = Modifier
-            .size(width = 16.dp, height = 20.dp)
-            .semantics { this.contentDescription = contentDescription },
-    ) {
-        val radius = 1.6.dp.toPx()
-        val colLeft = size.width * 0.32f
-        val colRight = size.width * 0.68f
-        val rows = floatArrayOf(size.height * 0.2f, size.height * 0.5f, size.height * 0.8f)
-        rows.forEach { y ->
-            drawCircle(color = tint, radius = radius, center = Offset(colLeft, y))
-            drawCircle(color = tint, radius = radius, center = Offset(colRight, y))
         }
     }
 }

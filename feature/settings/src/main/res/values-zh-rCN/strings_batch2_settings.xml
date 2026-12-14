@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_search_action">搜索设置</string>
+    <string name="settings_biometric_sheet_desc">管理当前密码库的硬件级生物识别解锁。</string>
+</resources>

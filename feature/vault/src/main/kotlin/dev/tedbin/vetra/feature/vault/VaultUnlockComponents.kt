@@ -1,6 +1,7 @@
 package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -33,7 +35,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,16 +49,123 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
+import dev.tedbin.vetra.core.designsystem.LocalVetraOledPureBlack
+import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraCrystalShieldEmblem
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
-import dev.tedbin.vetra.core.designsystem.VetraSettingsActionRow
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.contentEqualsConstantTime
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
+
+internal fun shouldShowRecentVaultSwitcher(orderedRecent: List<RecentVaultItem>): Boolean =
+    orderedRecent.size > 1
+
+@Composable
+internal fun VaultUnlockAmbientEmblem(modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val policy = LocalVetraVisualPolicy.current
+    val isDark = scheme.background.luminance() < 0.5f
+    val isOled = LocalVetraOledPureBlack.current || policy.isOledPureBlack
+    val primaryGlow = scheme.primary.copy(
+        alpha = when {
+            policy.isSolidSurfaceForced -> 0f
+            isOled -> 0.16f
+            isDark -> 0.22f
+            else -> 0.16f
+        },
+    )
+    val tertiaryGlow = scheme.tertiary.copy(
+        alpha = when {
+            policy.isSolidSurfaceForced -> 0f
+            isOled -> 0.10f
+            isDark -> 0.14f
+            else -> 0.11f
+        },
+    )
+
+    Box(
+        modifier = modifier
+            .size(116.dp)
+            .drawBehind {
+                if (primaryGlow.alpha > 0f) {
+                    val r = size.minDimension * 0.52f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(primaryGlow, Color.Transparent),
+                            center = Offset(size.width * 0.44f, size.height * 0.48f),
+                            radius = r,
+                        ),
+                        radius = r,
+                        center = Offset(size.width * 0.44f, size.height * 0.48f),
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(tertiaryGlow, Color.Transparent),
+                            center = Offset(size.width * 0.60f, size.height * 0.54f),
+                            radius = r * 0.85f,
+                        ),
+                        radius = r * 0.85f,
+                        center = Offset(size.width * 0.60f, size.height * 0.54f),
+                    )
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        VetraCrystalShieldEmblem(size = 66.dp)
+    }
+}
+
+@Composable
+internal fun VaultUnlockBiometricHero(
+    enabled: Boolean,
+    onUnlockWithBiometric: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(84.dp)
+                .clip(CircleShape)
+                .background(scheme.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = scheme.primaryContainer,
+                contentColor = scheme.onPrimaryContainer,
+                border = BorderStroke(1.2.dp, scheme.primary.copy(alpha = 0.45f)),
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onUnlockWithBiometric),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = VetraActionIcons.Fingerprint,
+                        contentDescription = stringResource(R.string.unlock_biometric_hero),
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+            }
+        }
+        Text(
+            text = stringResource(R.string.unlock_biometric_hero),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.primary,
+        )
+    }
+}
 
 @Composable
 internal fun RecentVaultQuickSwitcherCard(
@@ -98,25 +213,25 @@ internal fun RecentVaultQuickSwitcherCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                    Icon(
-                        imageVector = VetraIcons.Vault,
-                        contentDescription = null,
-                        tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = item.displayName,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (item.isSafBacked) "SAF" else "LOCAL",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
+                        Icon(
+                            imageVector = VetraIcons.Vault,
+                            contentDescription = null,
+                            tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = item.displayName,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (item.isSafBacked) "SAF" else "LOCAL",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -131,28 +246,59 @@ internal fun VaultUnlockSecondaryActionsCard(
     onCreateNewVaultClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    Row(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        VetraConnectedCard(
-            position = ConnectedCardPosition.First,
+        UnlockSecondaryActionPill(
+            icon = VetraIcons.Folder,
+            label = stringResource(R.string.unlock_open_external),
             enabled = enabled,
             onClick = onPickVaultFile,
-        ) {
-            VetraSettingsActionRow(
-                icon = VetraIcons.Folder,
-                title = stringResource(R.string.unlock_open_external),
-            )
-        }
-        VetraConnectedCard(
-            position = ConnectedCardPosition.Last,
+            modifier = Modifier.weight(1f),
+        )
+        UnlockSecondaryActionPill(
+            icon = VetraIcons.Add,
+            label = stringResource(R.string.unlock_create_new),
             enabled = enabled,
             onClick = onCreateNewVaultClick,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun UnlockSecondaryActionPill(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = scheme.surfaceContainerLow.copy(alpha = 0.78f),
+        contentColor = scheme.onSurfaceVariant,
+        border = VetraM3eTokens.cardBorderStroke() ?: BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+        tonalElevation = 0.dp,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            VetraSettingsActionRow(
-                icon = VetraIcons.Add,
-                title = stringResource(R.string.unlock_create_new),
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

@@ -35,8 +35,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
-import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSectionHeader
@@ -47,7 +45,6 @@ import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.Argon2BenchmarkReport
 import dev.tedbin.vetra.core.model.KdfPreset
-import dev.tedbin.vetra.core.session.HardwareKeystoreTier
 import dev.tedbin.vetra.core.session.contentEqualsConstantTime
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import kotlinx.coroutines.Dispatchers
@@ -116,57 +113,14 @@ internal fun SettingsSecuritySection(
 ) {
     var showRekeySheet by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
-    val ext = LocalVetraExtendedColors.current
-    val canTapEnroll = !state.isBusy && state.biometricHardwareAvailable
-    val hasHwKeystore = state.hardwareKeystoreTier != HardwareKeystoreTier.UNAVAILABLE
-    val tierColor = if (hasHwKeystore) ext.hardwareBadgeContainer else cs.surfaceVariant
-    val tierContentColor = if (hasHwKeystore) ext.hardwareBadgeContent else cs.onSurfaceVariant
 
     VetraSectionHeader(stringResource(R.string.settings_section_security))
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        VetraSegmentedCard(index = 0, count = 4) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    VetraIconBadge(icon = VetraActionIcons.Fingerprint)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.settings_biometric_title), style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = when {
-                                state.hasBiometricEnrolled -> stringResource(R.string.settings_biometric_enrolled, state.activeVaultName)
-                                state.biometricHardwareAvailable && !state.biometricSystemEnrolled -> stringResource(R.string.settings_biometric_system_unenrolled)
-                                else -> stringResource(R.string.settings_biometric_not_enrolled)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
-                        )
-                    }
-                    val tierLabel = when (state.hardwareKeystoreTier) {
-                        HardwareKeystoreTier.STRONG_BOX -> stringResource(R.string.settings_biometric_tier_strongbox)
-                        HardwareKeystoreTier.TEE -> stringResource(R.string.settings_biometric_tier_tee)
-                        HardwareKeystoreTier.UNAVAILABLE -> stringResource(R.string.settings_biometric_tier_unavailable)
-                    }
-                    VetraStatusPill(text = tierLabel, containerColor = tierColor, contentColor = tierContentColor)
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = canTapEnroll, onClick = onEnrollBiometric) {
-                        Text(
-                            stringResource(
-                                when {
-                                    state.hasBiometricEnrolled -> R.string.settings_biometric_reenroll
-                                    !state.biometricSystemEnrolled && state.biometricHardwareAvailable -> R.string.settings_biometric_open_system
-                                    else -> R.string.settings_biometric_enroll
-                                },
-                            ),
-                        )
-                    }
-                    if (state.hasBiometricEnrolled) {
-                        OutlinedButton(enabled = !state.isBusy, onClick = onDisableBiometric) {
-                            Text(stringResource(R.string.settings_biometric_disable))
-                        }
-                    }
-                }
-            }
-        }
+        SettingsBiometricCompactRow(
+            state = state,
+            onEnrollBiometric = onEnrollBiometric,
+            onDisableBiometric = onDisableBiometric,
+        )
 
         val captureEnabled = state.screenCaptureProtectionEnabled
         VetraSegmentedCard(index = 1, count = 4, onClick = { onScreenCaptureProtectionChanged(!captureEnabled) }) {

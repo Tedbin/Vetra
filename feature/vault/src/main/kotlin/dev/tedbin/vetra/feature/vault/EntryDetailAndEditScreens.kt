@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -40,7 +41,6 @@ import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.WindowInsets
 
 @Composable
 fun EntryDetailScreen(
@@ -75,6 +75,7 @@ fun EntryDetailScreen(
 
     val undoLabel = stringResource(R.string.delete_undo_action)
     val trashedMsg = stringResource(R.string.delete_trashed_snackbar, detail?.summary?.title.orEmpty())
+    val canMoveGroup = remember(state.groups) { state.groups.count { !it.isRecycleBin } > 1 }
 
     fun triggerCopyWithFeedback(label: String, value: String) {
         if (value.isEmpty()) return
@@ -108,10 +109,11 @@ fun EntryDetailScreen(
         topBar = {
             Column {
                 EntryDetailTopBar(
-                    title = detail?.summary?.title.orEmpty(),
+                    title = detail?.let { resolveEntryDisplayTitle(it.summary, stringResource(R.string.vault_entry_untitled)) }.orEmpty(),
                     showActions = detail != null && !state.isReadOnlyLegacyKdbx3,
                     isFavorite = detail?.summary?.isFavorite == true,
                     isInRecycleBin = state.isInRecycleBin,
+                    canMoveGroup = canMoveGroup,
                     isBusy = state.isBusy,
                     onBackClick = onBackClick,
                     onToggleFavorite = {
@@ -119,6 +121,7 @@ fun EntryDetailScreen(
                         onEvent(EntryDetailEvent.ToggleFavorite)
                     },
                     onEditClick = { detail?.let { onEditClick(it.summary.uuid) } },
+                    onMoveGroupClick = { showMoveGroupDialog = true },
                     onDeleteClick = {
                         haptics.reject()
                         if (state.isInRecycleBin) {
@@ -209,12 +212,10 @@ fun EntryDetailScreen(
                     isBusy = state.isBusy,
                     isReadOnly = state.isReadOnlyLegacyKdbx3,
                     isInRecycleBin = state.isInRecycleBin,
-                    canMoveGroup = state.groups.count { !it.isRecycleBin } > 1,
                     onRestoreClick = {
                         haptics.confirm()
                         onEvent(EntryDetailEvent.RestoreFromRecycleBin)
                     },
-                    onMoveGroupClick = { showMoveGroupDialog = true },
                 )
             }
 
@@ -225,7 +226,15 @@ fun EntryDetailScreen(
             val blockOrder = remember(detail.customFields, kind) {
                 parseBlockOrder(detail.customFields, kind)
             }
-            val urls = remember(detail.summary.urls, detail.customFields) { collectEntryDetailUrls(detail.summary.urls, detail.customFields) }
+            val urls = remember(detail.summary.urls, detail.customFields) {
+                collectEntryDetailUrls(detail.summary.urls, detail.customFields)
+            }
+            val mergesHttpUrlsIntoCredentials = kind != EntryKind.BankCard &&
+                kind != EntryKind.IdentityDoc &&
+                kind != EntryKind.SecureNote
+            val (facetUrls, httpUrls) = remember(urls) {
+                urls.partition { EntryFacetAppResolver.isFacetUri(it) }
+            }
 
             blockOrder.forEach { blockId ->
                 when (blockId) {
@@ -265,6 +274,7 @@ fun EntryDetailScreen(
                                 username = detail.username,
                                 revealedPassword = state.revealedPassword,
                                 passwordStrengthTier = state.passwordStrengthTier,
+                                inlineUrls = httpUrls,
                                 isScreenRecordingActive = isScreenRecordingActive,
                                 onToggleRevealPassword = { onEvent(EntryDetailEvent.ToggleRevealPassword) },
                                 onCopyUsername = { triggerCopyWithFeedback("Username", detail.username) },
@@ -276,6 +286,7 @@ fun EntryDetailScreen(
                                         onEvent(EntryDetailEvent.QuickCopyPassword(::triggerCopyWithFeedback))
                                     }
                                 },
+                                onCopyUrl = { url -> triggerCopyWithFeedback("URL", url) },
                                 onShowQr = { activeQrPayload = it },
                             )
                         }
@@ -300,11 +311,10 @@ fun EntryDetailScreen(
                     }
 
                     EntryDetailBlockId.URLS -> {
+                        val remainingUrls = if (mergesHttpUrlsIntoCredentials) facetUrls else urls
                         EntryDetailUrlsCard(
-                            urls = urls,
-                            isScreenRecordingActive = isScreenRecordingActive,
+                            urls = remainingUrls,
                             onCopyUrl = { url -> triggerCopyWithFeedback("URL", url) },
-                            onShowQr = { activeQrPayload = it },
                         )
                     }
 
@@ -337,10 +347,10 @@ fun EntryDetailScreen(
                             detail = detail,
                             revealedProtectedFields = state.revealedProtectedFields,
                             isScreenRecordingActive = isScreenRecordingActive,
+                            hasParsedTotp = state.otpSnapshot != null || detail.summary.hasTotp,
                             excludedKeys = consumedSpecialKeys,
                             onEvent = onEvent,
                             onCopyWithFeedback = ::triggerCopyWithFeedback,
-                            onShowQr = { activeQrPayload = it },
                         )
                     }
 

@@ -10,16 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,99 +28,38 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
-import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
+import dev.tedbin.vetra.core.designsystem.VetraGroupedFieldRow
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
-import dev.tedbin.vetra.core.designsystem.VetraOtpCountdownRing
-import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
 import dev.tedbin.vetra.core.designsystem.VetraPasswordIndexGrid
 import dev.tedbin.vetra.core.designsystem.VetraPasswordStrengthBadge
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
-import dev.tedbin.vetra.core.designsystem.formatOtpCode
 import dev.tedbin.vetra.core.designsystem.rememberGroupedHighlightedPassword
 import dev.tedbin.vetra.core.model.CustomFieldMeta
-import dev.tedbin.vetra.core.model.OtpCodeSnapshot
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun EntryDetailTopBar(
-    title: String,
-    showActions: Boolean,
-    isFavorite: Boolean,
-    isInRecycleBin: Boolean,
-    isBusy: Boolean,
-    onBackClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onEditClick: () -> Unit,
-    onDeleteClick: () -> Unit,
-) {
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        navigationIcon = {
-            FilledTonalIconButton(onClick = onBackClick, modifier = Modifier.padding(start = 8.dp)) {
-                Icon(VetraIcons.Back, contentDescription = stringResource(R.string.detail_back))
-            }
-        },
-        title = { Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        actions = {
-            if (showActions) {
-                Row(modifier = Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilledTonalIconButton(
-                        enabled = !isBusy,
-                        onClick = onToggleFavorite,
-                        colors = if (isFavorite) {
-                            IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        } else IconButtonDefaults.filledTonalIconButtonColors(),
-                    ) {
-                        Icon(VetraIcons.Star, contentDescription = stringResource(R.string.detail_toggle_favorite), modifier = Modifier.size(20.dp))
-                    }
-                    FilledTonalIconButton(onClick = onEditClick) {
-                        Icon(VetraActionIcons.Edit, contentDescription = stringResource(R.string.detail_edit), modifier = Modifier.size(20.dp))
-                    }
-                    FilledTonalIconButton(
-                        enabled = !isBusy,
-                        onClick = onDeleteClick,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = VetraActionIcons.Delete,
-                            contentDescription = stringResource(if (isInRecycleBin) R.string.detail_delete_forever else R.string.detail_delete),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-            }
-        },
-    )
-}
 
 @Composable
 internal fun EntryDetailCredentialsGroup(
     username: String,
     revealedPassword: String?,
     passwordStrengthTier: Int?,
+    inlineUrls: List<String> = emptyList(),
     isScreenRecordingActive: Boolean,
     onToggleRevealPassword: () -> Unit,
     onCopyUsername: () -> Unit,
     onCopyPassword: () -> Unit,
+    onCopyUrl: (String) -> Unit = {},
     onShowQr: (DetailQrPayload) -> Unit,
 ) {
+    val context = LocalContext.current
     val hasUsername = username.isNotBlank()
-    val cardCount = if (hasUsername) 2 else 1
+    val revealed = if (isScreenRecordingActive) null else revealedPassword
     var showIndexGrid by remember { mutableStateOf(false) }
 
     LaunchedEffect(isScreenRecordingActive, revealedPassword) {
@@ -132,87 +69,104 @@ internal fun EntryDetailCredentialsGroup(
     }
 
     VetraConnectedCardGroup(title = stringResource(R.string.detail_section_credentials)) {
-        if (hasUsername) {
-            VetraConnectedCard(index = 0, count = cardCount) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(text = stringResource(R.string.detail_username), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        SelectionContainer { Text(text = username, style = MaterialTheme.typography.bodyLarge) }
-                    }
-                    if (!isScreenRecordingActive) {
-                        FilledTonalIconButton(onClick = { onShowQr(DetailQrPayload("Username", username)) }) {
-                            Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_show_qr), modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    FilledTonalIconButton(onClick = onCopyUsername) {
-                        Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
-                    }
-                }
+        VetraConnectedCard(
+            position = ConnectedCardPosition.Single,
+            contentPadding = PaddingValues(vertical = 4.dp),
+        ) {
+            if (hasUsername) {
+                VetraGroupedFieldRow(
+                    label = stringResource(R.string.detail_username),
+                    value = username,
+                    leadingIcon = VetraActionIcons.Badge,
+                    forceLtrValue = true,
+                    showBottomDivider = true,
+                    onRowClick = onCopyUsername,
+                    trailingActionIcon = VetraIcons.Copy,
+                    trailingActionContentDescription = stringResource(R.string.detail_copy),
+                    onTrailingActionClick = onCopyUsername,
+                )
             }
-        }
-        VetraConnectedCard(index = if (hasUsername) 1 else 0, count = cardCount) {
-            val revealed = if (isScreenRecordingActive) null else revealedPassword
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(text = stringResource(R.string.detail_password), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            passwordStrengthTier?.let { tier ->
-                                val res = when (tier) {
-                                    0 -> R.string.strength_weak
-                                    1 -> R.string.strength_fair
-                                    2 -> R.string.strength_good
-                                    else -> R.string.strength_strong
-                                }
-                                VetraPasswordStrengthBadge(label = stringResource(res), tier = tier)
+
+            VetraGroupedFieldRow(
+                label = stringResource(R.string.detail_password),
+                value = "",
+                leadingIcon = VetraIcons.Key,
+                showBottomDivider = inlineUrls.isNotEmpty() && (isScreenRecordingActive || revealed.isNullOrEmpty()),
+                onRowClick = onCopyPassword,
+                valueContent = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        passwordStrengthTier?.let { tier ->
+                            val res = when (tier) {
+                                0 -> R.string.strength_weak
+                                1 -> R.string.strength_fair
+                                2 -> R.string.strength_good
+                                else -> R.string.strength_strong
                             }
+                            VetraPasswordStrengthBadge(label = stringResource(res), tier = tier)
                         }
                         when {
-                            isScreenRecordingActive -> {
-                                VetraMaskedSecretBox(maskText = "••••••••••••")
+                            isScreenRecordingActive -> VetraMaskedSecretBox(maskText = "••••••••••••")
+                            revealed == null -> VetraForceLtr {
+                                Text(text = "••••••••••••", style = VetraSecretTypography.passwordMono)
                             }
-                            revealed == null -> {
-                                VetraForceLtr {
-                                    Text(text = "••••••••••••", style = VetraSecretTypography.passwordMono)
-                                }
-                            }
-                            else -> {
-                                VetraForceLtr {
-                                    SelectionContainer {
-                                        Text(
-                                            text = rememberGroupedHighlightedPassword(revealed),
-                                            style = VetraSecretTypography.passwordMono,
-                                        )
-                                    }
+                            else -> VetraForceLtr {
+                                SelectionContainer {
+                                    Text(
+                                        text = rememberGroupedHighlightedPassword(revealed),
+                                        style = VetraSecretTypography.passwordMono,
+                                    )
                                 }
                             }
                         }
                     }
-                    FilledTonalIconButton(enabled = !isScreenRecordingActive, onClick = onToggleRevealPassword) {
+                },
+                trailingContent = {
+                    IconButton(
+                        enabled = !isScreenRecordingActive,
+                        onClick = onToggleRevealPassword,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
                         Icon(
-                            imageVector = if (revealed != null) DetailVisibilityOffIcon else VetraActionIcons.Visibility,
+                            imageVector = if (revealed != null) VetraActionIcons.VisibilityOff else VetraActionIcons.Visibility,
                             contentDescription = stringResource(if (revealed == null) R.string.detail_reveal else R.string.detail_hide),
-                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                     if (!isScreenRecordingActive && !revealed.isNullOrEmpty()) {
-                        FilledTonalIconButton(onClick = { onShowQr(DetailQrPayload("Password", revealed)) }) {
-                            Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_show_qr), modifier = Modifier.size(18.dp))
+                        IconButton(
+                            onClick = { onShowQr(DetailQrPayload("Password", revealed)) },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = VetraIcons.QrCode,
+                                contentDescription = stringResource(R.string.detail_show_qr),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
-                    FilledTonalIconButton(onClick = onCopyPassword) {
-                        Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_blind_copy_password), modifier = Modifier.size(18.dp))
+                    IconButton(
+                        onClick = onCopyPassword,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = VetraIcons.Copy,
+                            contentDescription = stringResource(R.string.detail_blind_copy_password),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
-                }
-                if (!isScreenRecordingActive && !revealed.isNullOrEmpty()) {
+                },
+            )
+
+            if (!isScreenRecordingActive && !revealed.isNullOrEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 12.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
@@ -228,7 +182,9 @@ internal fun EntryDetailCredentialsGroup(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = stringResource(if (showIndexGrid) R.string.detail_password_index_grid_hide else R.string.detail_password_index_grid_show),
+                                text = stringResource(
+                                    if (showIndexGrid) R.string.detail_password_index_grid_hide else R.string.detail_password_index_grid_show,
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.padding(start = 4.dp),
                             )
@@ -241,62 +197,51 @@ internal fun EntryDetailCredentialsGroup(
                         )
                     }
                 }
+                if (inlineUrls.isNotEmpty()) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 48.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
+                }
             }
-        }
-    }
-}
 
-@Composable
-internal fun EntryDetailTotpCard(
-    otp: OtpCodeSnapshot,
-    nextOtp: OtpCodeSnapshot?,
-    isScreenRecordingActive: Boolean,
-    onShowTotpQr: () -> Unit,
-    onCopyTotp: (String) -> Unit,
-) {
-    val expiringSoon = otp.remainingSec in 1..5
-    VetraConnectedCardGroup(title = stringResource(R.string.detail_section_totp)) {
-        VetraConnectedCard(index = 0, count = 1) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-                        if (isScreenRecordingActive) {
-                            VetraMaskedSecretBox(maskText = "••••••")
-                        } else {
-                            VetraForceLtr {
-                                Text(
-                                    text = formatOtpCode(otp.code),
-                                    style = VetraSecretTypography.otpHero,
-                                    color = if (expiringSoon) LocalVetraExtendedColors.current.otpWarning else MaterialTheme.colorScheme.primary,
+            inlineUrls.forEachIndexed { idx, url ->
+                val launchable = remember(url) { normalizeLaunchableHttpUrl(url) }
+                VetraGroupedFieldRow(
+                    label = stringResource(R.string.detail_urls),
+                    value = url,
+                    leadingIcon = VetraExtraIcons.Globe,
+                    forceLtrValue = true,
+                    showBottomDivider = idx < inlineUrls.lastIndex,
+                    onRowClick = { onCopyUrl(url) },
+                    trailingContent = {
+                        if (launchable != null) {
+                            IconButton(
+                                onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(launchable))) } },
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = VetraExtraIcons.Globe,
+                                    contentDescription = stringResource(R.string.detail_open_url),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
                                 )
-                                if (expiringSoon && nextOtp != null) {
-                                    Text(
-                                        text = stringResource(R.string.vault_otp_next_preview, formatOtpCode(nextOtp.code)),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
                             }
                         }
-                    }
-                    VetraOtpCountdownRing(
-                        remainingSeconds = otp.remainingSec.coerceAtLeast(0),
-                        periodSeconds = otp.periodSec.coerceAtLeast(1),
-                    )
-                    if (!isScreenRecordingActive) {
-                        FilledTonalIconButton(onClick = onShowTotpQr) {
-                            Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_totp_show_qr), modifier = Modifier.size(18.dp))
+                        IconButton(
+                            onClick = { onCopyUrl(url) },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = VetraIcons.Copy,
+                                contentDescription = stringResource(R.string.detail_copy),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
-                        FilledTonalIconButton(onClick = { onCopyTotp(otp.code) }) {
-                            Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-                VetraOtpLinearProgress(remainingSeconds = otp.remainingSec, periodSeconds = otp.periodSec)
+                    },
+                )
             }
         }
     }
@@ -321,9 +266,7 @@ internal fun collectEntryDetailUrls(
 @Composable
 internal fun EntryDetailUrlsCard(
     urls: List<String>,
-    isScreenRecordingActive: Boolean,
     onCopyUrl: (String) -> Unit,
-    onShowQr: (DetailQrPayload) -> Unit,
 ) {
     if (urls.isEmpty()) return
     val context = LocalContext.current
@@ -337,31 +280,45 @@ internal fun EntryDetailUrlsCard(
                 )
             } else {
                 val launchable = remember(url) { normalizeLaunchableHttpUrl(url) }
-                VetraConnectedCard(index = index, count = urls.size) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            VetraForceLtr {
-                                SelectionContainer { Text(text = url, style = MaterialTheme.typography.bodyMedium) }
+                VetraConnectedCard(
+                    index = index,
+                    count = urls.size,
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                ) {
+                    VetraGroupedFieldRow(
+                        label = stringResource(R.string.detail_urls),
+                        value = url,
+                        leadingIcon = VetraExtraIcons.Globe,
+                        forceLtrValue = true,
+                        showBottomDivider = false,
+                        onRowClick = { onCopyUrl(url) },
+                        trailingContent = {
+                            if (launchable != null) {
+                                IconButton(
+                                    onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(launchable))) } },
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = VetraExtraIcons.Globe,
+                                        contentDescription = stringResource(R.string.detail_open_url),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                             }
-                        }
-                        if (launchable != null) {
-                            FilledTonalIconButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(launchable))) } }) {
-                                Icon(VetraExtraIcons.Globe, contentDescription = stringResource(R.string.detail_open_url), modifier = Modifier.size(18.dp))
+                            IconButton(
+                                onClick = { onCopyUrl(url) },
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = VetraIcons.Copy,
+                                    contentDescription = stringResource(R.string.detail_copy),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
-                        }
-                        if (!isScreenRecordingActive) {
-                            FilledTonalIconButton(onClick = { onShowQr(DetailQrPayload("URL", url)) }) {
-                                Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_show_qr), modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        FilledTonalIconButton(onClick = { onCopyUrl(url) }) {
-                            Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
-                        }
-                    }
+                        },
+                    )
                 }
             }
         }
@@ -375,15 +332,23 @@ internal fun EntryDetailNotesCard(
 ) {
     if (notes.isBlank()) return
     VetraConnectedCardGroup(title = stringResource(R.string.detail_section_notes)) {
-        VetraConnectedCard(index = 0, count = 1) {
+        VetraConnectedCard(position = ConnectedCardPosition.Single) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 SelectionContainer(modifier = Modifier.weight(1f)) { Text(text = notes, style = MaterialTheme.typography.bodyMedium) }
-                FilledTonalIconButton(onClick = { onCopyNotes(notes) }) {
-                    Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
+                IconButton(
+                    onClick = { onCopyNotes(notes) },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = VetraIcons.Copy,
+                        contentDescription = stringResource(R.string.detail_copy),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }

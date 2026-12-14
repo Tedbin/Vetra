@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -41,8 +41,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
@@ -122,10 +124,11 @@ internal fun EntryDetailHeroCard(
     onRestoreClick: () -> Unit,
     onMoveGroupClick: () -> Unit,
 ) {
+    val resolvedTitle = resolveEntryDisplayTitle(detail.summary, stringResource(R.string.vault_entry_untitled))
     VaultSectionCard {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             VaultThreeTierEntryAvatar(
-                title = detail.summary.title,
+                title = resolvedTitle,
                 urls = detail.summary.urls,
                 iconKey = detail.summary.iconKey,
                 fallbackIcon = entryKindFallbackIcon(detail.summary.kind),
@@ -134,7 +137,7 @@ internal fun EntryDetailHeroCard(
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = detail.summary.title,
+                    text = resolvedTitle,
                     style = MaterialTheme.typography.headlineSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -221,8 +224,17 @@ internal fun VaultEntryRow(
     val canSwipe = !isReadOnly && !isRecycleBin && !isMultiSelectActive
     val isCompact = density == VaultListDensity.COMPACT
     val dismissState = rememberSwipeToDismissBoxState()
+    val untitledFallback = stringResource(R.string.vault_entry_untitled)
     val maskedNoteSummary = stringResource(R.string.vault_note_masked_summary)
-    val displaySubtitle = VaultListPrivacyFormatter.formatEntryListSubtitle(entry, maskedNoteSummary)
+    val resolvedTitle = remember(entry, untitledFallback) { resolveEntryDisplayTitle(entry, untitledFallback) }
+    val rawSubtitle = remember(entry, maskedNoteSummary) { VaultListPrivacyFormatter.formatEntryListSubtitle(entry, maskedNoteSummary) }
+    val displaySubtitle = remember(entry, resolvedTitle, rawSubtitle) {
+        if (entry.title.isBlank() && rawSubtitle.equals(resolvedTitle, ignoreCase = true)) {
+            normalizeEntryDomain(entry)?.takeIf { !it.equals(resolvedTitle, ignoreCase = true) }.orEmpty()
+        } else {
+            rawSubtitle
+        }
+    }
     val expiryRingColor = remember(entry.expires, entry.expiryTimeEpochSec, extended) {
         val expirySec = entry.expiryTimeEpochSec
         if (!entry.expires || expirySec == null) {
@@ -265,7 +277,7 @@ internal fun VaultEntryRow(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (isCompact) 9.dp else 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val avatarShape = RoundedCornerShape(12.dp)
@@ -274,7 +286,7 @@ internal fun VaultEntryRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     VaultThreeTierEntryAvatar(
-                        title = entry.title, urls = entry.urls, iconKey = entry.iconKey,
+                        title = resolvedTitle, urls = entry.urls, iconKey = entry.iconKey,
                         fallbackIcon = entryKindFallbackIcon(entry.kind), size = 40.dp, cornerRadius = 12.dp,
                     )
                 }
@@ -282,8 +294,12 @@ internal fun VaultEntryRow(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            text = entry.title,
-                            style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                            text = resolvedTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = if (isCompact) 15.sp else 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
@@ -302,7 +318,7 @@ internal fun VaultEntryRow(
                         VetraForceLtr {
                             Text(
                                 text = displaySubtitle,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -311,7 +327,7 @@ internal fun VaultEntryRow(
                     }
                 }
 
-                Box(modifier = Modifier.widthIn(max = 132.dp), contentAlignment = Alignment.CenterEnd) {
+                Box(modifier = Modifier.widthIn(max = 104.dp), contentAlignment = Alignment.CenterEnd) {
                     when {
                         isMultiSelectActive -> Checkbox(checked = isSelected, onCheckedChange = { onClick() })
                         isRecycleBin && !isReadOnly -> OutlinedButton(
@@ -327,8 +343,16 @@ internal fun VaultEntryRow(
                         entry.kind == EntryKind.Login -> {
                             val qcConfig = LocalVaultQuickCopyConfig.current
                             if (showQuickCopyActions && qcConfig.enabled) {
-                                FilledTonalIconButton(onClick = { haptics.confirm(); onQuickCopy() }) {
-                                    Icon(VetraIcons.Copy, stringResource(R.string.vault_copy_password), modifier = Modifier.size(17.dp))
+                                IconButton(
+                                    onClick = { haptics.confirm(); onQuickCopy() },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = VetraIcons.Copy,
+                                        contentDescription = stringResource(R.string.vault_copy_password),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
                                 }
                             }
                         }

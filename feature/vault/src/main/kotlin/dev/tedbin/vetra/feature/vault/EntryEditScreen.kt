@@ -1,11 +1,14 @@
 package dev.tedbin.vetra.feature.vault
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,9 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
@@ -48,7 +54,6 @@ import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.VaultTemplateContract
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
-import androidx.compose.foundation.layout.WindowInsets
 
 @Composable
 fun EntryEditScreen(
@@ -116,6 +121,7 @@ fun EntryEditScreen(
     var showTotpQrSheet by remember { mutableStateOf(false) }
     var showGeneratorSheet by remember { mutableStateOf(false) }
     var showExpiryPicker by remember { mutableStateOf(false) }
+    var showIconPickerDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember(formKey) { mutableStateOf(false) }
     var metadataExpanded by remember(formKey) {
         mutableStateOf(existingDetail?.summary?.tags?.isNotEmpty() == true || existingDetail?.summary?.expires == true || initialIconKey != null)
@@ -317,35 +323,44 @@ fun EntryEditScreen(
             return@Scaffold
         }
 
+        val selectIconDesc = stringResource(R.string.edit_select_icon)
         Column(
             modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             state.errorMessage?.let { err -> VaultBannerCard(err, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer) }
-            VetraConnectedCard(position = ConnectedCardPosition.Single, contentPadding = PaddingValues(14.dp)) {
+            VetraConnectedCard(position = ConnectedCardPosition.Single, contentPadding = PaddingValues(vertical = 14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    EntryEditGroupSelectorRow(availableGroups, selectedGroupUuid) { selectedGroupUuid = it }
+                    Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                        EntryEditGroupSelectorRow(availableGroups, selectedGroupUuid) { selectedGroupUuid = it }
+                    }
                     EntryEditKindChipsRow(
                         selectedKind = selectedKind, isFavorite = isFavorite,
                         onSelectKind = { nextKind -> selectedKind = nextKind; if (existingDetail == null) blockOrder = defaultEntryBlockOrder(nextKind) },
                         onToggleFavorite = { haptics.segmentTick(); isFavorite = !isFavorite },
                         templateSubtype = templateSubtype, onSelectTemplateSubtype = { templateSubtype = it },
                     )
-                    OutlinedTextField(
-                        value = title, onValueChange = { title = it }, label = { Text(stringResource(R.string.edit_title_label)) },
-                        isError = titleErrorText != null, supportingText = titleErrorText?.let { msg -> { Text(msg) } },
-                        singleLine = true, enabled = !state.isSaving, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
-                    )
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        Box(Modifier.clip(RoundedCornerShape(14.dp)).clickable(enabled = !state.isSaving) { showIconPickerDialog = true }.semantics { contentDescription = selectIconDesc }) {
+                            VaultThreeTierEntryAvatar(
+                                title = title.ifBlank { "?" }, urls = urlsMultiline.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList(),
+                                iconKey = selectedIconKey, fallbackIcon = entryKindFallbackIcon(selectedKind), size = 48.dp, cornerRadius = 14.dp,
+                            )
+                        }
+                        OutlinedTextField(
+                            value = title, onValueChange = { title = it }, label = { Text(stringResource(R.string.edit_title_label)) },
+                            isError = titleErrorText != null, supportingText = titleErrorText?.let { msg -> { Text(msg) } },
+                            singleLine = true, enabled = !state.isSaving, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                            shape = RoundedCornerShape(14.dp), colors = entryEditBorderlessFieldColors(), modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
+                        )
+                    }
                 }
             }
 
             EntryEditReorderableBlocksList(
                 visibleBlocks = visibleBlocks, enabled = !state.isSaving,
                 onReorderVisible = { f, t -> blockOrder = reorderVisibleBlocksInFullOrder(blockOrder, visibleBlocks, f, t) },
-                onMoveUp = { b -> val i = visibleBlocks.indexOf(b); if (i > 0) blockOrder = reorderVisibleBlocksInFullOrder(blockOrder, visibleBlocks, i, i - 1) },
-                onMoveDown = { b -> val i = visibleBlocks.indexOf(b); if (i in 0 until visibleBlocks.lastIndex) blockOrder = reorderVisibleBlocksInFullOrder(blockOrder, visibleBlocks, i, i + 1) },
             ) { block ->
                 when (block) {
                     EntryContentBlock.CREDENTIALS -> when {
@@ -399,14 +414,9 @@ fun EntryEditScreen(
         }
     }
 
-    if (showAddContentSheet) {
-        EntryEditAddContentSheet(addableBlocks, { b -> explicitlyShownBlocks = explicitlyShownBlocks + b }, { showAddContentSheet = false }) {
-            metadataExpanded = true; showExpiryPicker = true
-        }
-    }
-    if (showExpiryPicker) {
-        EntryExpiryPickerDialog(customExpiryEpochSec, { sec -> customExpiryEpochSec = sec; expiryDaysOption = EXPIRY_OPTION_CUSTOM_DATE }) { showExpiryPicker = false }
-    }
+    if (showAddContentSheet) EntryEditAddContentSheet(addableBlocks, { explicitlyShownBlocks += it }, { showAddContentSheet = false }) { metadataExpanded = true; showExpiryPicker = true }
+    if (showIconPickerDialog) EntryIconPickerDialog(selectedIconKey, availableCustomIcons, { selectedIconKey = it }) { showIconPickerDialog = false }
+    if (showExpiryPicker) EntryExpiryPickerDialog(customExpiryEpochSec, { customExpiryEpochSec = it; expiryDaysOption = EXPIRY_OPTION_CUSTOM_DATE }) { showExpiryPicker = false }
     EntryEditSheets(
         showGeneratorSheet, showTotpQrSheet, passwordState, totpState, isScreenRecordingActive,
         onBeforeLaunchExternalPicker, onExternalPickerLaunchFailed, { clearExistingTotp = false },

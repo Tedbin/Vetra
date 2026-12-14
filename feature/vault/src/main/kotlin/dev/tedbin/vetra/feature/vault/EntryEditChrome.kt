@@ -11,18 +11,21 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -54,6 +57,7 @@ import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.model.CustomIconMeta
 import dev.tedbin.vetra.core.model.GroupSummary
 
 @Composable
@@ -65,17 +69,21 @@ internal fun EntryEditTopBar(
     onSave: () -> Unit,
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.background,
         border = VetraM3eTokens.chromeBorderStroke(),
         tonalElevation = 0.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilledTonalIconButton(enabled = !isSaving, onClick = onCancel, modifier = Modifier.size(48.dp)) {
+            IconButton(
+                enabled = !isSaving,
+                onClick = onCancel,
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
                 Icon(VetraIcons.Close, contentDescription = stringResource(R.string.edit_cancel))
             }
             Text(
@@ -176,6 +184,36 @@ internal fun EntryEditAddContentSheet(
 }
 
 @Composable
+internal fun EntryIconPickerDialog(
+    selectedIconKey: String?,
+    availableCustomIcons: List<CustomIconMeta>,
+    onSelectIconKey: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    VetraDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.edit_select_icon),
+        icon = VetraIcons.Palette,
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.edit_cancel))
+            }
+        },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            EntryIconPickerRow(
+                selectedIconKey = selectedIconKey,
+                onSelectIconKey = { key ->
+                    onSelectIconKey(key)
+                    onDismiss()
+                },
+                availableCustomIcons = availableCustomIcons,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun EntryTotpQrInputRow(
     totpState: TextFieldState,
     errorText: String? = null,
@@ -184,7 +222,7 @@ internal fun EntryTotpQrInputRow(
     onOpenScanner: () -> Unit,
 ) {
     val focus = LocalFocusManager.current
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.Bottom) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             VetraSecurePasswordField(
                 state = totpState,
@@ -199,8 +237,17 @@ internal fun EntryTotpQrInputRow(
                 modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
         }
-        FilledTonalIconButton(enabled = enabled, onClick = onOpenScanner, modifier = Modifier.size(48.dp)) {
-            Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.edit_scan_qr))
+        IconButton(
+            enabled = enabled,
+            onClick = onOpenScanner,
+            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        ) {
+            Icon(
+                VetraIcons.QrCode,
+                contentDescription = stringResource(R.string.edit_scan_qr),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
@@ -282,8 +329,8 @@ internal fun EntryEditGroupSelectorRow(
     Box(modifier = Modifier.fillMaxWidth()) {
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = VetraM3eTokens.cardBorderStroke(),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = null,
             modifier = Modifier.fillMaxWidth().clickable(enabled = selectableGroups.size > 1) { menuExpanded = true },
         ) {
             Row(

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
@@ -139,6 +140,7 @@ internal fun VaultDomainStackHeaderCard(
         innerRadius = VetraM3eTokens.ConnectedCardInnerRadius,
     )
     val representative = entries.first()
+    val untitledFallback = stringResource(R.string.vault_entry_untitled)
 
     Box(modifier = modifier.fillMaxWidth()) {
         if (peekHeight > 0.dp) {
@@ -171,7 +173,7 @@ internal fun VaultDomainStackHeaderCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VaultThreeTierEntryAvatar(
@@ -185,16 +187,16 @@ internal fun VaultDomainStackHeaderCard(
                     VetraForceLtr {
                         Text(
                             text = domain,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     VetraForceLtr {
                         Text(
-                            text = representative.subtitle.ifBlank { representative.title },
-                            style = MaterialTheme.typography.bodySmall,
+                            text = representative.subtitle.ifBlank { resolveEntryDisplayTitle(representative, untitledFallback) },
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
