@@ -91,9 +91,13 @@ class WalletAndNotesM4Test {
     @Test
     fun extractMaskedLastFourPrefersExplicitOrSubtitleDigits() {
         val card = sampleDetail("c1", "Card", EntryKind.BankCard, subtitle = "**** 4242")
-        assertEquals("•••• 4242", extractMaskedLastFour(card))
+        assertEquals("•••• •••• •••• 4242", extractMaskedLastFour(card))
         val emptyCard = sampleDetail("c2", "Card", EntryKind.BankCard, subtitle = "Visa")
-        assertEquals("•••• ••••", extractMaskedLastFour(emptyCard))
+        assertEquals("•••• •••• •••• ••••", extractMaskedLastFour(emptyCard))
+        val doc = sampleDetail("d1", "Passport", EntryKind.IdentityDoc, plainFields = mapOf("DocLast4" to "E123"))
+        assertEquals("•••• •••• E123", extractMaskedDocLastFour(doc))
+        val emptyDoc = sampleDetail("d2", "ID", EntryKind.IdentityDoc, subtitle = "ID")
+        assertEquals("•••• ••••", extractMaskedDocLastFour(emptyDoc))
     }
 
     @Test
