@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -34,11 +36,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableLongStateOf
-import dev.tedbin.vetra.core.session.TemporaryScreenshotAllowance
-import dev.tedbin.vetra.core.session.findTemporaryScreenshotHost
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,11 +47,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
+import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSectionHeader
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
+import dev.tedbin.vetra.core.session.TemporaryScreenshotAllowance
+import dev.tedbin.vetra.core.session.findTemporaryScreenshotHost
+import kotlinx.coroutines.delay
 
 enum class PermissionDiagnosticGroup(@param:StringRes val titleRes: Int) {
     CREDENTIALS_AND_AUTOFILL(R.string.m5_t4_perm_group_credentials),
@@ -186,9 +189,7 @@ fun buildPermissionDiagnosticEntries(
             status = if (snapshot.usbHostSupported) PermissionCheckStatus.GRANTED else PermissionCheckStatus.UNAVAILABLE,
         ),
     )
-    return PermissionDiagnosticGroup.entries.associateWith { group ->
-        items.filter { it.group == group }
-    }
+    return PermissionDiagnosticGroup.entries.associateWith { group -> items.filter { it.group == group } }
 }
 
 fun collectPermissionDiagnosticsSnapshot(
@@ -205,7 +206,6 @@ fun collectPermissionDiagnosticsSnapshot(
     val nfcAdapter = runCatching { NfcAdapter.getDefaultAdapter(context) }.getOrNull()
     val usbHost = runCatching { context.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST) }.getOrDefault(false)
     val chromeDiag = ChromeAutofillProviderReader.inspectInstalledChromeAutofill(context)
-
     return PermissionDiagnosticsSnapshot(
         autofillEnabled = autofillEnabled,
         credentialManagerSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
@@ -235,9 +235,7 @@ private fun detectBiometricStatus(context: Context): Pair<Boolean, Boolean> {
             return available to (code == FrameworkBiometricManager.BIOMETRIC_SUCCESS)
         }
     }
-    val hasFingerprint = runCatching {
-        context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
-    }.getOrDefault(false)
+    val hasFingerprint = runCatching { context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) }.getOrDefault(false)
     return hasFingerprint to false
 }
 
@@ -253,9 +251,7 @@ fun PermissionDiagnosticsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var snapshot by remember(boundSafUri) {
-        mutableStateOf(collectPermissionDiagnosticsSnapshot(context, boundSafUri))
-    }
+    var snapshot by remember(boundSafUri) { mutableStateOf(collectPermissionDiagnosticsSnapshot(context, boundSafUri)) }
     val grouped = remember(snapshot) { buildPermissionDiagnosticEntries(snapshot) }
     val allEntries = remember(grouped) { grouped.values.flatten() }
     val readyCount = remember(allEntries) { allEntries.count { it.status == PermissionCheckStatus.GRANTED } }
@@ -280,25 +276,19 @@ fun PermissionDiagnosticsScreen(
                 true
             } else false
         }.getOrDefault(false)
-        if (!launched) {
-            launchSystemIntent(ChromeAutofillProviderReader.buildChromeAppDetailsFallbackIntent(pkg))
-        }
+        if (!launched) launchSystemIntent(ChromeAutofillProviderReader.buildChromeAppDetailsFallbackIntent(pkg))
     }
 
     fun handleEntryAction(entryId: String) {
         when (entryId) {
             "autofill" -> onOpenAutofillSettings()
             "credman" -> onOpenCredentialProviderSettings()
-            "notifications", "live_updates" -> launchSystemIntent(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-            )
+            "notifications", "live_updates" -> launchSystemIntent(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
             "saf" -> onRebindSafVault()
             "battery" -> launchSystemIntent(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             "biometric" -> launchSystemIntent(Intent(Settings.ACTION_SECURITY_SETTINGS))
             "nfc" -> launchSystemIntent(Intent(Settings.ACTION_NFC_SETTINGS))
-            else -> launchSystemIntent(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
-            )
+            else -> launchSystemIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
         }
     }
 
@@ -330,16 +320,9 @@ fun PermissionDiagnosticsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             VetraSegmentedCard(index = 0, count = 1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     VetraIconBadge(icon = VetraIcons.Security)
-                    Text(
-                        text = stringResource(R.string.m5_t4_perm_summary_ready, readyCount, allEntries.size),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
+                    Text(stringResource(R.string.m5_t4_perm_summary_ready, readyCount, allEntries.size), style = MaterialTheme.typography.titleSmall)
                 }
             }
 
@@ -363,17 +346,21 @@ fun PermissionDiagnosticsScreen(
                             else screenshotHost?.allowTemporaryScreenshot(TemporaryScreenshotAllowance.DEFAULT_DURATION_MS)
                             tempScreenshotRemainingSec = TemporaryScreenshotAllowance.DEFAULT_DURATION_MS / 1_000L
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) {
                         val secs = TemporaryScreenshotAllowance.DEFAULT_DURATION_MS / 1_000L
-                        Text(if (tempScreenshotRemainingSec > 0L) "${tempScreenshotRemainingSec}s" else "${secs}s FLAG_SECURE")
+                        Text(
+                            if (tempScreenshotRemainingSec > 0L) {
+                                stringResource(R.string.perm_allow_temp_screenshot_countdown, tempScreenshotRemainingSec)
+                            } else {
+                                stringResource(R.string.perm_allow_temp_screenshot_action, secs)
+                            },
+                        )
                     }
                 }
             }
 
-            if (snapshot.chromeThirdPartyAutofillStatus == ChromeThirdPartyAutofillStatus.DISABLED &&
-                !snapshot.chromePackageName.isNullOrBlank()
-            ) {
+            if (snapshot.chromeThirdPartyAutofillStatus == ChromeThirdPartyAutofillStatus.DISABLED && !snapshot.chromePackageName.isNullOrBlank()) {
                 ChromeThirdPartyAutofillGuideCard(
                     chromePackageName = snapshot.chromePackageName!!,
                     onOpenChromePreferences = { openChromeAutofillPreferences(snapshot.chromePackageName!!) },
@@ -384,29 +371,21 @@ fun PermissionDiagnosticsScreen(
                 VetraSectionHeader(stringResource(group.titleRes))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     entries.forEachIndexed { idx, entry ->
+                        val (badgeBg, badgeFg) = resolvePermissionStatusColors(entry.status)
                         VetraSegmentedCard(index = idx, count = entries.size) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 VetraIconBadge(
                                     icon = when (entry.status) {
                                         PermissionCheckStatus.GRANTED -> VetraActionIcons.Check
                                         PermissionCheckStatus.ACTION_REQUIRED -> VetraActionIcons.Warning
                                         PermissionCheckStatus.UNAVAILABLE -> VetraIcons.Security
                                     },
+                                    containerColor = badgeBg,
+                                    contentColor = badgeFg,
                                 )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(stringResource(entry.titleRes), style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = stringResource(entry.detailRes),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Text(stringResource(entry.detailRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 StatusPill(status = entry.status)
                             }
@@ -414,10 +393,8 @@ fun PermissionDiagnosticsScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
                                 OutlinedButton(
                                     onClick = { handleEntryAction(entry.id) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(stringResource(labelRes))
-                                }
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                ) { Text(stringResource(labelRes)) }
                             }
                         }
                     }
@@ -429,14 +406,25 @@ fun PermissionDiagnosticsScreen(
 }
 
 @Composable
-private fun StatusPill(status: PermissionCheckStatus) {
+private fun resolvePermissionStatusColors(status: PermissionCheckStatus): Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color> {
     val cs = MaterialTheme.colorScheme
-    val (labelRes, containerColor, contentColor) = when (status) {
-        PermissionCheckStatus.GRANTED -> Triple(R.string.m5_t4_perm_status_ok, cs.primaryContainer, cs.onPrimaryContainer)
-        PermissionCheckStatus.ACTION_REQUIRED -> Triple(R.string.m5_t4_perm_status_action, cs.errorContainer, cs.onErrorContainer)
-        PermissionCheckStatus.UNAVAILABLE -> Triple(R.string.m5_t4_perm_status_unavailable, cs.surfaceVariant, cs.onSurfaceVariant)
+    val ext = LocalVetraExtendedColors.current
+    return when (status) {
+        PermissionCheckStatus.GRANTED -> ext.strengthStrong.copy(alpha = 0.16f) to ext.strengthStrong
+        PermissionCheckStatus.ACTION_REQUIRED -> ext.strengthFair.copy(alpha = 0.16f) to ext.strengthFair
+        PermissionCheckStatus.UNAVAILABLE -> cs.surfaceContainerHighest to cs.onSurfaceVariant
     }
-    Surface(shape = MaterialTheme.shapes.small, color = containerColor, contentColor = contentColor) {
-        Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+}
+
+@Composable
+private fun StatusPill(status: PermissionCheckStatus) {
+    val labelRes = when (status) {
+        PermissionCheckStatus.GRANTED -> R.string.m5_t4_perm_status_ok
+        PermissionCheckStatus.ACTION_REQUIRED -> R.string.m5_t4_perm_status_action
+        PermissionCheckStatus.UNAVAILABLE -> R.string.m5_t4_perm_status_unavailable
+    }
+    val (containerColor, contentColor) = resolvePermissionStatusColors(status)
+    Surface(shape = CircleShape, color = containerColor, contentColor = contentColor) {
+        Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
     }
 }

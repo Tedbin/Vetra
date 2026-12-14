@@ -40,6 +40,7 @@ import dev.tedbin.vetra.core.designsystem.VetraHapticIntent
 import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSeedColor
+import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.designsystem.VetraUiScale
@@ -173,15 +174,8 @@ internal fun AppearanceSettingsContent(
         oledPureBlack = amoledBlack,
     )
 
-    Text(
-        text = stringResource(R.string.settings_theme_mode),
-        style = MaterialTheme.typography.labelLarge,
-        color = scheme.primary,
-    )
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    Text(text = stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(
             VetraThemeMode.SYSTEM to R.string.settings_theme_system,
             VetraThemeMode.LIGHT to R.string.settings_theme_light,
@@ -198,12 +192,14 @@ internal fun AppearanceSettingsContent(
         }
     }
 
-    AppearanceToggleRow(
-        title = stringResource(R.string.settings_amoled_black),
-        subtitle = stringResource(R.string.settings_amoled_black_desc),
-        checked = amoledBlack,
-        onCheckedChange = onAmoledBlackChanged,
-    )
+    VetraSegmentedCard(index = 0, count = 1, onClick = { onAmoledBlackChanged(!amoledBlack) }) {
+        AppearanceToggleRow(
+            title = stringResource(R.string.settings_amoled_black),
+            subtitle = stringResource(R.string.settings_amoled_black_desc),
+            checked = amoledBlack,
+            onCheckedChange = onAmoledBlackChanged,
+        )
+    }
 
     AppearanceSeedColorSelector(
         selectedSeed = seedColor,
@@ -229,11 +225,7 @@ internal fun AppearanceSettingsContent(
         },
     )
 
-    Text(
-        text = stringResource(R.string.appearance_ui_scale),
-        style = MaterialTheme.typography.labelLarge,
-        color = scheme.primary,
-    )
+    Text(text = stringResource(R.string.appearance_ui_scale), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         VetraUiScale.entries.forEachIndexed { idx, scale ->
             SegmentedButton(
@@ -248,11 +240,7 @@ internal fun AppearanceSettingsContent(
         }
     }
 
-    Text(
-        text = stringResource(R.string.appearance_haptics_level),
-        style = MaterialTheme.typography.labelLarge,
-        color = scheme.primary,
-    )
+    Text(text = stringResource(R.string.appearance_haptics_level), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
     val hapticsOptions = listOf(
         VetraHapticsLevel.OFF to R.string.appearance_haptics_off,
         VetraHapticsLevel.LIGHT to R.string.appearance_haptics_light,
@@ -272,37 +260,40 @@ internal fun AppearanceSettingsContent(
         }
     }
 
-    AppearanceToggleRow(
-        title = stringResource(R.string.appearance_reduce_motion),
-        subtitle = stringResource(R.string.appearance_reduce_motion_desc),
-        checked = reduceMotion,
-        onCheckedChange = onReduceMotionChanged,
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        VetraSegmentedCard(index = 0, count = 3, onClick = { onReduceMotionChanged(!reduceMotion) }) {
+            AppearanceToggleRow(
+                title = stringResource(R.string.appearance_reduce_motion),
+                subtitle = stringResource(R.string.appearance_reduce_motion_desc),
+                checked = reduceMotion,
+                onCheckedChange = onReduceMotionChanged,
+            )
+        }
+        VetraSegmentedCard(index = 1, count = 3, onClick = { onSolidHighContrastModeChanged(!solidHighContrastMode) }) {
+            AppearanceToggleRow(
+                title = stringResource(R.string.settings_solid_high_contrast),
+                subtitle = stringResource(R.string.settings_solid_high_contrast_desc),
+                checked = solidHighContrastMode,
+                onCheckedChange = onSolidHighContrastModeChanged,
+            )
+        }
+        VetraSegmentedCard(
+            index = 2,
+            count = 3,
+            onClick = if (!solidHighContrastMode) ({ onGlassEffectChanged(!glassEffectEnabled) }) else null,
+        ) {
+            AppearanceToggleRow(
+                title = stringResource(R.string.settings_glass_effect),
+                subtitle = stringResource(R.string.settings_glass_effect_desc),
+                checked = glassEffectEnabled && !solidHighContrastMode,
+                enabled = !solidHighContrastMode,
+                onCheckedChange = onGlassEffectChanged,
+            )
+        }
+    }
 
-    AppearanceToggleRow(
-        title = stringResource(R.string.settings_solid_high_contrast),
-        subtitle = stringResource(R.string.settings_solid_high_contrast_desc),
-        checked = solidHighContrastMode,
-        onCheckedChange = onSolidHighContrastModeChanged,
-    )
-
-    AppearanceToggleRow(
-        title = stringResource(R.string.settings_glass_effect),
-        subtitle = stringResource(R.string.settings_glass_effect_desc),
-        checked = glassEffectEnabled && !solidHighContrastMode,
-        enabled = !solidHighContrastMode,
-        onCheckedChange = onGlassEffectChanged,
-    )
-
-    Text(
-        text = stringResource(R.string.settings_language),
-        style = MaterialTheme.typography.labelLarge,
-        color = scheme.primary,
-    )
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    Text(text = stringResource(R.string.settings_language), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(
             "" to R.string.settings_language_system,
             "en" to R.string.settings_language_en,
@@ -320,12 +311,14 @@ internal fun AppearanceSettingsContent(
         }
     }
 
-    AppearanceToggleRow(
-        title = stringResource(R.string.settings_favicon_fetch),
-        subtitle = stringResource(R.string.settings_favicon_fetch_desc),
-        checked = faviconFetchEnabled,
-        onCheckedChange = onFaviconFetchChanged,
-    )
+    VetraSegmentedCard(index = 0, count = 1, onClick = { onFaviconFetchChanged(!faviconFetchEnabled) }) {
+        AppearanceToggleRow(
+            title = stringResource(R.string.settings_favicon_fetch),
+            subtitle = stringResource(R.string.settings_favicon_fetch_desc),
+            checked = faviconFetchEnabled,
+            onCheckedChange = onFaviconFetchChanged,
+        )
+    }
 }
 
 @Composable

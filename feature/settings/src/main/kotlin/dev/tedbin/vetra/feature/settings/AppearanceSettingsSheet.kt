@@ -25,18 +25,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.DarkVetraExtendedColors
+import dev.tedbin.vetra.core.designsystem.LightVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.LocalVetraHapticsLevel
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraCatppuccinFlavor
@@ -44,6 +51,7 @@ import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraOledTokens
 import dev.tedbin.vetra.core.designsystem.VetraPalettePreview
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraSeedColor
@@ -121,10 +129,7 @@ fun AppearanceSettingsSheet(
                 onLanguageTagChanged = onLanguageTagChanged,
                 onFaviconFetchChanged = onFaviconFetchChanged,
             )
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.settings_done))
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -164,20 +169,19 @@ internal fun AppearanceDualPreviewRow(
         )
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         AppearancePreviewMiniCard(
             label = stringResource(R.string.appearance_preview_light),
             previewScheme = lightScheme,
+            isDark = false,
+            oledPureBlack = false,
             modifier = Modifier.weight(1f),
         )
         AppearancePreviewMiniCard(
-            label = stringResource(
-                if (oledPureBlack) R.string.appearance_preview_oled else R.string.appearance_preview_dark,
-            ),
+            label = stringResource(if (oledPureBlack) R.string.appearance_preview_oled else R.string.appearance_preview_dark),
             previewScheme = darkScheme,
+            isDark = true,
+            oledPureBlack = oledPureBlack,
             modifier = Modifier.weight(1f),
         )
     }
@@ -187,35 +191,37 @@ internal fun AppearanceDualPreviewRow(
 private fun AppearancePreviewMiniCard(
     label: String,
     previewScheme: ColorScheme,
+    isDark: Boolean,
+    oledPureBlack: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val ext = if (isDark) DarkVetraExtendedColors else LightVetraExtendedColors
+    val highlightedPassword = buildAnnotatedString {
+        "Vt9#k2!".forEach { ch ->
+            val tint = when {
+                ch.isDigit() -> ext.passwordDigit
+                ch.isLetter() -> ext.passwordLetter
+                else -> ext.passwordSymbol
+            }
+            withStyle(SpanStyle(color = tint, fontWeight = FontWeight.SemiBold)) { append(ch) }
+        }
+    }
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
         color = previewScheme.background,
-        border = BorderStroke(1.dp, previewScheme.outlineVariant),
+        border = BorderStroke(
+            width = if (isDark && oledPureBlack) VetraOledTokens.oledBorderWidth else 1.dp,
+            color = if (isDark && oledPureBlack) VetraOledTokens.oledBorderHigh else previewScheme.outlineVariant,
+        ),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(previewScheme.primaryContainer),
+                    modifier = Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(previewScheme.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = VetraIcons.Vault,
-                        contentDescription = null,
-                        tint = previewScheme.onPrimaryContainer,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Icon(VetraIcons.Vault, contentDescription = null, tint = previewScheme.onPrimaryContainer, modifier = Modifier.size(15.dp))
                 }
                 Text(
                     text = label,
@@ -223,11 +229,14 @@ private fun AppearancePreviewMiniCard(
                     color = previewScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                Box(modifier = Modifier.size(width = 22.dp, height = 10.dp).clip(CircleShape).background(previewScheme.primary))
             }
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = previewScheme.surfaceContainerHigh,
+                border = if (isDark && oledPureBlack) BorderStroke(VetraOledTokens.oledBorderWidth, VetraOledTokens.oledBorderLow) else null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -236,19 +245,9 @@ private fun AppearancePreviewMiniCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VetraForceLtr {
-                        Text(
-                            text = "482 910",
-                            style = VetraSecretTypography.passwordMono,
-                            color = previewScheme.primary,
-                            maxLines = 1,
-                        )
+                        Text(text = highlightedPassword, style = VetraSecretTypography.passwordMono, maxLines = 1)
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(previewScheme.primary),
-                    )
+                    Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(previewScheme.secondary))
                 }
             }
         }
@@ -261,15 +260,9 @@ internal fun AppearanceSeedColorSelector(
     onSelectSeed: (VetraSeedColor?) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Text(
-        text = stringResource(R.string.appearance_seed_colors),
-        style = MaterialTheme.typography.labelLarge,
-        color = scheme.primary,
-    )
+    Text(text = stringResource(R.string.appearance_seed_colors), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -289,25 +282,27 @@ internal fun AppearanceSeedColorSelector(
             val label = stringResource(labelRes)
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .minimumInteractiveComponentSize()
                     .clip(CircleShape)
-                    .background(seed.swatch)
-                    .border(
-                        width = if (selected) 2.5.dp else 1.dp,
-                        color = if (selected) scheme.onSurface else scheme.outlineVariant,
-                        shape = CircleShape,
-                    )
                     .clickable { onSelectSeed(if (selected) null else seed) }
                     .semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) {
-                if (selected) {
-                    Icon(
-                        imageVector = VetraActionIcons.Check,
-                        contentDescription = null,
-                        tint = scheme.surface,
-                        modifier = Modifier.size(18.dp),
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(seed.swatch)
+                        .border(
+                            width = if (selected) 2.5.dp else 1.dp,
+                            color = if (selected) scheme.onSurface else scheme.outlineVariant,
+                            shape = CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Icon(VetraActionIcons.Check, contentDescription = null, tint = scheme.surface, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -326,11 +321,7 @@ internal fun AppearancePaletteGrid(
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
 
-    Text(
-        text = stringResource(R.string.settings_color_palette),
-        style = MaterialTheme.typography.labelLarge,
-        color = scheme.primary,
-    )
+    Text(text = stringResource(R.string.settings_color_palette), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
     val curated = listOf(
         VetraColorPalette.DYNAMIC_MONET to R.string.settings_palette_monet,
         VetraColorPalette.VETRA_TEAL to R.string.settings_palette_teal,
@@ -348,11 +339,7 @@ internal fun AppearancePaletteGrid(
         },
     )
 
-    Text(
-        text = stringResource(R.string.appearance_catppuccin_section),
-        style = MaterialTheme.typography.labelLarge,
-        color = scheme.primary,
-    )
+    Text(text = stringResource(R.string.appearance_catppuccin_section), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
     val catppuccin = listOf(
         VetraCatppuccinFlavor.LATTE to R.string.appearance_catppuccin_latte,
         VetraCatppuccinFlavor.FRAPPE to R.string.appearance_catppuccin_frappe,
@@ -377,10 +364,7 @@ private fun PaletteSwatchGrid(
     val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.chunked(2).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowItems.forEach { (meta, onClick) ->
                     val (label, selected, swatches) = meta
                     Surface(
@@ -390,26 +374,14 @@ private fun PaletteSwatchGrid(
                             width = if (selected) 2.dp else 1.dp,
                             color = if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.6f),
                         ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = onClick),
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(20.dp).clip(CircleShape).background(swatches.primary))
                                 Box(Modifier.size(16.dp).clip(CircleShape).background(swatches.secondary))
                                 Box(
-                                    Modifier
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(swatches.primaryContainer)
+                                    Modifier.size(16.dp).clip(CircleShape).background(swatches.primaryContainer)
                                         .border(0.5.dp, scheme.outlineVariant, CircleShape),
                                 )
                             }
@@ -417,11 +389,7 @@ private fun PaletteSwatchGrid(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (swatches.surfaceContainerHigh.luminance() < 0.45f) {
-                                    androidx.compose.ui.graphics.Color(0xFFF3F6FA)
-                                } else {
-                                    androidx.compose.ui.graphics.Color(0xFF161D1D)
-                                },
+                                color = if (swatches.surfaceContainerHigh.luminance() < 0.45f) Color(0xFFF3F6FA) else Color(0xFF161D1D),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

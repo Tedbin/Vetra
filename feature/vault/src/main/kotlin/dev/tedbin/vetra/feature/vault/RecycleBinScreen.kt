@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +26,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -40,12 +43,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
-import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
+import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
+import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
@@ -121,7 +128,7 @@ fun RecycleBinScreen(
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = onBackClick, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
                         Icon(VetraIcons.Back, contentDescription = stringResource(R.string.detail_back))
                     }
                 },
@@ -140,6 +147,7 @@ fun RecycleBinScreen(
                     if (!isReadOnly && entries.isNotEmpty()) {
                         TextButton(
                             enabled = !isBusy,
+                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
                                 haptics.segmentTick()
                                 selectedUuids = if (allSelected) emptySet() else entries.mapTo(LinkedHashSet()) { it.uuid }
@@ -150,6 +158,8 @@ fun RecycleBinScreen(
                         if (selectedUuids.isEmpty()) {
                             TextButton(
                                 enabled = !isBusy,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                 onClick = { haptics.reject(); activeDialog = RecycleBinConfirmDialog.EmptyAll(entries.size) },
                             ) { Text(stringResource(R.string.recycle_bin_empty_all)) }
                         }
@@ -159,7 +169,12 @@ fun RecycleBinScreen(
         },
         bottomBar = {
             if (!isReadOnly && selectedUuids.isNotEmpty()) {
-                Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Surface(
+                    tonalElevation = 0.dp,
+                    shadowElevation = 6.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = VetraM3eTokens.chromeBorderStroke(),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -167,7 +182,7 @@ fun RecycleBinScreen(
                         OutlinedButton(
                             enabled = !isBusy,
                             onClick = { activeDialog = RecycleBinConfirmDialog.RestoreBatch(selectedUuids.toList()) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         ) { Text(stringResource(R.string.recycle_bin_restore_selected, selectedUuids.size)) }
                         Button(
                             enabled = !isBusy,
@@ -176,7 +191,7 @@ fun RecycleBinScreen(
                                 contentColor = MaterialTheme.colorScheme.onError,
                             ),
                             onClick = { haptics.reject(); activeDialog = RecycleBinConfirmDialog.DeleteBatch(selectedUuids.toList()) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         ) { Text(stringResource(R.string.recycle_bin_delete_selected, selectedUuids.size)) }
                     }
                 }
@@ -200,18 +215,15 @@ fun RecycleBinScreen(
             }
 
             item(key = "retention_selector") {
-                Surface(
-                    shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                VetraConnectedCard(position = ConnectedCardPosition.Single) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.recycle_bin_retention_label), style = MaterialTheme.typography.titleSmall)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             RECYCLE_BIN_RETENTION_PRESETS.forEach { preset ->
                                 FilterChip(
                                     selected = clampedRetention == preset,
                                     enabled = !isReadOnly && !isBusy,
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                     onClick = { haptics.segmentTick(); onChangeRetentionDays(preset) },
                                     label = { Text(stringResource(R.string.recycle_bin_retention_days, preset)) },
                                 )
@@ -224,11 +236,29 @@ fun RecycleBinScreen(
 
             if (entries.isEmpty()) {
                 item(key = "empty_state") {
-                    VetraEmptyStateCard(
-                        icon = VetraActionIcons.Delete,
-                        title = stringResource(R.string.recycle_bin_empty_title),
-                        subtitle = stringResource(R.string.recycle_bin_empty_subtitle),
-                    )
+                    VetraConnectedCard(
+                        position = ConnectedCardPosition.Single,
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            VetraEmptyIllustration(kind = VetraEmptyIllustrationKind.EMPTY_RECYCLE_BIN, size = 88.dp)
+                            Text(
+                                text = stringResource(R.string.recycle_bin_empty_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = stringResource(R.string.recycle_bin_empty_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             } else {
                 itemsIndexed(entries, key = { _, e -> e.uuid }) { index, entry ->
@@ -249,7 +279,7 @@ fun RecycleBinScreen(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (!isReadOnly) {
@@ -259,15 +289,15 @@ fun RecycleBinScreen(
                                     onCheckedChange = { c -> selectedUuids = if (c) selectedUuids + entry.uuid else selectedUuids - entry.uuid },
                                 )
                             }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(entry.title.ifBlank { entry.uuid }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (entry.subtitle.isNotBlank()) {
                                     Text(entry.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
                                         text = stringResource(R.string.recycle_bin_deleted_at, formatEpochTimestamp(entry.updatedAtEpochSec)),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum, zero"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Surface(
@@ -284,10 +314,22 @@ fun RecycleBinScreen(
                                 }
                             }
                             if (!isReadOnly && selectedUuids.isEmpty()) {
-                                FilledTonalIconButton(enabled = !isBusy, onClick = { haptics.confirm(); onRestoreEntries(listOf(entry.uuid)) }) {
+                                FilledTonalIconButton(
+                                    enabled = !isBusy,
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                    onClick = { haptics.confirm(); onRestoreEntries(listOf(entry.uuid)) },
+                                ) {
                                     Icon(VetraExtraIcons.History, contentDescription = stringResource(R.string.recycle_bin_restore_action), modifier = Modifier.size(18.dp))
                                 }
-                                FilledTonalIconButton(enabled = !isBusy, onClick = { haptics.reject(); activeDialog = RecycleBinConfirmDialog.DeleteSingle(entry) }) {
+                                FilledTonalIconButton(
+                                    enabled = !isBusy,
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    ),
+                                    onClick = { haptics.reject(); activeDialog = RecycleBinConfirmDialog.DeleteSingle(entry) },
+                                ) {
                                     Icon(VetraActionIcons.Delete, contentDescription = stringResource(R.string.detail_delete), modifier = Modifier.size(18.dp))
                                 }
                             }
@@ -339,6 +381,7 @@ private fun RecycleBinDialogs(
         isDestructive = !isRestore,
         confirmButton = {
             Button(
+                modifier = Modifier.heightIn(min = 48.dp),
                 colors = if (isRestore) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError,
@@ -354,6 +397,10 @@ private fun RecycleBinDialogs(
                 },
             ) { Text(confirmLabel) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.edit_cancel)) } },
+        dismissButton = {
+            TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = onDismiss) {
+                Text(stringResource(R.string.edit_cancel))
+            }
+        },
     ) { Text(body) }
 }

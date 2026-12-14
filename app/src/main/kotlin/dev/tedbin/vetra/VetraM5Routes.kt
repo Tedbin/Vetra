@@ -15,21 +15,26 @@ import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
 import dev.tedbin.vetra.core.designsystem.VetraSeedColor
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.designsystem.VetraUiScale
+import dev.tedbin.vetra.core.model.EntryDraft
+import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.navigation.AppearanceKey
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
 import dev.tedbin.vetra.core.navigation.OnboardingKey
 import dev.tedbin.vetra.core.navigation.PermissionDiagnosticsKey
 import dev.tedbin.vetra.core.navigation.RecycleBinKey
+import dev.tedbin.vetra.core.navigation.ScannerKey
 import dev.tedbin.vetra.core.navigation.UnlockKey
 import dev.tedbin.vetra.core.navigation.VaultListKey
 import dev.tedbin.vetra.core.navigation.VetraRoute
+import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.feature.settings.AppearanceSettingsScreen
 import dev.tedbin.vetra.feature.settings.OnboardingLayoutPreset
 import dev.tedbin.vetra.feature.settings.OnboardingResult
 import dev.tedbin.vetra.feature.settings.OnboardingWizardScreen
 import dev.tedbin.vetra.feature.settings.PermissionDiagnosticsScreen
+import dev.tedbin.vetra.feature.vault.OfflineQrScannerScreen
 import dev.tedbin.vetra.feature.vault.RecycleBinScreen
 import dev.tedbin.vetra.feature.vault.findExpiredRecycleBinEntries
 import kotlinx.coroutines.CancellationException
@@ -95,7 +100,7 @@ internal suspend fun purgeExpiredRecycleBinEntries(
 
 /**
  * Navigation 3 entries for M5 screens: Appearance, Onboarding Wizard,
- * Permission Diagnostics, and Dedicated Recycle Bin.
+ * Permission Diagnostics, Dedicated Recycle Bin, and Offline QR Scanner.
  */
 internal fun EntryProviderScope<VetraRoute>.registerVetraM5Routes(
     liveState: State<VetraNavLiveState>,
@@ -187,6 +192,60 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraM5Routes(
             onOpenCredentialProviderSettings = onOpenCredentialProviderSettings,
             onRebindSafVault = onPickExternalKdbx,
             onNavigateBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+        )
+    }
+
+    entry<ScannerKey> {
+        val live = liveState.value
+        val handle = live.unlockedHandle
+        var isBusy by remember { mutableStateOf(false) }
+        var scanError by remember { mutableStateOf<String?>(null) }
+
+        OfflineQrScannerScreen(
+            isScreenRecordingActive = live.isScreenRecordingActive,
+            statusMessage = null,
+            errorMessage = scanError,
+            isBusy = isBusy,
+            onSubmitUri = { chars ->
+                if (handle == null || handle.isLocked() || handle.isReadOnlyLegacyKdbx3() || isBusy) {
+                    chars.fill('\u0000')
+                    return@OfflineQrScannerScreen
+                }
+                scope.launch {
+                    isBusy = true
+                    scanError = null
+                    val uriBytes = try {
+                        chars.toZeroizableUtf8Bytes()
+                    } finally {
+                        chars.fill('\u0000')
+                    }
+                    try {
+                        val imported = withContext(Dispatchers.IO) {
+                            val rootGroup = handle.listGroups().firstOrNull { !it.isRecycleBin }?.uuid.orEmpty()
+                            handle.createEntry(
+                                EntryDraft(
+                                    groupUuid = rootGroup,
+                                    kind = EntryKind.TotpOnly,
+                                    title = "TOTP",
+                                    totpUriUtf8 = uriBytes,
+                                ),
+                            )
+                        }
+                        if (imported.isNotBlank()) {
+                            persistMutation()
+                            if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (err: Exception) {
+                        scanError = err.message ?: "Unsupported QR URI"
+                    } finally {
+                        uriBytes.fill(0)
+                        isBusy = false
+                    }
+                }
+            },
+            onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
         )
     }
 

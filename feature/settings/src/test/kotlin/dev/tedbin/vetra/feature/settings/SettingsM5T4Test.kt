@@ -81,21 +81,21 @@ class SettingsM5T4Test {
         assertNull(formatReadableSafUri("   "))
 
         assertEquals(
-            "主存储 / Documents / vault.kdbx",
+            "Primary storage / Documents / vault.kdbx",
             formatReadableSafUri("content://com.android.externalstorage.documents/document/primary%3ADocuments%2Fvault.kdbx"),
         )
         assertEquals(
-            "主存储 / Documents / Vetra / my vault+2026.kdbx",
+            "Primary storage / Documents / Vetra / my vault+2026.kdbx",
             formatReadableSafUri(
                 "content://com.android.externalstorage.documents/tree/primary%3ADocuments/document/primary%3ADocuments%2FVetra%2Fmy%20vault+2026.kdbx",
             ),
         )
         assertEquals(
-            "主存储 / Download / backup.kdbx",
+            "Primary storage / Download / backup.kdbx",
             formatReadableSafUri("content://com.android.providers.downloads.documents/document/raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2Fbackup.kdbx"),
         )
         assertEquals(
-            "主存储 / Documents / Work / team.kdbx",
+            "Primary storage / Documents / Work / team.kdbx",
             formatReadableSafUri("content://com.android.externalstorage.documents/document/home%3AWork%2Fteam.kdbx"),
         )
         assertEquals(

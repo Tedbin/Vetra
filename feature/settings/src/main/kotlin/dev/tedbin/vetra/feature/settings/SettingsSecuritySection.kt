@@ -19,6 +19,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
@@ -41,7 +43,6 @@ import dev.tedbin.vetra.core.designsystem.VetraSectionHeader
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSettingsActionRow
-import dev.tedbin.vetra.core.designsystem.VetraSettingsToggleRow
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.Argon2BenchmarkReport
@@ -114,10 +115,12 @@ internal fun SettingsSecuritySection(
     onGenerateXmlV2Keyx: (() -> Unit)? = null,
 ) {
     var showRekeySheet by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    val ext = LocalVetraExtendedColors.current
     val canTapEnroll = !state.isBusy && state.biometricHardwareAvailable
     val hasHwKeystore = state.hardwareKeystoreTier != HardwareKeystoreTier.UNAVAILABLE
-    val tierColor = if (hasHwKeystore) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-    val tierContentColor = if (hasHwKeystore) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val tierColor = if (hasHwKeystore) ext.hardwareBadgeContainer else cs.surfaceVariant
+    val tierContentColor = if (hasHwKeystore) ext.hardwareBadgeContent else cs.onSurfaceVariant
 
     VetraSectionHeader(stringResource(R.string.settings_section_security))
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -134,7 +137,7 @@ internal fun SettingsSecuritySection(
                                 else -> stringResource(R.string.settings_biometric_not_enrolled)
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = cs.onSurfaceVariant,
                         )
                     }
                     val tierLabel = when (state.hardwareKeystoreTier) {
@@ -165,22 +168,34 @@ internal fun SettingsSecuritySection(
             }
         }
 
-        VetraSegmentedCard(index = 1, count = 4, onClick = { onScreenCaptureProtectionChanged(!state.screenCaptureProtectionEnabled) }) {
+        val captureEnabled = state.screenCaptureProtectionEnabled
+        VetraSegmentedCard(index = 1, count = 4, onClick = { onScreenCaptureProtectionChanged(!captureEnabled) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                VetraSettingsToggleRow(
-                    icon = VetraIcons.Security,
-                    title = stringResource(R.string.settings_screen_capture_title),
-                    subtitle = stringResource(if (state.screenCaptureProtectionEnabled) R.string.settings_screen_capture_on_desc else R.string.settings_screen_capture_off_desc),
-                    checked = state.screenCaptureProtectionEnabled,
-                    onCheckedChange = onScreenCaptureProtectionChanged,
-                    iconContainerColor = if (state.screenCaptureProtectionEnabled) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f) else MaterialTheme.colorScheme.surfaceVariant,
-                    iconTint = if (state.screenCaptureProtectionEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (state.screenCaptureProtectionEnabled && state.isScreenRecordingActive) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VetraIconBadge(
+                        icon = VetraIcons.Security,
+                        containerColor = if (captureEnabled) cs.primaryContainer.copy(alpha = 0.72f) else cs.errorContainer,
+                        contentColor = if (captureEnabled) cs.onPrimaryContainer else cs.error,
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.settings_screen_capture_title), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = stringResource(if (captureEnabled) R.string.settings_screen_capture_on_desc else R.string.settings_screen_capture_off_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (captureEnabled) cs.onSurfaceVariant else cs.error,
+                        )
+                    }
+                    Switch(checked = captureEnabled, onCheckedChange = onScreenCaptureProtectionChanged)
+                }
+                if (captureEnabled && state.isScreenRecordingActive) {
                     VetraStatusPill(
                         text = stringResource(R.string.settings_screen_recording_active),
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        containerColor = cs.errorContainer,
+                        contentColor = cs.onErrorContainer,
                     )
                 }
             }
@@ -192,7 +207,7 @@ internal fun SettingsSecuritySection(
                     VetraIconBadge(icon = VetraIcons.Vault)
                     Text(stringResource(R.string.settings_anti_surveillance_title), style = MaterialTheme.typography.titleSmall)
                 }
-                Text(stringResource(R.string.settings_clipboard_delay), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.settings_clipboard_delay), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(15, 30, 60).forEach { sec ->
                         FilterChip(
@@ -202,8 +217,8 @@ internal fun SettingsSecuritySection(
                         )
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Text(stringResource(R.string.settings_autolock_timeout), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                Text(stringResource(R.string.settings_autolock_timeout), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                 FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(
                         0 to stringResource(R.string.settings_timeout_immediate),

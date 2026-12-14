@@ -10,12 +10,14 @@
     <string name="autofill_picker_unlock_btn">Unlock &amp; Fill</string>
     <string name="autofill_picker_unlocking">Unlocking…</string>
     <string name="autofill_picker_search">Search vault</string>
+    <string name="autofill_picker_empty">No matching credentials found</string>
     <string name="autofill_picker_cancel">Cancel</string>
     <string name="autofill_picker_no_fields">Selected entry has no fillable fields</string>
     <string name="autofill_picker_not_ready">Vault unlock handler is not initialized</string>
     <string name="autofill_picker_invalid_pw">Invalid master password</string>
     <string name="autofill_picker_reveal_password">Show password</string>
     <string name="autofill_picker_hide_password">Hide password</string>
+    <string name="autofill_screen_recording_warning">Screen recording detected — sensitive fields masked.</string>
     <string name="autofill_totp_prompt_title">2FA Code · %1$s</string>
     <string name="autofill_totp_prompt_copy">Copy</string>
     <string name="autofill_totp_prompt_dismiss">Close</string>
@@ -24,9 +26,9 @@
     <string name="ime_locked_prompt">Vetra vault is locked. Unlock to fill credentials.</string>
     <string name="ime_unlocked_no_entries">No vault entries available to fill.</string>
     <string name="ime_matched_header">Vetra · %1$s</string>
-    <string name="ime_action_fill_username">Username</string>
-    <string name="ime_action_fill_password">Password</string>
-    <string name="ime_action_fill_otp">OTP</string>
+    <string name="ime_action_fill_username">Fill Username</string>
+    <string name="ime_action_fill_password">Fill Password</string>
+    <string name="ime_action_fill_otp">Fill OTP</string>
     <string name="ime_action_switch_keyboard">Switch IME</string>
     <string name="ime_action_unlock_vault">Unlock Vetra</string>
 </resources>

@@ -24,6 +24,7 @@
     <string name="passkey_host_use_hardware">Use USB / NFC Security Key</string>
     <string name="passkey_host_hardware_pin_label">Hardware Key PIN (optional)</string>
     <string name="passkey_host_nfc_hint">Tap your NFC security key on the back of the phone, or connect via USB-C.</string>
+    <string name="passkey_host_screen_recording_warning">Screen recording detected — sensitive fields masked.</string>
     <string name="passkey_host_cancel">Cancel</string>
     <string name="passkey_host_reveal_secret">Show</string>
     <string name="passkey_host_hide_secret">Hide</string>

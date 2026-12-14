@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import java.net.URLDecoder
 import java.util.Locale
 
@@ -55,12 +56,12 @@ fun formatDiagnosticSizeSummary(
 
 /**
  * Decodes an Android SAF `content://` URI and formats it into a human-readable directory
- * hierarchy such as `主存储 / Documents / vault.kdbx`.
+ * hierarchy such as `Primary / Documents / vault.kdbx`.
  */
 fun formatReadableSafUri(
     rawUri: String?,
-    primaryStorageLabel: String = "主存储",
-    downloadsLabel: String = "下载",
+    primaryStorageLabel: String = "Primary storage",
+    downloadsLabel: String = "Downloads",
 ): String? {
     val trimmed = rawUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val decoded = runCatching {
@@ -152,9 +153,11 @@ fun SettingsRecentVaultsCard(
     val ordered = remember(recentVaults) { SettingsRecentVaultPolicy.orderedRecentVaults(recentVaults) }
     val primaryStorageLabel = stringResource(R.string.settings_saf_primary_storage)
     val downloadsStorageLabel = stringResource(R.string.settings_saf_downloads_storage)
-    Card(
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
+        color = VetraM3eTokens.listCardContainerColor(),
+        border = VetraM3eTokens.cardBorderStroke(),
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -170,7 +173,7 @@ fun SettingsRecentVaultsCard(
                 )
             } else {
                 ordered.forEachIndexed { idx, item ->
-                    if (idx > 0) HorizontalDivider()
+                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     val isActive = item.vaultId == activeVaultId
                     val canSwitch = SettingsRecentVaultPolicy.canSwitchTo(activeVaultId, item.vaultId, isSwitchingVault)
                     val readableSource = remember(item.sourceSummary, primaryStorageLabel, downloadsStorageLabel) {
@@ -254,8 +257,10 @@ fun SettingsVaultSwitchOverlayHost(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                Surface(
+                    shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
+                    color = VetraM3eTokens.modalSurfaceContainerColor(),
+                    border = VetraM3eTokens.cardBorderStroke(),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),

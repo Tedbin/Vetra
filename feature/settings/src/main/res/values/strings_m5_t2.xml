@@ -17,4 +17,18 @@
     <string name="m5_t2_label_external">External (SAF)</string>
     <string name="m5_t2_choice_local">Keep Local</string>
     <string name="m5_t2_choice_external">Use External</string>
+    <string name="wal_back_desc">Back</string>
+    <string name="wal_vault_id_format">Vault ID: %1$s</string>
+    <string name="wal_status_synced">SYNCED</string>
+    <string name="wal_status_pending_saf">PENDING SAF</string>
+    <string name="wal_status_conflict">CONFLICT</string>
+    <string name="wal_bound_saf_uri_format">Bound SAF URI: %1$s</string>
+    <string name="wal_bound_saf_uri_none">None (local-only vault)</string>
+    <string name="wal_private_space_warning">Android Private Space / Work Profile isolation detected (SecurityException). Remote SAF URI cannot cross profile boundaries; export ciphertext snapshot to recover.</string>
+    <string name="wal_syncing_action">Syncing…</string>
+    <string name="wal_retry_saf_sync_action">Retry SAF Sync</string>
+    <string name="wal_bidirectional_merge_action">Bidirectional Merge</string>
+    <string name="wal_export_local_snapshot_action">Export Local Ciphertext Snapshot</string>
+    <string name="perm_allow_temp_screenshot_action">Allow screenshots for %1$ds</string>
+    <string name="perm_allow_temp_screenshot_countdown">Screenshots allowed (%1$ds left)</string>
 </resources>

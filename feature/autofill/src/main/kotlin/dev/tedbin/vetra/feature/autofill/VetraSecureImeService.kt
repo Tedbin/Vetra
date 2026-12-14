@@ -1,12 +1,13 @@
 package dev.tedbin.vetra.feature.autofill
 
 import android.content.Intent
-import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
-import android.util.TypedValue
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -130,95 +131,122 @@ class SecureImeController(
 }
 
 /**
- * Optional dedicated secure autofill keyboard (KeePassDX Magikeyboard fallback style).
- * - Unlocked vault: displays package-matched entry + Fill Username / Fill Password / Fill OTP / Switch IME keys.
- * - Locked vault: displays only an unlock prompt + Switch IME key.
- * - Zero network, zero keystroke logging, immediate secret zeroization.
+ * Plan 2 "Obsidian Engineering" secure autofill keyboard (KeePassDX Magikeyboard fallback style).
+ * - Fixed 216dp panel height across locked & unlocked states (zero host window jump).
+ * - Synchronized with Light / Dark / AMOLED pure-black (`#000000` board, `#1E2626` keycaps, `1dp` bottom edge).
+ * - Forced LTR layout, >= 48dp touch keys, solid surface rendering, zero network, zero logging, immediate zeroization.
  */
 class VetraSecureImeService : InputMethodService() {
 
     private val controller = SecureImeController()
     private var rootContainer: LinearLayout? = null
-    private var headerText: TextView? = null
-    private var unlockedActionsRow: LinearLayout? = null
-    private var lockedActionsRow: LinearLayout? = null
+    private var entryCapsule: TextView? = null
+    private var unlockedPanel: LinearLayout? = null
+    private var lockedPanel: LinearLayout? = null
     private var btnFillUsername: Button? = null
     private var btnFillPassword: Button? = null
     private var btnFillOtp: Button? = null
+    private var btnUnlockedSwitch: Button? = null
+    private var btnUnlockVault: Button? = null
+    private var btnLockedSwitch: Button? = null
 
     override fun onCreateInputView(): View {
-        val dp = { value: Int ->
-            TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP,
-                value.toFloat(),
-                resources.displayMetrics,
-            ).toInt()
-        }
+        val palette = resolveSecureImePalette()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#161A20"))
-            setPadding(dp(12), dp(12), dp(12), dp(16))
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            minimumHeight = dpToPx(PANEL_HEIGHT_DP)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(PANEL_HEIGHT_DP))
+            setPadding(dpToPx(12), dpToPx(10), dpToPx(12), dpToPx(12))
         }
-        val header = TextView(this).apply {
-            setTextColor(Color.parseColor("#E6ECF5"))
-            textSize = 14f
-            setPadding(dp(4), dp(4), dp(4), dp(10))
+
+        val capsule = TextView(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            minHeight = dpToPx(48)
+            setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(48)).apply {
+                bottomMargin = dpToPx(10)
+            }
             setOnClickListener {
                 val next = controller.cycleNextEntry()
                 renderState(next)
             }
         }
-        root.addView(header)
-        headerText = header
+        root.addView(capsule)
+        entryCapsule = capsule
 
-        val unlockedRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val unlocked = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        val userBtn = createActionKey(getString(R.string.ime_action_fill_username)) {
+        val rowTop = createKeyRow(bottomMarginDp = 8)
+        val userBtn = createKeycapButton(getString(R.string.ime_action_fill_username), accent = false, palette = palette) {
             controller.commitUsername { text -> currentInputConnection?.commitText(text, 1) == true }
         }
-        val passBtn = createActionKey(getString(R.string.ime_action_fill_password)) {
+        val passBtn = createKeycapButton(getString(R.string.ime_action_fill_password), accent = true, palette = palette) {
             controller.commitPassword { text -> currentInputConnection?.commitText(text, 1) == true }
         }
-        val otpBtn = createActionKey(getString(R.string.ime_action_fill_otp)) {
+        rowTop.addView(userBtn)
+        rowTop.addView(passBtn)
+
+        val rowBottom = createKeyRow(bottomMarginDp = 0)
+        val otpBtn = createKeycapButton(getString(R.string.ime_action_fill_otp), accent = false, palette = palette) {
             controller.commitOtp { text -> currentInputConnection?.commitText(text, 1) == true }
         }
-        val switchBtn = createActionKey(getString(R.string.ime_action_switch_keyboard)) {
+        val switchBtn = createKeycapButton(getString(R.string.ime_action_switch_keyboard), accent = false, palette = palette) {
             switchBackToSystemIme()
         }
-        unlockedRow.addView(userBtn)
-        unlockedRow.addView(passBtn)
-        unlockedRow.addView(otpBtn)
-        unlockedRow.addView(switchBtn)
-        root.addView(unlockedRow)
-        unlockedActionsRow = unlockedRow
+        rowBottom.addView(otpBtn)
+        rowBottom.addView(switchBtn)
+
+        unlocked.addView(rowTop)
+        unlocked.addView(rowBottom)
+        root.addView(unlocked)
+        unlockedPanel = unlocked
         btnFillUsername = userBtn
         btnFillPassword = passBtn
         btnFillOtp = otpBtn
+        btnUnlockedSwitch = switchBtn
 
-        val lockedRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val locked = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        val unlockBtn = createActionKey(getString(R.string.ime_action_unlock_vault)) {
+        val lockedRowTop = createKeyRow(bottomMarginDp = 8)
+        val unlockBtn = createKeycapButton(getString(R.string.ime_action_unlock_vault), accent = true, palette = palette) {
             launchVetraForUnlock()
         }
-        val lockedSwitchBtn = createActionKey(getString(R.string.ime_action_switch_keyboard)) {
+        lockedRowTop.addView(unlockBtn)
+
+        val lockedRowBottom = createKeyRow(bottomMarginDp = 0)
+        val lockedSwitchBtn = createKeycapButton(getString(R.string.ime_action_switch_keyboard), accent = false, palette = palette) {
             switchBackToSystemIme()
         }
-        lockedRow.addView(unlockBtn)
-        lockedRow.addView(lockedSwitchBtn)
-        root.addView(lockedRow)
-        lockedActionsRow = lockedRow
+        lockedRowBottom.addView(lockedSwitchBtn)
+
+        locked.addView(lockedRowTop)
+        locked.addView(lockedRowBottom)
+        root.addView(locked)
+        lockedPanel = locked
+        btnUnlockVault = unlockBtn
+        btnLockedSwitch = lockedSwitchBtn
 
         rootContainer = root
+        applyPalette(palette)
         refreshState(currentInputEditorInfo)
         return root
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        applyPalette(resolveSecureImePalette())
         refreshState(info)
     }
 
@@ -244,25 +272,21 @@ class VetraSecureImeService : InputMethodService() {
     private fun renderState(state: SecureImeUiState) {
         when (state) {
             SecureImeUiState.Locked -> {
-                headerText?.text = getString(R.string.ime_locked_prompt)
-                unlockedActionsRow?.visibility = View.GONE
-                lockedActionsRow?.visibility = View.VISIBLE
+                entryCapsule?.text = getString(R.string.ime_locked_prompt)
+                unlockedPanel?.visibility = View.GONE
+                lockedPanel?.visibility = View.VISIBLE
             }
             is SecureImeUiState.UnlockedEmpty -> {
-                headerText?.text = getString(R.string.ime_unlocked_no_entries)
-                unlockedActionsRow?.visibility = View.GONE
-                lockedActionsRow?.visibility = View.VISIBLE
+                entryCapsule?.text = getString(R.string.ime_unlocked_no_entries)
+                unlockedPanel?.visibility = View.GONE
+                lockedPanel?.visibility = View.VISIBLE
             }
             is SecureImeUiState.UnlockedMatched -> {
                 val entry = state.currentEntry
-                val suffix = if (state.entries.size > 1) {
-                    " (${state.selectedIndex + 1}/${state.entries.size})"
-                } else {
-                    ""
-                }
-                headerText?.text = getString(R.string.ime_matched_header, "${entry.title}$suffix")
-                unlockedActionsRow?.visibility = View.VISIBLE
-                lockedActionsRow?.visibility = View.GONE
+                val suffix = if (state.entries.size > 1) " (${state.selectedIndex + 1}/${state.entries.size})" else ""
+                entryCapsule?.text = getString(R.string.ime_matched_header, "${entry.title}$suffix")
+                unlockedPanel?.visibility = View.VISIBLE
+                lockedPanel?.visibility = View.GONE
                 btnFillUsername?.isEnabled = true
                 btnFillPassword?.isEnabled = true
                 btnFillOtp?.isEnabled = true
@@ -270,26 +294,52 @@ class VetraSecureImeService : InputMethodService() {
         }
     }
 
-    private fun createActionKey(label: String, onClick: () -> Unit): Button {
-        val marginPx = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            4f,
-            resources.displayMetrics,
-        ).toInt()
-        return Button(this).apply {
-            text = label
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            textSize = 12f
+    private fun applyPalette(palette: SecureImePalette) {
+        rootContainer?.setBackgroundColor(palette.boardBg)
+        entryCapsule?.apply {
+            setTextColor(palette.keyText)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#2A313D"))
-                cornerRadius = marginPx * 3f
+                setColor(palette.capsuleBg)
+                setStroke(dpToPx(1), palette.capsuleStroke)
+                cornerRadius = dpToPx(24).toFloat()
             }
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(marginPx, 0, marginPx, 0)
-            }
-            setOnClickListener { onClick() }
         }
+        listOfNotNull(btnFillUsername, btnFillOtp, btnUnlockedSwitch, btnLockedSwitch).forEach { btn ->
+            styleSecureImeKeycap(btn, accent = false, palette = palette)
+        }
+        listOfNotNull(btnFillPassword, btnUnlockVault).forEach { btn ->
+            styleSecureImeKeycap(btn, accent = true, palette = palette)
+        }
+    }
+
+    private fun createKeyRow(bottomMarginDp: Int): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            bottomMargin = dpToPx(bottomMarginDp)
+        }
+    }
+
+    private fun createKeycapButton(
+        label: String,
+        accent: Boolean,
+        palette: SecureImePalette,
+        onClick: () -> Unit,
+    ): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 14f
+        typeface = Typeface.DEFAULT_BOLD
+        minHeight = dpToPx(52)
+        minimumHeight = dpToPx(52)
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        stateListAnimator = null
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+            setMargins(dpToPx(4), 0, dpToPx(4), 0)
+        }
+        styleSecureImeKeycap(this, accent = accent, palette = palette)
+        setOnClickListener { onClick() }
     }
 
     private fun switchBackToSystemIme() {
@@ -309,5 +359,9 @@ class VetraSecureImeService : InputMethodService() {
             }
             if (launch != null) startActivity(launch)
         }
+    }
+
+    companion object {
+        private const val PANEL_HEIGHT_DP = 216
     }
 }

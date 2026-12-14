@@ -1,18 +1,28 @@
 package dev.tedbin.vetra.feature.settings
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -22,6 +32,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,17 +45,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraCrystalShieldEmblem
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 
 const val ONBOARDING_TOTAL_STEPS: Int = 7
@@ -58,36 +75,24 @@ enum class OnboardingLayoutPreset(
     val vaultGroupMode: String,
 ) {
     STANDARD(
-        id = "STANDARD",
-        titleRes = R.string.m5_t4_preset_standard,
-        descRes = R.string.m5_t4_preset_standard_desc,
-        dockTabIds = listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_AUTHENTICATOR, VetraSecurityPreferences.DOCK_STEAM, VetraSecurityPreferences.DOCK_TOOLS, VetraSecurityPreferences.DOCK_SETTINGS),
-        vaultListDensity = "COMFORTABLE",
-        vaultGroupMode = "ALL",
+        "STANDARD", R.string.m5_t4_preset_standard, R.string.m5_t4_preset_standard_desc,
+        listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_AUTHENTICATOR, VetraSecurityPreferences.DOCK_STEAM, VetraSecurityPreferences.DOCK_TOOLS, VetraSecurityPreferences.DOCK_SETTINGS),
+        "COMFORTABLE", "ALL",
     ),
     MINIMAL_PASSWORD(
-        id = "MINIMAL_PASSWORD",
-        titleRes = R.string.m5_t4_preset_minimal,
-        descRes = R.string.m5_t4_preset_minimal_desc,
-        dockTabIds = listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_SETTINGS),
-        vaultListDensity = "COMPACT",
-        vaultGroupMode = "ALL",
+        "MINIMAL_PASSWORD", R.string.m5_t4_preset_minimal, R.string.m5_t4_preset_minimal_desc,
+        listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_SETTINGS),
+        "COMPACT", "ALL",
     ),
     GAMING_SECURITY(
-        id = "GAMING_SECURITY",
-        titleRes = R.string.m5_t4_preset_gaming,
-        descRes = R.string.m5_t4_preset_gaming_desc,
-        dockTabIds = listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_AUTHENTICATOR, VetraSecurityPreferences.DOCK_STEAM, VetraSecurityPreferences.DOCK_PASSKEY, VetraSecurityPreferences.DOCK_SETTINGS),
-        vaultListDensity = "COMFORTABLE",
-        vaultGroupMode = "CATEGORY",
+        "GAMING_SECURITY", R.string.m5_t4_preset_gaming, R.string.m5_t4_preset_gaming_desc,
+        listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_AUTHENTICATOR, VetraSecurityPreferences.DOCK_STEAM, VetraSecurityPreferences.DOCK_PASSKEY, VetraSecurityPreferences.DOCK_SETTINGS),
+        "COMFORTABLE", "CATEGORY",
     ),
     WALLET_NOTES(
-        id = "WALLET_NOTES",
-        titleRes = R.string.m5_t4_preset_wallet,
-        descRes = R.string.m5_t4_preset_wallet_desc,
-        dockTabIds = listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_WALLET, VetraSecurityPreferences.DOCK_NOTES, VetraSecurityPreferences.DOCK_TOOLS, VetraSecurityPreferences.DOCK_SETTINGS),
-        vaultListDensity = "COMFORTABLE",
-        vaultGroupMode = "CATEGORY",
+        "WALLET_NOTES", R.string.m5_t4_preset_wallet, R.string.m5_t4_preset_wallet_desc,
+        listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_WALLET, VetraSecurityPreferences.DOCK_NOTES, VetraSecurityPreferences.DOCK_TOOLS, VetraSecurityPreferences.DOCK_SETTINGS),
+        "COMFORTABLE", "CATEGORY",
     ),
     ;
 
@@ -148,33 +153,41 @@ fun OnboardingWizardScreen(
     var themeMode by remember { mutableStateOf(initialThemeMode) }
     var hapticsLevel by remember { mutableStateOf(initialHapticsLevel) }
     var reduceMotion by remember { mutableStateOf(initialReduceMotion) }
+    val reducedMotion = isVetraReducedMotionEnabled || reduceMotion
+    val progress by animateFloatAsState(
+        targetValue = (stepIndex + 1).toFloat() / ONBOARDING_TOTAL_STEPS.toFloat(),
+        animationSpec = if (reducedMotion) snap() else VetraMotionTokens.expressiveSpring(),
+        label = "onboardingProgress",
+    )
 
     fun currentResult(): OnboardingResult = buildOnboardingResult(
-        preset = selectedPreset,
-        customDockTabIds = dockTabIds,
-        autoPromptBiometric = autoPromptBiometric,
-        themeMode = themeMode,
-        hapticsLevel = hapticsLevel,
-        reduceMotionEnabled = reduceMotion,
+        selectedPreset, dockTabIds, autoPromptBiometric, themeMode, hapticsLevel, reduceMotion,
     )
 
     Scaffold(
         modifier = modifier,
         bottomBar = {
-            Row(
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (stepIndex > 0) {
-                    OutlinedButton(onClick = { stepIndex = (stepIndex - 1).coerceAtLeast(0) }, modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.m5_t4_onboarding_prev))
-                    }
-                }
-                Button(
-                    onClick = { if (stepIndex < ONBOARDING_TOTAL_STEPS - 1) stepIndex += 1 else onComplete(currentResult()) },
-                    modifier = Modifier.weight(1f),
+            Surface(color = VetraM3eTokens.listCardContainerColor(), border = VetraM3eTokens.chromeBorderStroke()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(if (stepIndex < ONBOARDING_TOTAL_STEPS - 1) R.string.m5_t4_onboarding_next else R.string.m5_t4_onboarding_finish))
+                    if (stepIndex > 0) {
+                        OutlinedButton(
+                            onClick = { stepIndex = (stepIndex - 1).coerceAtLeast(0) },
+                            modifier = Modifier.heightIn(min = 48.dp).weight(1f),
+                        ) { Text(stringResource(R.string.m5_t4_onboarding_prev)) }
+                    }
+                    TextButton(onClick = { onSkip(currentResult()) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.m5_t4_onboarding_skip))
+                    }
+                    Button(
+                        onClick = { if (stepIndex < ONBOARDING_TOTAL_STEPS - 1) stepIndex += 1 else onComplete(currentResult()) },
+                        modifier = Modifier.heightIn(min = 48.dp).weight(1f),
+                    ) {
+                        Text(stringResource(if (stepIndex < ONBOARDING_TOTAL_STEPS - 1) R.string.m5_t4_onboarding_next else R.string.m5_t4_onboarding_finish))
+                    }
                 }
             }
         },
@@ -183,21 +196,15 @@ fun OnboardingWizardScreen(
             modifier = Modifier.fillMaxSize().padding(innerPadding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(
-                    text = stringResource(R.string.m5_t4_onboarding_step_counter, stepIndex + 1, ONBOARDING_TOTAL_STEPS),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                TextButton(onClick = { onSkip(currentResult()) }) { Text(stringResource(R.string.m5_t4_onboarding_skip)) }
-            }
-            LinearProgressIndicator(
-                progress = { (stepIndex + 1).toFloat() / ONBOARDING_TOTAL_STEPS.toFloat() },
-                modifier = Modifier.fillMaxWidth(),
+            Text(
+                text = stringResource(R.string.m5_t4_onboarding_step_counter, stepIndex + 1, ONBOARDING_TOTAL_STEPS),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
             )
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape))
             when (stepIndex) {
                 0 -> OnboardingWelcomeStep()
-                1 -> OnboardingPresetStep(selectedPreset) { preset ->
+                1 -> OnboardingPresetStep(selectedPreset, reducedMotion) { preset ->
                     selectedPreset = preset
                     dockTabIds = DockCustomizationRules.normalize(preset.dockTabIds)
                 }
@@ -224,6 +231,7 @@ private fun OnboardingStepHeader(@StringRes titleRes: Int, @StringRes bodyRes: I
 
 @Composable
 private fun OnboardingWelcomeStep() {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) { VetraCrystalShieldEmblem(size = 52.dp) }
     OnboardingStepHeader(R.string.m5_t4_onboarding_s1_title, R.string.m5_t4_onboarding_s1_body)
     val pillars = listOf(
         VetraIcons.Vault to R.string.m5_t4_onboarding_s1_p1,
@@ -243,8 +251,9 @@ private fun OnboardingWelcomeStep() {
 }
 
 @Composable
-private fun OnboardingPresetStep(selectedPreset: OnboardingLayoutPreset, onSelectPreset: (OnboardingLayoutPreset) -> Unit) {
+private fun OnboardingPresetStep(selectedPreset: OnboardingLayoutPreset, reducedMotion: Boolean, onSelectPreset: (OnboardingLayoutPreset) -> Unit) {
     OnboardingStepHeader(R.string.m5_t4_onboarding_s2_title, R.string.m5_t4_onboarding_s2_body)
+    OnboardingPhoneSkeletonPreview(selectedPreset = selectedPreset, reducedMotion = reducedMotion)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         OnboardingLayoutPreset.entries.forEachIndexed { idx, preset ->
             val selected = preset == selectedPreset
@@ -268,6 +277,72 @@ private fun OnboardingPresetStep(selectedPreset: OnboardingLayoutPreset, onSelec
     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         selectedPreset.dockTabIds.mapNotNull(VetraDockModule::fromId).forEach { mod ->
             AssistChip(onClick = {}, label = { Text(stringResource(mod.titleRes)) }, leadingIcon = { Icon(mod.icon(), null, modifier = Modifier.size(16.dp)) })
+        }
+    }
+}
+
+@Composable
+private fun OnboardingPhoneSkeletonPreview(selectedPreset: OnboardingLayoutPreset, reducedMotion: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val animSpec = if (reducedMotion) snap() else VetraMotionTokens.bouncySpring<IntSize>()
+    val modules = selectedPreset.dockTabIds.mapNotNull(VetraDockModule::fromId)
+    val rowCount = if (selectedPreset.vaultListDensity == "COMPACT") 3 else 2
+
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Surface(
+            modifier = Modifier.width(204.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = cs.surfaceContainerLowest,
+            border = BorderStroke(1.5.dp, cs.outlineVariant),
+        ) {
+            Column(modifier = Modifier.padding(10.dp).animateContentSize(animSpec), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(modifier = Modifier.align(Alignment.CenterHorizontally).size(36.dp, 4.dp).clip(CircleShape).background(cs.outlineVariant))
+                if (selectedPreset.vaultGroupMode == "CATEGORY") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        repeat(3) { idx ->
+                            Box(Modifier.height(10.dp).weight(1f).clip(CircleShape).background(if (idx == 0) cs.primaryContainer else cs.surfaceContainerHigh))
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(rowCount) { idx ->
+                        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), color = cs.surfaceContainerLow) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = if (rowCount == 3) 5.dp else 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(Modifier.size(14.dp).clip(CircleShape).background(if (idx == 0) cs.primaryContainer else cs.secondaryContainer))
+                                Box(Modifier.height(6.dp).weight(1f).clip(CircleShape).background(cs.onSurface.copy(alpha = 0.22f)))
+                                if (selectedPreset != OnboardingLayoutPreset.MINIMAL_PASSWORD && idx == 0) {
+                                    Box(Modifier.size(24.dp, 10.dp).clip(CircleShape).background(cs.primary.copy(alpha = 0.24f)))
+                                }
+                            }
+                        }
+                    }
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth().animateContentSize(animSpec),
+                    shape = CircleShape,
+                    color = cs.surfaceContainerHigh,
+                    border = VetraM3eTokens.cardBorderStroke(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        modules.forEachIndexed { idx, mod ->
+                            Box(
+                                modifier = Modifier.size(22.dp).clip(CircleShape).background(if (idx == 0) cs.primaryContainer else cs.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(mod.icon(), null, tint = if (idx == 0) cs.onPrimaryContainer else cs.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -310,8 +385,8 @@ private fun OnboardingBiometricStep(autoPromptBiometric: Boolean, onAutoPromptCh
 private fun OnboardingAutofillStep(onOpenAutofillSettings: () -> Unit, onOpenCredentialProviderSettings: () -> Unit) {
     OnboardingStepHeader(R.string.m5_t4_onboarding_s5_title, R.string.m5_t4_onboarding_s5_body)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedButton(onClick = onOpenAutofillSettings, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.m5_t4_onboarding_s5_autofill_btn)) }
-        OutlinedButton(onClick = onOpenCredentialProviderSettings, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.m5_t4_onboarding_s5_passkey_btn)) }
+        OutlinedButton(onClick = onOpenAutofillSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.m5_t4_onboarding_s5_autofill_btn)) }
+        OutlinedButton(onClick = onOpenCredentialProviderSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.m5_t4_onboarding_s5_passkey_btn)) }
     }
 }
 

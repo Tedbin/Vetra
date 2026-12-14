@@ -24,6 +24,7 @@
     <string name="passkey_host_use_hardware">使用 USB / NFC 硬件安全密钥</string>
     <string name="passkey_host_hardware_pin_label">硬件密钥 PIN（如已设置）</string>
     <string name="passkey_host_nfc_hint">将 NFC 安全密钥轻贴手机背面，或通过 USB-C 插入。</string>
+    <string name="passkey_host_screen_recording_warning">检测到屏幕录制，敏感内容已自动隐藏。</string>
     <string name="passkey_host_cancel">取消</string>
     <string name="passkey_host_reveal_secret">显示</string>
     <string name="passkey_host_hide_secret">隐藏</string>

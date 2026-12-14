@@ -4,26 +4,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
+import dev.tedbin.vetra.core.designsystem.VetraDiffKind
+import dev.tedbin.vetra.core.designsystem.VetraDiffRow
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import java.util.Locale
 
 enum class ConflictFieldCategory {
@@ -206,6 +205,12 @@ object ConflictMergeEngine {
     }
 }
 
+private fun FieldDiff.toVetraDiffKind(): VetraDiffKind = when {
+    localValue.isNullOrEmpty() && !externalValue.isNullOrEmpty() -> VetraDiffKind.ADDED
+    !localValue.isNullOrEmpty() && externalValue.isNullOrEmpty() -> VetraDiffKind.DELETED
+    else -> VetraDiffKind.MODIFIED
+}
+
 @Composable
 fun ConflictMergeCenter(
     conflictItems: List<EntryConflictItem>,
@@ -257,32 +262,44 @@ fun ConflictMergeCenter(
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = !isBusy, onClick = { selectAll(ConflictResolutionChoice.KEEP_LOCAL) }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                enabled = !isBusy,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                onClick = { selectAll(ConflictResolutionChoice.KEEP_LOCAL) },
+            ) {
                 Text(stringResource(R.string.m5_t2_select_all_local))
             }
-            OutlinedButton(enabled = !isBusy, onClick = { selectAll(ConflictResolutionChoice.USE_EXTERNAL) }) {
+            OutlinedButton(
+                enabled = !isBusy,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                onClick = { selectAll(ConflictResolutionChoice.USE_EXTERNAL) },
+            ) {
                 Text(stringResource(R.string.m5_t2_select_all_external))
             }
         }
-        conflictItems.forEach { item ->
-            ConflictEntryCard(
-                item = item,
-                selectionFor = { key -> selectionMap[item.entryUuid to key] ?: ConflictResolutionChoice.KEEP_LOCAL },
-                onSelect = { key, choice -> selectionMap[item.entryUuid to key] = choice },
-                isRevealed = { key -> !isScreenRecordingActive && (revealedMap[item.entryUuid to key] == true) },
-                onToggleReveal = { key ->
-                    if (!isScreenRecordingActive) {
-                        revealedMap[item.entryUuid to key] = !(revealedMap[item.entryUuid to key] == true)
-                    }
-                },
-                isScreenRecordingActive = isScreenRecordingActive,
-                isBusy = isBusy,
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
+            conflictItems.forEachIndexed { index, item ->
+                ConflictEntryCard(
+                    index = index,
+                    totalCount = conflictItems.size,
+                    item = item,
+                    selectionFor = { key -> selectionMap[item.entryUuid to key] ?: ConflictResolutionChoice.KEEP_LOCAL },
+                    onSelect = { key, choice -> selectionMap[item.entryUuid to key] = choice },
+                    isRevealed = { key -> !isScreenRecordingActive && (revealedMap[item.entryUuid to key] == true) },
+                    onSetRevealed = { key, next ->
+                        if (!isScreenRecordingActive) {
+                            revealedMap[item.entryUuid to key] = next
+                        }
+                    },
+                    isScreenRecordingActive = isScreenRecordingActive,
+                    isBusy = isBusy,
+                )
+            }
         }
         Button(
             enabled = !isBusy,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             onClick = {
                 val resolved = conflictItems.map { item ->
                     val perEntryChoices = item.diffs.associate { diff ->
@@ -300,72 +317,71 @@ fun ConflictMergeCenter(
 
 @Composable
 private fun ConflictEntryCard(
+    index: Int,
+    totalCount: Int,
     item: EntryConflictItem,
     selectionFor: (String) -> ConflictResolutionChoice,
     onSelect: (String, ConflictResolutionChoice) -> Unit,
     isRevealed: (String) -> Boolean,
-    onToggleReveal: (String) -> Unit,
+    onSetRevealed: (String, Boolean) -> Unit,
     isScreenRecordingActive: Boolean,
     isBusy: Boolean,
 ) {
     val emptyLabel = stringResource(R.string.m5_t2_empty_value)
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val localTag = stringResource(R.string.m5_t2_label_local)
+    val externalTag = stringResource(R.string.m5_t2_label_external)
+    val sensitiveBadge = stringResource(R.string.m5_t2_field_sensitive_badge)
+    val revealLabel = stringResource(R.string.m5_t2_reveal_value)
+    val hideLabel = stringResource(R.string.m5_t2_hide_value)
+
+    VetraConnectedCard(index = index, count = totalCount) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(text = item.entryTitle, style = MaterialTheme.typography.titleSmall)
-            item.diffs.forEachIndexed { idx, diff ->
-                if (idx > 0) HorizontalDivider()
+            item.diffs.forEach { diff ->
                 val choice = selectionFor(diff.fieldKey)
                 val revealed = isRevealed(diff.fieldKey)
-                val localDisplay = ConflictMergeEngine.maskValue(
-                    diff.localValue, diff.isSensitive, revealed, isScreenRecordingActive,
-                ).ifEmpty { emptyLabel }
-                val externalDisplay = ConflictMergeEngine.maskValue(
-                    diff.externalValue, diff.isSensitive, revealed, isScreenRecordingActive,
-                ).ifEmpty { emptyLabel }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val headerText = if (diff.isSensitive) {
-                        "${diff.fieldKey} · ${stringResource(R.string.m5_t2_field_sensitive_badge)}"
-                    } else {
-                        diff.fieldKey
-                    }
-                    Text(text = headerText, style = MaterialTheme.typography.labelLarge)
-                    if (diff.isSensitive && !isScreenRecordingActive) {
-                        TextButton(onClick = { onToggleReveal(diff.fieldKey) }) {
-                            val labelRes = if (revealed) R.string.m5_t2_hide_value else R.string.m5_t2_reveal_value
-                            Text(stringResource(labelRes))
-                        }
-                    }
+                val fieldLabel = if (diff.isSensitive) "${diff.fieldKey} · $sensitiveBadge" else diff.fieldKey
+                val oldDisplay = if (diff.isSensitive) {
+                    diff.localValue
+                } else {
+                    "$localTag: ${diff.localValue?.ifEmpty { emptyLabel } ?: emptyLabel}"
                 }
-                Text(
-                    text = "${stringResource(R.string.m5_t2_label_local)}: $localDisplay",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    text = "${stringResource(R.string.m5_t2_label_external)}: $externalDisplay",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = choice == ConflictResolutionChoice.KEEP_LOCAL,
-                        enabled = !isBusy,
-                        onClick = { onSelect(diff.fieldKey, ConflictResolutionChoice.KEEP_LOCAL) },
-                        label = { Text(stringResource(R.string.m5_t2_choice_local)) },
+                val newDisplay = if (diff.isSensitive) {
+                    diff.externalValue
+                } else {
+                    "$externalTag: ${diff.externalValue?.ifEmpty { emptyLabel } ?: emptyLabel}"
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VetraDiffRow(
+                        fieldLabel = fieldLabel,
+                        kind = diff.toVetraDiffKind(),
+                        oldValue = oldDisplay,
+                        newValue = newDisplay,
+                        isSensitive = diff.isSensitive,
+                        isScreenRecordingActive = isScreenRecordingActive,
+                        initiallyRevealed = revealed,
+                        revealLabel = revealLabel,
+                        hideLabel = hideLabel,
+                        maskedPlaceholder = ConflictMergeEngine.MASKED_PLACEHOLDER,
+                        onRevealToggle = { next -> onSetRevealed(diff.fieldKey, next) },
                     )
-                    FilterChip(
-                        selected = choice == ConflictResolutionChoice.USE_EXTERNAL,
-                        enabled = !isBusy,
-                        onClick = { onSelect(diff.fieldKey, ConflictResolutionChoice.USE_EXTERNAL) },
-                        label = { Text(stringResource(R.string.m5_t2_choice_external)) },
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilterChip(
+                            selected = choice == ConflictResolutionChoice.KEEP_LOCAL,
+                            enabled = !isBusy,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            onClick = { onSelect(diff.fieldKey, ConflictResolutionChoice.KEEP_LOCAL) },
+                            label = { Text(stringResource(R.string.m5_t2_choice_local)) },
+                        )
+                        FilterChip(
+                            selected = choice == ConflictResolutionChoice.USE_EXTERNAL,
+                            enabled = !isBusy,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            onClick = { onSelect(diff.fieldKey, ConflictResolutionChoice.USE_EXTERNAL) },
+                            label = { Text(stringResource(R.string.m5_t2_choice_external)) },
+                        )
+                    }
                 }
             }
         }

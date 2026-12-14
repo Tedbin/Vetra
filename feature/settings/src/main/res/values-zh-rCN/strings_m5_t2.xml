@@ -17,4 +17,18 @@
     <string name="m5_t2_label_external">外部（SAF）</string>
     <string name="m5_t2_choice_local">保留本地</string>
     <string name="m5_t2_choice_external">采用外部</string>
+    <string name="wal_back_desc">返回</string>
+    <string name="wal_vault_id_format">密码库 ID：%1$s</string>
+    <string name="wal_status_synced">已同步</string>
+    <string name="wal_status_pending_saf">待写入 SAF</string>
+    <string name="wal_status_conflict">存在冲突</string>
+    <string name="wal_bound_saf_uri_format">已绑定 SAF URI：%1$s</string>
+    <string name="wal_bound_saf_uri_none">无（仅本地密码库）</string>
+    <string name="wal_private_space_warning">检测到 Android 隐私空间 / 工作资料隔离（SecurityException）。远程 SAF URI 无法跨资料边界访问，请导出本地密文快照恢复。</string>
+    <string name="wal_syncing_action">同步中…</string>
+    <string name="wal_retry_saf_sync_action">重试 SAF 同步</string>
+    <string name="wal_bidirectional_merge_action">双向智能合并</string>
+    <string name="wal_export_local_snapshot_action">导出本地密文快照</string>
+    <string name="perm_allow_temp_screenshot_action">临时允许截屏 %1$d 秒</string>
+    <string name="perm_allow_temp_screenshot_countdown">已临时允许截屏（剩余 %1$d 秒）</string>
 </resources>

@@ -8,41 +8,14 @@ import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
-import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
-import dev.tedbin.vetra.core.designsystem.VetraTheme
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.session.ScreenRecordingGuard
 import dev.tedbin.vetra.core.session.VetraPreferencesStore
-import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -102,130 +75,38 @@ class AutofillPickerActivity : FragmentActivity() {
         }
 
         setContent {
-            // Non-saveable TextFieldState so master password never enters Android SavedState.
             val isScreenRecording = screenCaptureProtectionEnabled && screenRecordingGuard.isScreenRecording.collectAsState().value
-            val passwordState = remember { TextFieldState() }
-            DisposableEffect(Unit) {
-                onDispose { passwordState.clearText() }
-            }
-            VetraTheme(
+            AutofillPickerContent(
+                targetDomain = targetDomain,
+                isUnlocked = isUnlocked.value,
+                isBusy = isBusy.value,
+                canUseBiometric = canUseBiometric,
+                isScreenRecording = isScreenRecording,
+                errorMessage = errorMessage.value,
+                searchQuery = searchQuery.value,
+                entries = manualEntries.value,
                 themeMode = themeMode,
                 amoledBlack = prefs.amoledBlack,
                 colorPalette = palette,
-                glassEnabled = false,
-            ) {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.autofill_picker_title),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Text(
-                            text = if (!isUnlocked.value) {
-                                stringResource(R.string.autofill_picker_unlock_prompt, targetDomain)
-                            } else {
-                                stringResource(R.string.autofill_picker_select_prompt, targetDomain)
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-
-                        errorMessage.value?.let { err ->
-                            Text(text = err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                        }
-
-                        if (!isUnlocked.value) {
-                            if (canUseBiometric) {
-                                Button(
-                                    enabled = !isBusy.value,
-                                    onClick = { unlockWithBiometrics(prefs.autofillSubdomainMatch) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(stringResource(R.string.autofill_picker_biometric_btn))
-                                }
-                            }
-                            VetraSecurePasswordField(
-                                state = passwordState,
-                                label = stringResource(R.string.autofill_picker_master_password),
-                                enabled = !isBusy.value,
-                                isScreenRecordingActive = isScreenRecording,
-                                revealLabel = stringResource(R.string.autofill_picker_reveal_password),
-                                hideLabel = stringResource(R.string.autofill_picker_hide_password),
-                            )
-                            Button(
-                                enabled = !isBusy.value,
-                                onClick = {
-                                    val chars = passwordState.text.toZeroizableCharArray()
-                                    passwordState.clearText()
-                                    unlockAndFill(chars, prefs.autofillSubdomainMatch)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (isBusy.value) R.string.autofill_picker_unlocking else R.string.autofill_picker_unlock_btn,
-                                    ),
-                                )
-                            }
-                        } else {
-                            OutlinedTextField(
-                                value = searchQuery.value,
-                                onValueChange = { q ->
-                                    searchQuery.value = q
-                                    loadManualEntries(q)
-                                },
-                                label = { Text(stringResource(R.string.autofill_picker_search)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            LazyColumn(
-                                modifier = Modifier.weight(1f, fill = false),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                items(manualEntries.value, key = { it.uuid }) { entry ->
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth().clickable {
-                                            fillWithSelectedEntry(
-                                                entry = entry,
-                                                autoCopyTotp = prefs.autofillAutoCopyTotp,
-                                                clipboardDelaySec = prefs.clipboardClearDelaySec,
-                                            )
-                                        },
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        ),
-                                    ) {
-                                        Column(modifier = Modifier.padding(12.dp)) {
-                                            Text(entry.title, style = MaterialTheme.typography.titleSmall)
-                                            if (entry.subtitle.isNotBlank()) {
-                                                Text(
-                                                    entry.subtitle,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        OutlinedButton(
-                            enabled = !isBusy.value,
-                            onClick = {
-                                clearLoadedSensitiveUiState()
-                                setResult(RESULT_CANCELED)
-                                finish()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.autofill_picker_cancel))
-                        }
-                    }
-                }
-            }
+                onUnlockBiometric = { unlockWithBiometrics(prefs.autofillSubdomainMatch) },
+                onUnlockPassword = { chars -> unlockAndFill(chars, prefs.autofillSubdomainMatch) },
+                onSearchChange = { q ->
+                    searchQuery.value = q
+                    loadManualEntries(q)
+                },
+                onSelectEntry = { entry ->
+                    fillWithSelectedEntry(
+                        entry = entry,
+                        autoCopyTotp = prefs.autofillAutoCopyTotp,
+                        clipboardDelaySec = prefs.clipboardClearDelaySec,
+                    )
+                },
+                onCancel = {
+                    clearLoadedSensitiveUiState()
+                    setResult(RESULT_CANCELED)
+                    finish()
+                },
+            )
         }
     }
 

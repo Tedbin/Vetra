@@ -21,9 +21,12 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,6 +68,7 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import java.util.concurrent.Executors
@@ -73,12 +77,14 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 100% offline CameraX + ZXing QR code viewfinder with translucent scrim cutout,
- * animated scan laser line (respecting reduced motion), and floating torch toggle.
+ * precision corner guide brackets, animated scan laser line (respecting reduced motion),
+ * and 48dp floating torch & optional gallery picker controls.
  */
 @Composable
 internal fun OfflineQrCameraPreview(
     modifier: Modifier = Modifier,
     isPaused: Boolean = false,
+    onPickImage: (() -> Unit)? = null,
     onQrDecoded: (CharArray) -> Unit,
     onCameraError: (String) -> Unit,
 ) {
@@ -203,7 +209,7 @@ internal fun OfflineQrCameraPreview(
             },
         )
 
-        // Translucent scrim with clear rounded viewfinder cutout & animated laser line
+        // Translucent scrim with clear rounded viewfinder cutout, precision corner brackets & scan laser
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -212,9 +218,13 @@ internal fun OfflineQrCameraPreview(
             val side = minOf(size.width, size.height) * 0.68f
             val left = (size.width - side) / 2f
             val top = (size.height - side) / 2f
+            val right = left + side
+            val bottom = top + side
             val cornerPx = 20.dp.toPx()
+            val bracketLen = 26.dp.toPx()
+            val bracketStroke = 3.5.dp.toPx()
 
-            drawRect(color = Color.Black.copy(alpha = 0.56f))
+            drawRect(color = Color.Black.copy(alpha = 0.58f))
             drawRoundRect(
                 color = Color.Transparent,
                 topLeft = Offset(left, top),
@@ -223,12 +233,21 @@ internal fun OfflineQrCameraPreview(
                 blendMode = BlendMode.Clear,
             )
             drawRoundRect(
-                color = frameColor.copy(alpha = 0.9f),
+                color = Color.White.copy(alpha = 0.35f),
                 topLeft = Offset(left, top),
                 size = ComposeSize(side, side),
                 cornerRadius = CornerRadius(cornerPx, cornerPx),
-                style = Stroke(width = 2.5.dp.toPx()),
+                style = Stroke(width = 1.dp.toPx()),
             )
+            // Four corner guide brackets
+            drawLine(frameColor, Offset(left, top + bracketLen), Offset(left, top + cornerPx * 0.4f), bracketStroke, StrokeCap.Round)
+            drawLine(frameColor, Offset(left + cornerPx * 0.4f, top), Offset(left + bracketLen, top), bracketStroke, StrokeCap.Round)
+            drawLine(frameColor, Offset(right - bracketLen, top), Offset(right - cornerPx * 0.4f, top), bracketStroke, StrokeCap.Round)
+            drawLine(frameColor, Offset(right, top + cornerPx * 0.4f), Offset(right, top + bracketLen), bracketStroke, StrokeCap.Round)
+            drawLine(frameColor, Offset(left, bottom - bracketLen), Offset(left, bottom - cornerPx * 0.4f), bracketStroke, StrokeCap.Round)
+            drawLine(frameColor, Offset(left + cornerPx * 0.4f, bottom), Offset(left + bracketLen, bottom), bracketStroke, StrokeCap.Round)
+            drawLine(frameColor, Offset(right - bracketLen, bottom), Offset(right - cornerPx * 0.4f, bottom), bracketStroke, StrokeCap.Round)
+            drawLine(frameColor, Offset(right, bottom - cornerPx * 0.4f), Offset(right, bottom - bracketLen), bracketStroke, StrokeCap.Round)
 
             // Animated horizontal scan laser line inside cutout
             val laserY = top + side * laserFraction
@@ -237,36 +256,63 @@ internal fun OfflineQrCameraPreview(
                 brush = Brush.horizontalGradient(
                     colors = listOf(Color.Transparent, frameColor, Color.Transparent),
                     startX = left + inset,
-                    endX = left + side - inset,
+                    endX = right - inset,
                 ),
                 start = Offset(left + inset, laserY),
-                end = Offset(left + side - inset, laserY),
+                end = Offset(right - inset, laserY),
                 strokeWidth = 2.5.dp.toPx(),
                 cap = StrokeCap.Round,
             )
         }
 
-        if (hasFlash) {
-            Surface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.52f),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(12.dp),
-            ) {
-                IconButton(
-                    onClick = {
-                        val next = !torchEnabled
-                        torchEnabled = next
-                        runCatching { boundCamera.get()?.cameraControl?.enableTorch(next) }
-                    },
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onPickImage != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.58f),
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.28f)),
                 ) {
-                    Icon(
-                        imageVector = if (torchEnabled) VetraExtraIcons.FlashOn else VetraExtraIcons.FlashOff,
-                        contentDescription = stringResource(R.string.qr_torch_toggle),
-                        tint = if (torchEnabled) MaterialTheme.colorScheme.primary else Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
+                    IconButton(
+                        enabled = !isPaused,
+                        onClick = onPickImage,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = VetraActionIcons.Upload,
+                            contentDescription = stringResource(R.string.qr_pick_image),
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+            if (hasFlash) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.58f),
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.28f)),
+                ) {
+                    IconButton(
+                        onClick = {
+                            val next = !torchEnabled
+                            torchEnabled = next
+                            runCatching { boundCamera.get()?.cameraControl?.enableTorch(next) }
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (torchEnabled) VetraExtraIcons.FlashOn else VetraExtraIcons.FlashOff,
+                            contentDescription = stringResource(R.string.qr_torch_toggle),
+                            tint = if (torchEnabled) MaterialTheme.colorScheme.primary else Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
         }
