@@ -227,6 +227,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraM5Routes(
                                     groupUuid = rootGroup,
                                     kind = EntryKind.TotpOnly,
                                     title = "TOTP",
+                                    username = "",
                                     totpUriUtf8 = uriBytes,
                                 ),
                             )
