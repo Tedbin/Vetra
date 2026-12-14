@@ -41,6 +41,7 @@ import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
+import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
@@ -187,7 +188,7 @@ internal fun AuthenticatorPasskeySection(
                     }
                 }
             }
-            item { Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp)) }
+            item { Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding)) }
         }
     }
 
