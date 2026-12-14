@@ -76,6 +76,7 @@ fun VaultListScreen(
     initialSortOrder: VaultSortOrder = VaultSortOrder.TITLE_ASC,
     initialGroupMode: VaultGroupMode = VaultGroupMode.NONE,
     initialListDensity: VaultListDensity = VaultListDensity.COMFORTABLE,
+    initialShowQuickCopyActions: Boolean = true,
     onSortOrderChanged: (VaultSortOrder) -> Unit = {},
     onGroupModeChanged: (VaultGroupMode) -> Unit = {},
     onListDensityChanged: (VaultListDensity) -> Unit = {},
@@ -94,6 +95,7 @@ fun VaultListScreen(
     var sortOrder by remember(initialSortOrder) { mutableStateOf(initialSortOrder) }
     var groupMode by remember(initialGroupMode) { mutableStateOf(initialGroupMode) }
     var listDensity by remember(initialListDensity) { mutableStateOf(initialListDensity) }
+    var showQuickCopyActions by remember(initialShowQuickCopyActions) { mutableStateOf(initialShowQuickCopyActions) }
     var selectedUuids by remember { mutableStateOf<Set<String>>(emptySet()) }
     var expandedDomains by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchMoveDialog by remember { mutableStateOf(false) }
@@ -233,12 +235,16 @@ fun VaultListScreen(
                     clearSearchContentDescription = stringResource(R.string.vault_clear_search),
                     modifier = Modifier.weight(1f),
                     actions = {
-                        IconButton(onClick = { showSortSheet = true }) {
-                            Icon(VetraExtraIcons.Sort, contentDescription = stringResource(R.string.vault_sort_button), modifier = Modifier.size(20.dp))
+                        IconButton(onClick = { haptics.segmentTick(); showQuickCopyActions = !showQuickCopyActions }) {
+                            Icon(
+                                imageVector = VetraIcons.Copy,
+                                contentDescription = stringResource(R.string.vault_copy_password),
+                                tint = if (showQuickCopyActions) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.size(19.dp),
+                            )
                         }
-                        IconButton(onClick = onLockClick) {
-                            Icon(VetraIcons.Vault, contentDescription = stringResource(R.string.vault_lock_button), modifier = Modifier.size(20.dp))
-                        }
+                        IconButton(onClick = { showSortSheet = true }) { Icon(VetraExtraIcons.Sort, contentDescription = stringResource(R.string.vault_sort_button), modifier = Modifier.size(20.dp)) }
+                        IconButton(onClick = onLockClick) { Icon(VetraIcons.Vault, contentDescription = stringResource(R.string.vault_lock_button), modifier = Modifier.size(20.dp)) }
                     },
                 )
             }
@@ -265,18 +271,11 @@ fun VaultListScreen(
             )
 
             if (!state.isReadOnlyLegacyKdbx3 && state.isRecycleBinSelected && sortedEntries.isNotEmpty()) {
-                OutlinedButton(
-                    enabled = !state.isBusy,
-                    onClick = { showEmptyBinDialog = true },
-                ) { Text(stringResource(R.string.vault_empty_recycle_bin)) }
+                OutlinedButton(enabled = !state.isBusy, onClick = { showEmptyBinDialog = true }) { Text(stringResource(R.string.vault_empty_recycle_bin)) }
             }
 
-            state.statusMessage?.let { msg ->
-                Text(text = msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            }
-            state.errorMessage?.let { err ->
-                Text(text = err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
+            state.statusMessage?.let { Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+            state.errorMessage?.let { Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
 
             if (sortedEntries.isEmpty()) {
                 VaultThreeStateEmptyCard(
@@ -300,7 +299,19 @@ fun VaultListScreen(
                     },
                 )
             } else {
-                CompositionLocalProvider(LocalVaultEntryCardModifier provides entryCardModifier) {
+                val quickCopyConfig = VaultQuickCopyConfig(
+                    enabled = showQuickCopyActions,
+                    onCopyUsername = { entry ->
+                        if (entry.subtitle.isNotBlank()) {
+                            onCopySensitive("Username", entry.subtitle)
+                            coroutineScope.launch { snackbarHostState.showSnackbar(copiedMsg) }
+                        }
+                    },
+                )
+                CompositionLocalProvider(
+                    LocalVaultEntryCardModifier provides entryCardModifier,
+                    LocalVaultQuickCopyConfig provides quickCopyConfig,
+                ) {
                     VaultEntriesListBody(
                         listState = listState,
                         pullToSearchConnection = pullToSearchConnection,

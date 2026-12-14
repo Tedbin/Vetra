@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edit_save_to_group">保存至分组</string>
+    <string name="edit_kind_ssh">SSH 密钥</string>
+    <string name="edit_kind_wifi">Wi-Fi</string>
+
+    <string name="ssh_host_label">主机 / IP</string>
+    <string name="ssh_port_label">端口</string>
+    <string name="ssh_public_key_label">公钥</string>
+    <string name="ssh_private_key_label">私钥（内存保护）</string>
+    <string name="ssh_fingerprint_label">指纹</string>
+
+    <string name="wifi_ssid_label">网络名称 (SSID)</string>
+    <string name="wifi_security_label">加密方式</string>
+    <string name="wifi_password_label">Wi-Fi 密码（内存保护）</string>
+    <string name="wifi_hidden_network">隐藏网络</string>
+
+    <string name="card_number_preview_masked">卡号预览已隐私遮蔽</string>
+    <string name="card_number_grouped_hint">4位分节：%1$s</string>
+    <string name="id_expiry_date">到期日</string>
+    <string name="id_attach_encrypted_photo">加密拍照 / 添加证件图片</string>
+
+    <string name="note_preview_toggle">Markdown 预览</string>
+    <string name="note_edit_toggle">编辑</string>
+    <string name="note_preview_empty">暂无可预览内容。</string>
+
+    <string name="edit_android_apps_label">关联 Android 应用 (KP2A_URL_*)</string>
+    <string name="edit_android_apps_hint">每行一个包名，如 com.example.app</string>
+    <string name="edit_urls_multiline_hint">每行一个关联网址</string>
+
+    <string name="edit_expiry_custom_date">自定义日期</string>
+    <string name="edit_expiry_custom_selected">到期日：%1$s</string>
+    <string name="edit_expiry_picker_confirm">确定日期</string>
+
+    <string name="edit_icon_show_all">全部图标 (%1$d)</string>
+    <string name="edit_icon_show_less">收起</string>
+    <string name="edit_icon_custom_section">自定义图标</string>
+
+    <string name="gen_dialog_title">密码生成器</string>
+    <string name="gen_apply_action">使用此密码</string>
+    <string name="gen_regenerate_action">重新生成</string>
+    <string name="gen_length_label">长度：%1$d</string>
+    <string name="gen_word_count_label">词数：%1$d</string>
+    <string name="gen_exclude_ambiguous">排除 0O1lI</string>
+    <string name="gen_sep_space">空格</string>
+    <string name="gen_capitalize_words">首字母大写</string>
+    <string name="gen_crack_time_estimate">破解耗时：%1$s</string>
+    <string name="gen_strength_very_weak">极弱</string>
+    <string name="gen_strength_weak">较弱</string>
+    <string name="gen_strength_fair">一般</string>
+    <string name="gen_strength_strong">强</string>
+    <string name="gen_strength_very_strong">极强</string>
+</resources>

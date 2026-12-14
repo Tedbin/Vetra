@@ -54,24 +54,21 @@ object PublicSuffixGuard {
  * Strict SHA-256 signing certificate allowlist for privileged browsers shared across
  * Autofill (`webDomain` trust) and Credential Manager Passkeys (`CallingAppInfo.getOrigin`).
  *
- * All fingerprints are verified official Android release signing certificate SHA-256 digests
- * (aligned with the Android Credential Manager / Chromium privileged browser allowlist).
+ * Includes Chrome channels, Edge, Brave channels, Firefox channels, IronFox, Cromite,
+ * Samsung Internet, Opera, Vivaldi, DuckDuckGo, and Vanadium.
  */
 object TrustedBrowserRegistry {
     private val defaultAllowlist: Map<String, Set<String>> = mapOf(
-        // Google Chrome (Stable)
+        // Google Chrome (Stable, Beta, Dev, Canary)
         "com.android.chrome" to setOf(
             "F0FD6C5B410F25CB25C3B53346C8972FAE30F8EE7411DF910480AD6B2D60DB83",
         ),
-        // Google Chrome Beta
         "com.chrome.beta" to setOf(
             "1975B2F17177BC89A5DFF31F9E64A6CAE281A53DC1D1D59B1D147FE1C82AFA00",
         ),
-        // Google Chrome Dev
         "com.chrome.dev" to setOf(
             "1975B2F17177BC89A5DFF31F9E64A6CAE281A53DC1D1D59B1D147FE1C82AFA00",
         ),
-        // Google Chrome Canary
         "com.chrome.canary" to setOf(
             "1975B2F17177BC89A5DFF31F9E64A6CAE281A53DC1D1D59B1D147FE1C82AFA00",
         ),
@@ -80,7 +77,7 @@ object TrustedBrowserRegistry {
             "A457D2C0123A775405B72F8C152B87F16236C1A236A530B2E526A852A2C6B0F0",
             "041F213191A2259150221C1D243C6445921614D4A7916E22D9B3380E9F15457D",
         ),
-        // Mozilla Firefox (Stable, Beta, Nightly)
+        // Mozilla Firefox (Stable, Beta, Nightly, Focus, Fennec F-Droid)
         "org.mozilla.firefox" to setOf(
             "A78B62A5165B4494B2FEAD9E76A280D22D937FEE6251AECE599446B2EA319B04",
         ),
@@ -90,8 +87,28 @@ object TrustedBrowserRegistry {
         "org.mozilla.fenix" to setOf(
             "5004779088E7F988D5BC5CC5F8798FEB64F87689BA53284529DCE01325C6866A",
         ),
-        // Brave Browser
+        "org.mozilla.focus" to setOf(
+            "6203A473BE36D64EE37F87FA500EDBC79DE9306376C6ECE91878A029A10657CD",
+        ),
+        "org.mozilla.fennec_fdroid" to setOf(
+            "C462A59348188C2C18619B926A2796787918684B93770520B2A9455825573C6A",
+        ),
+        // IronFox (hardened Gecko fork)
+        "org.ironfoxoss.ironfox" to setOf(
+            "C5E291B5A571F9C8CD9A9799C2C94E02EC9703948893F2CA756D67B94204F904",
+        ),
+        // Cromite (hardened Chromium fork)
+        "org.cromite.cromite" to setOf(
+            "49F37E74DEE483DCA2B991334FB5A0200787430D0B5F9A783DD5F13695E9517B",
+        ),
+        // Brave Browser (Stable, Beta, Nightly)
         "com.brave.browser" to setOf(
+            "9C2DB70513515FDDFBC5855F5615612937A8091B629D90B8C90E8A64A0E287C6",
+        ),
+        "com.brave.browser_beta" to setOf(
+            "9C2DB70513515FDDFBC5855F5615612937A8091B629D90B8C90E8A64A0E287C6",
+        ),
+        "com.brave.browser_nightly" to setOf(
             "9C2DB70513515FDDFBC5855F5615612937A8091B629D90B8C90E8A64A0E287C6",
         ),
         // Samsung Internet
@@ -115,6 +132,10 @@ object TrustedBrowserRegistry {
             "21332D9754275D49B63B2340C1732B3455628258529D9852002857C31444C041",
         ),
     )
+
+    fun knownPrivilegedPackages(
+        extraAllowlist: Map<String, Set<String>> = emptyMap(),
+    ): Set<String> = defaultAllowlist.keys + extraAllowlist.keys
 
     fun isTrustedBrowser(
         packageName: String,

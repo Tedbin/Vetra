@@ -3,6 +3,7 @@
     <string name="app_name">Vetra</string>
     <string name="autofill_service_label">Vetra Autofill</string>
     <string name="passkey_service_label">Vetra Passkeys</string>
+    <string name="vetra_ime_service_label">Vetra Secure Keyboard</string>
 
     <!-- 4-Tab Navigation -->
     <string name="nav_tab_vault">Vault</string>

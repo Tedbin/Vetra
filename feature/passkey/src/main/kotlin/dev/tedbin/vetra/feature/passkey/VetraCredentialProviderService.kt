@@ -3,6 +3,7 @@ package dev.tedbin.vetra.feature.passkey
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.CancellationSignal
 import android.os.OutcomeReceiver
 import androidx.biometric.BiometricManager
@@ -147,16 +148,12 @@ class VetraCredentialProviderService : CredentialProviderService() {
                 intent,
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            val biometricData = BiometricPromptData.Builder()
-                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                .build()
-            val createEntry = CreateEntry.Builder(
+            val createEntryBuilder = CreateEntry.Builder(
                 accountName = "Vetra Single-KDBX Vault",
                 pendingIntent = pi,
-            )
-                .setDescription("Save passkey for ${resolved.normalizedRpId}")
-                .setBiometricPromptData(biometricData)
-                .build()
+            ).setDescription("Save passkey for ${resolved.normalizedRpId}")
+            buildSingleTapBiometricPromptData()?.let { createEntryBuilder.setBiometricPromptData(it) }
+            val createEntry = createEntryBuilder.build()
             callback.onResult(
                 BeginCreateCredentialResponse.Builder()
                     .setCreateEntries(listOf(createEntry))
@@ -181,6 +178,7 @@ class VetraCredentialProviderService : CredentialProviderService() {
 
     companion object {
         const val MAX_PASSKEY_ENTRIES: Int = 12
+        const val SINGLE_TAP_MIN_SDK: Int = Build.VERSION_CODES.VANILLA_ICE_CREAM
 
         @Volatile
         var sessionProvider: (() -> VaultSessionController?)? = null
@@ -190,6 +188,20 @@ class VetraCredentialProviderService : CredentialProviderService() {
 
         @Volatile
         var unlockWithPasswordProvider: (suspend (CharArray) -> Result<Unit>)? = null
+
+        internal fun supportsSingleTapBiometricPrompt(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
+            sdkInt >= SINGLE_TAP_MIN_SDK
+
+        internal fun buildSingleTapBiometricPromptData(
+            sdkInt: Int = Build.VERSION.SDK_INT,
+        ): BiometricPromptData? {
+            if (!supportsSingleTapBiometricPrompt(sdkInt)) return null
+            return runCatching {
+                BiometricPromptData.Builder()
+                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                    .build()
+            }.getOrNull()
+        }
 
         internal fun extractPrimaryCertSha256(info: CallingAppInfo): ByteArray? = runCatching {
             val signer = info.signingInfo.apkContentsSigners?.firstOrNull() ?: return null
@@ -243,19 +255,14 @@ class VetraCredentialProviderService : CredentialProviderService() {
                         intent,
                         PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                     )
-                    val biometricData = BiometricPromptData.Builder()
-                        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                        .build()
-                    val entry = PublicKeyCredentialEntry.Builder(
+                    val entryBuilder = PublicKeyCredentialEntry.Builder(
                         context = context,
                         username = match.userName.ifBlank { match.rpId },
                         pendingIntent = pi,
                         beginGetPublicKeyCredentialOption = option,
-                    )
-                        .setDisplayName(match.userDisplayName.ifBlank { match.userName })
-                        .setBiometricPromptData(biometricData)
-                        .build()
-                    entries.add(entry)
+                    ).setDisplayName(match.userDisplayName.ifBlank { match.userName })
+                    buildSingleTapBiometricPromptData()?.let { entryBuilder.setBiometricPromptData(it) }
+                    entries.add(entryBuilder.build())
                 }
                 if (entries.size >= MAX_PASSKEY_ENTRIES) break
             }

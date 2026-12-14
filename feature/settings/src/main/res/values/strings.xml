@@ -138,4 +138,19 @@
     <string name="settings_argon2_preset_high_desc">Argon2id · 128 MiB · 4 iter · 4 lanes</string>
     <string name="settings_argon2_preset_compat_desc">Argon2d (KeePass 2.x) · 64 MiB · 3 iter · 2 lanes</string>
     <string name="settings_generate_keyx_action">Generate XML v2 .keyx</string>
+    <!-- Phase 3 Lossless Import & Local Encrypted Auto-Backup -->
+    <string name="settings_lossless_import_title">Lossless JSON &amp; 2FA Batch Import</string>
+    <string name="settings_lossless_import_desc">100% offline migration with folder hierarchy, TOTP, and RFC 7468 protected Passkeys</string>
+    <string name="settings_import_bitwarden_json">Bitwarden (.json)</string>
+    <string name="settings_import_ga_migration">Google Auth (QR)</string>
+    <string name="settings_import_stratum_json">Stratum (.json)</string>
+    <string name="settings_auto_backup_title">Local Encrypted Auto-Backup</string>
+    <string name="settings_auto_backup_desc">Periodically save rolling encrypted KDBX snapshots locally without plaintext exposure</string>
+    <string name="settings_auto_backup_off">Off</string>
+    <string name="settings_auto_backup_daily">Daily</string>
+    <string name="settings_auto_backup_3days">Every 3 days</string>
+    <string name="settings_auto_backup_weekly">Weekly</string>
+    <string name="settings_auto_backup_keep_n">Keep %1$d</string>
+    <string name="settings_auto_backup_charging_only">Only while charging</string>
+    <string name="settings_auto_backup_run_now">Back Up Encrypted Vault Now</string>
 </resources>

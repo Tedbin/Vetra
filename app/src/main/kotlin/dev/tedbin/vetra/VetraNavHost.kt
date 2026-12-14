@@ -65,6 +65,8 @@ internal data class VetraNavLiveState(
     val hasBiometricSlot: Boolean,
     val biometricCapability: BiometricCapability,
     val hardwareTier: HardwareKeystoreTier,
+    val biometricInvalidated: Boolean = false,
+    val keyfileNeedsReselect: Boolean = false,
     val settingsStatusMessage: String?,
     val settingsErrorMessage: String?,
     val settingsFeedbackNonce: Int,
@@ -129,6 +131,8 @@ fun VetraNavHost(
     onDismissMaFilePassphrase: () -> Unit,
     isUnlocking: Boolean,
     unlockError: String?,
+    biometricInvalidated: Boolean = false,
+    keyfileNeedsReselect: Boolean = false,
 ) {
     val context = LocalContext.current
     val haptics = rememberVetraHaptics()
@@ -220,6 +224,8 @@ fun VetraNavHost(
             hasBiometricSlot = hasBiometricSlot,
             biometricCapability = biometricCapability,
             hardwareTier = hardwareTier,
+            biometricInvalidated = biometricInvalidated,
+            keyfileNeedsReselect = keyfileNeedsReselect,
             settingsStatusMessage = settingsStatusMessage,
             settingsErrorMessage = settingsErrorMessage,
             settingsFeedbackNonce = settingsFeedbackNonce,

@@ -42,7 +42,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
@@ -129,7 +128,7 @@ internal fun EntryDetailHeroCard(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VetraEntryAvatar(
+            VaultThreeTierEntryAvatar(
                 title = detail.summary.title,
                 urls = detail.summary.urls,
                 iconKey = detail.summary.iconKey,
@@ -194,6 +193,13 @@ internal fun EntryDetailHeroCard(
 
 internal val LocalVaultEntryCardModifier = compositionLocalOf<@Composable (String) -> Modifier> { { Modifier } }
 
+internal data class VaultQuickCopyConfig(
+    val enabled: Boolean = true,
+    val onCopyUsername: ((EntrySummary) -> Unit)? = null,
+)
+
+internal val LocalVaultQuickCopyConfig = compositionLocalOf { VaultQuickCopyConfig() }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun VaultEntryRow(
@@ -211,6 +217,8 @@ internal fun VaultEntryRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onQuickCopy: () -> Unit,
+    onQuickCopyUsername: (() -> Unit)? = null,
+    showQuickCopyActions: Boolean = true,
     onCopyOtp: (String) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onSwipeDelete: () -> Unit,
@@ -273,7 +281,7 @@ internal fun VaultEntryRow(
                         onCheckedChange = { onClick() },
                     )
                 }
-                VetraEntryAvatar(
+                VaultThreeTierEntryAvatar(
                     title = entry.title,
                     urls = entry.urls,
                     iconKey = entry.iconKey,
@@ -350,11 +358,13 @@ internal fun VaultEntryRow(
                 if (isRecycleBin && !isReadOnly) {
                     OutlinedButton(onClick = onRestoreClick) { Text(stringResource(R.string.vault_restore)) }
                 } else if (!isMultiSelectActive && entry.kind == EntryKind.Login) {
-                    FilledTonalIconButton(onClick = onQuickCopy) {
-                        Icon(
-                            imageVector = VetraIcons.Copy,
-                            contentDescription = stringResource(R.string.vault_copy_password),
-                            modifier = Modifier.size(18.dp),
+                    val qcConfig = LocalVaultQuickCopyConfig.current
+                    val copyUser = onQuickCopyUsername ?: qcConfig.onCopyUsername?.let { cb -> { cb(entry) } }
+                    if (showQuickCopyActions && qcConfig.enabled) {
+                        VaultEntryQuickCopyActions(
+                            showUsernameAction = copyUser != null && entry.subtitle.isNotBlank(),
+                            onQuickCopyUsername = { haptics.confirm(); copyUser?.invoke() },
+                            onQuickCopyPassword = { haptics.confirm(); onQuickCopy() },
                         )
                     }
                 }

@@ -1024,6 +1024,42 @@ impl VaultHandle {
             .map_err(Into::into)
     }
 
+    pub fn import_bitwarden_json(
+        &self,
+        json_utf8: Vec<u8>,
+        target_group_uuid: Option<String>,
+    ) -> Result<CsvImportReport, VetraError> {
+        let json_utf8 = Zeroizing::new(json_utf8);
+        self.inner
+            .import_bitwarden_json(json_utf8, target_group_uuid)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    pub fn import_otpauth_migration_uri(
+        &self,
+        uri_utf8: Vec<u8>,
+        target_group_uuid: Option<String>,
+    ) -> Result<CsvImportReport, VetraError> {
+        let uri_utf8 = Zeroizing::new(uri_utf8);
+        self.inner
+            .import_otpauth_migration_uri(uri_utf8, target_group_uuid)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    pub fn import_stratum_json(
+        &self,
+        json_utf8: Vec<u8>,
+        target_group_uuid: Option<String>,
+    ) -> Result<CsvImportReport, VetraError> {
+        let json_utf8 = Zeroizing::new(json_utf8);
+        self.inner
+            .import_stratum_json(json_utf8, target_group_uuid)
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
     pub fn merge_duplicate_entries(
         &self,
         primary_uuid: String,

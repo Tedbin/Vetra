@@ -11,4 +11,10 @@
     <string name="dedup_merge_failed">无损合并重复条目失败</string>
     <string name="dedup_scan_failed">去重扫描失败</string>
     <string name="dedup_readonly_hint">只读 KDBX 3.1 密码库不支持合并重复条目</string>
+    <string name="dedup_wizard_title">无损合并差异预览</string>
+    <string name="dedup_wizard_primary">保留最新主条目：%1$s</string>
+    <string name="dedup_wizard_history_archive">将归档至历史记录的旧密码数量：%1$d</string>
+    <string name="dedup_wizard_fields_summary">互补合并：%1$d 个自定义字段 · %2$d 个附件 · %3$d 个网址</string>
+    <string name="dedup_wizard_confirm">确认无损合并</string>
+    <string name="dedup_wizard_cancel">取消</string>
 </resources>

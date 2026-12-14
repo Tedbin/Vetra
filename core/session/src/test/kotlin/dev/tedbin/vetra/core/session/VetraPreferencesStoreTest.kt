@@ -160,6 +160,29 @@ class VetraPreferencesStoreTest {
         assertNull(afterClear.seedColorName)
     }
 
+    @Test
+    fun autoBackupAndVaultDisplayFlagsPersistAndClamp() {
+        val store = VetraPreferencesStore(InMemorySharedPreferences())
+        val defaults = store.read()
+        assertFalse(defaults.autoBackupEnabled)
+        assertEquals(1, defaults.autoBackupIntervalDays)
+        assertEquals(7, defaults.autoBackupMaxRetainedCount)
+        assertTrue(defaults.autoBackupRequireCharging)
+        assertTrue(defaults.showListQuickCopy)
+        assertFalse(defaults.allowOnlineFaviconFetch)
+
+        store.updateAutoBackup(enabled = true, intervalDays = 7, maxRetainedCount = 99, requireCharging = false)
+        store.updateVaultDisplayFlags(showListQuickCopy = false, allowOnlineFaviconFetch = true)
+
+        val updated = store.read()
+        assertTrue(updated.autoBackupEnabled)
+        assertEquals(7, updated.autoBackupIntervalDays)
+        assertEquals(30, updated.autoBackupMaxRetainedCount)
+        assertFalse(updated.autoBackupRequireCharging)
+        assertFalse(updated.showListQuickCopy)
+        assertTrue(updated.allowOnlineFaviconFetch)
+    }
+
     private class InMemorySharedPreferences : SharedPreferences {
         private val data = LinkedHashMap<String, Any?>()
 

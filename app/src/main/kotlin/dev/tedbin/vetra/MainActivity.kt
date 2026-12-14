@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.os.LocaleList
 import android.provider.Settings
 import android.view.View
-import android.view.WindowManager
 import android.view.autofill.AutofillManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,14 +26,22 @@ import dev.tedbin.vetra.core.designsystem.VetraTheme
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.designsystem.VetraUiScale
 import dev.tedbin.vetra.core.model.KdfPreset
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import dev.tedbin.vetra.core.session.BiometricCompositeKeyStore
 import dev.tedbin.vetra.core.session.DiagnosticCategory
+import dev.tedbin.vetra.core.session.KeyfileRecoveryReason
+import dev.tedbin.vetra.core.session.TemporaryScreenshotHost
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
 import dev.tedbin.vetra.core.session.ScreenRecordingGuard
 import dev.tedbin.vetra.core.session.SensitiveClipboardManager
+import dev.tedbin.vetra.core.session.TemporaryScreenshotAllowance
 import dev.tedbin.vetra.core.session.VaultSessionController
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
+import dev.tedbin.vetra.core.session.WindowPrivacyGuard
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -42,16 +49,20 @@ import kotlinx.coroutines.withContext
 class MainActivity(
     private val sessionController: VaultSessionController,
     private val diagnosticLog: SanitizedDiagnosticLog,
-) : FragmentActivity() {
+) : FragmentActivity(), TemporaryScreenshotHost {
 
     private lateinit var vetraApp: VetraApplication
     private lateinit var controller: VetraVaultController
     private lateinit var clipboardManager: SensitiveClipboardManager
     private lateinit var screenRecordingGuard: ScreenRecordingGuard
+    private val tempScreenshotAllowance = TemporaryScreenshotAllowance()
+    private var tempScreenshotRestoreJob: Job? = null
 
     private val prefsState = mutableStateOf(VetraSecurityPreferences())
     private val isUnlockingState = mutableStateOf(false)
     private val unlockErrorState = mutableStateOf<String?>(null)
+    private val biometricInvalidatedState = mutableStateOf(false)
+    private val keyfileNeedsReselectState = mutableStateOf(false)
     private val settingsStatusState = mutableStateOf<String?>(null)
     private val settingsErrorState = mutableStateOf<String?>(null)
     private val settingsFeedbackNonce = mutableIntStateOf(0)
@@ -65,7 +76,12 @@ class MainActivity(
         onPrefsUpdated = { refreshPrefs() },
         onResetHighMemoryAck = { highMemoryAcknowledged = false },
         onUnlockBusyChanged = { isUnlockingState.value = it },
-        onUnlockError = { unlockErrorState.value = it },
+        onUnlockError = { err ->
+            unlockErrorState.value = err
+            if (err != null && (err.contains("keyfile", ignoreCase = true) ||
+                    BiometricCompositeKeyStore.diagnoseKeyfileError(IllegalStateException(err)) != KeyfileRecoveryReason.NONE)
+            ) keyfileNeedsReselectState.value = true
+        },
         onSettingsStatus = { msg -> postSettingsStatus(msg) },
         onSettingsError = { err -> postSettingsError(err) },
     )
@@ -82,7 +98,11 @@ class MainActivity(
         controller.syncCoordinator.setImmediateFlushMode(prefsState.value.immediateFlushEnabled)
         controller.recordActiveVaultInRecent()
         docLaunchers.restorePersistedKeyfileIfBound()
-        clipboardManager = SensitiveClipboardManager(applicationContext)
+        clipboardManager = SensitiveClipboardManager(
+            context = applicationContext,
+            backgroundClearScheduler = { delayMs -> ClipboardAutoClearWorker.schedule(applicationContext, delayMs) },
+            backgroundClearCanceller = { ClipboardAutoClearWorker.cancel(applicationContext) },
+        )
         screenRecordingGuard = ScreenRecordingGuard(windowManager, mainExecutor)
         applyScreenCaptureProtection(prefsState.value.screenCaptureProtectionEnabled, updateGuard = false)
         diagnosticLog.record(DiagnosticCategory.LIFECYCLE, "MainActivity created")
@@ -92,7 +112,10 @@ class MainActivity(
         setContent {
             val isScreenRecording by screenRecordingGuard.isScreenRecording.collectAsState()
             val prefs = prefsState.value
-            val effectiveScreenRecording = prefs.screenCaptureProtectionEnabled && isScreenRecording
+            val effectiveScreenRecording = WindowPrivacyGuard.shouldProtectScreen(
+                prefs.screenCaptureProtectionEnabled,
+                tempScreenshotAllowance.isAllowedNow(),
+            ) && isScreenRecording
 
             VetraTheme(
                 themeMode = VetraThemeMode.fromStored(prefs.themeMode),
@@ -123,54 +146,36 @@ class MainActivity(
                     m5Callbacks = m5Callbacks,
                     isUnlocking = isUnlockingState.value,
                     unlockError = unlockErrorState.value,
+                    biometricInvalidated = biometricInvalidatedState.value,
+                    keyfileNeedsReselect = keyfileNeedsReselectState.value,
                     onUnlockWithPassword = ::handleUnlockWithPassword,
                     onUnlockWithBiometric = ::handleUnlockWithBiometric,
                     onCreateNewVault = ::handleCreateNewVault,
-                    onPickKeyfile = { docLaunchers.launchPickKeyfile() },
-                    onClearKeyfile = { docLaunchers.clearSelectedKeyfile(clearPersisted = true) },
+                    onPickKeyfile = { keyfileNeedsReselectState.value = false; docLaunchers.launchPickKeyfile() },
+                    onClearKeyfile = { keyfileNeedsReselectState.value = false; docLaunchers.clearSelectedKeyfile(clearPersisted = true) },
                     onPickExternalKdbx = { docLaunchers.launchPickExternalKdbx() },
                     onSelectRecentVault = ::handleSwitchRecentVault,
                     onLockVault = { vetraApp.lockVaultProcessWide("User locked vault") },
-                    onCopySensitive = { label, secret ->
-                        clipboardManager.copySensitive(
-                            label = label,
-                            secret = secret,
-                            overrideDelayMs = prefsState.value.clipboardClearDelaySec * 1000L,
-                        )
-                    },
+                    onCopySensitive = { label, secret -> clipboardManager.copySensitive(label, secret, prefsState.value.clipboardClearDelaySec * 1000L) },
                     onEnrollBiometric = ::handleEnrollBiometric,
                     onDisableBiometric = ::handleDisableBiometric,
                     onRekeyMasterPassword = ::handleRekey,
                     onScreenCaptureProtectionChanged = { enabled ->
+                        if (enabled) revokeTemporaryScreenshotAllowance()
                         controller.prefsStore.updateScreenCaptureProtectionEnabled(enabled)
                         refreshPrefs()
                         applyScreenCaptureProtection(enabled, updateGuard = true)
                     },
-                    onClipboardDelayChanged = { sec ->
-                        controller.prefsStore.updateClipboardClearDelaySec(sec)
-                        refreshPrefs()
-                    },
-                    onAutoLockTimeoutChanged = { sec ->
-                        controller.prefsStore.updateAutoLockBackgroundTimeoutSec(sec)
-                        refreshPrefs()
-                    },
-                    onAutofillSubdomainMatchChanged = { enabled ->
-                        controller.prefsStore.updateAutofillRules(subdomainMatch = enabled)
-                        refreshPrefs()
-                    },
-                    onAutofillAutoCopyTotpChanged = { enabled ->
-                        controller.prefsStore.updateAutofillRules(autoCopyTotp = enabled)
-                        refreshPrefs()
-                    },
+                    onClipboardDelayChanged = { controller.prefsStore.updateClipboardClearDelaySec(it); refreshPrefs() },
+                    onAutoLockTimeoutChanged = { controller.prefsStore.updateAutoLockBackgroundTimeoutSec(it); refreshPrefs() },
+                    onAutofillSubdomainMatchChanged = { controller.prefsStore.updateAutofillRules(subdomainMatch = it); refreshPrefs() },
+                    onAutofillAutoCopyTotpChanged = { controller.prefsStore.updateAutofillRules(autoCopyTotp = it); refreshPrefs() },
                     onAddExcludedAutofillPackage = { pkg ->
                         controller.prefsStore.updateAutofillRules(excludedPackages = prefsState.value.autofillExcludedPackages + pkg)
                         refreshPrefs()
                         postSettingsStatus(getString(R.string.settings_feedback_excluded_added, pkg))
                     },
-                    onRemoveExcludedAutofillPackage = { pkg ->
-                        controller.prefsStore.updateAutofillRules(excludedPackages = prefsState.value.autofillExcludedPackages - pkg)
-                        refreshPrefs()
-                    },
+                    onRemoveExcludedAutofillPackage = { controller.prefsStore.updateAutofillRules(excludedPackages = prefsState.value.autofillExcludedPackages - it); refreshPrefs() },
                     onOpenAutofillSettings = ::openSystemAutofillSettings,
                     onOpenCredentialProviderSettings = ::openSystemCredentialProviderSettings,
                     onImportCsv = { fmt -> docLaunchers.launchImportCsv(fmt) },
@@ -199,6 +204,25 @@ class MainActivity(
         prefsState.value = controller.prefsStore.read()
     }
 
+    override fun allowTemporaryScreenshot(durationMs: Long) {
+        tempScreenshotAllowance.allowTemporarily(durationMs)
+        applyScreenCaptureProtection(prefsState.value.screenCaptureProtectionEnabled, updateGuard = true)
+        tempScreenshotRestoreJob?.cancel()
+        tempScreenshotRestoreJob = lifecycleScope.launch {
+            delay(durationMs.coerceAtLeast(1_000L))
+            revokeTemporaryScreenshotAllowance()
+            applyScreenCaptureProtection(prefsState.value.screenCaptureProtectionEnabled, updateGuard = true)
+        }
+    }
+
+    override fun temporaryScreenshotRemainingMs(): Long = tempScreenshotAllowance.remainingMs()
+
+    private fun revokeTemporaryScreenshotAllowance() {
+        tempScreenshotRestoreJob?.cancel()
+        tempScreenshotRestoreJob = null
+        tempScreenshotAllowance.revoke()
+    }
+
     override fun onStart() {
         super.onStart()
         vetraApp.cancelBackgroundAutoLock()
@@ -211,7 +235,10 @@ class MainActivity(
     }
 
     override fun onStop() {
+        revokeTemporaryScreenshotAllowance()
+        WindowPrivacyGuard.applyToActivity(this, prefsState.value.screenCaptureProtectionEnabled)
         screenRecordingGuard.stop()
+        clipboardManager.onAppBackgrounded()
         if (!isChangingConfigurations) {
             vetraApp.scheduleBackgroundAutoLock(prefsState.value.autoLockBackgroundTimeoutSec)
         }
@@ -219,18 +246,17 @@ class MainActivity(
     }
 
     override fun onDestroy() {
+        tempScreenshotRestoreJob?.cancel()
         docLaunchers.close()
         clipboardManager.close()
         super.onDestroy()
     }
 
     private fun applyScreenCaptureProtection(enabled: Boolean, updateGuard: Boolean) {
-        if (enabled) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            if (updateGuard) screenRecordingGuard.start()
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            if (updateGuard) screenRecordingGuard.stop()
+        val protectScreen = WindowPrivacyGuard.shouldProtectScreen(enabled, tempScreenshotAllowance.isAllowedNow())
+        WindowPrivacyGuard.applyToActivity(this, protectScreen)
+        if (updateGuard) {
+            if (protectScreen) screenRecordingGuard.start() else screenRecordingGuard.stop()
         }
     }
 
@@ -250,14 +276,8 @@ class MainActivity(
         controller.prefsStore.updateAppearance(languageTag = languageTag)
         controller.prefsStore.updateDisplayAndMotion(appLocaleTag = languageTag)
         refreshPrefs()
-        val localeManager = getSystemService(LocaleManager::class.java)
-        if (localeManager != null) {
-            localeManager.applicationLocales = if (languageTag.isBlank()) {
-                LocaleList.getEmptyLocaleList()
-            } else {
-                LocaleList.forLanguageTags(languageTag)
-            }
-        }
+        getSystemService(LocaleManager::class.java)?.applicationLocales =
+            if (languageTag.isBlank()) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(languageTag)
     }
 
     private fun handleCreateNewVault(name: String, chars: CharArray, preset: KdfPreset) {
@@ -297,12 +317,14 @@ class MainActivity(
             isUnlockingState.value = true
             unlockErrorState.value = null
             when (val outcome = controller.unlockWithPassword(chars, docLaunchers.selectedKeyfileBytes, highMemoryAcknowledged)) {
-                UnlockOutcome.Success -> { highMemoryAcknowledged = false; docLaunchers.clearSelectedKeyfile() }
-                is UnlockOutcome.HighMemoryWarning -> {
-                    highMemoryAcknowledged = true
-                    unlockErrorState.value = getString(R.string.error_high_memory_retry, outcome.reason)
+                UnlockOutcome.Success -> { highMemoryAcknowledged = false; keyfileNeedsReselectState.value = false; docLaunchers.clearSelectedKeyfile() }
+                is UnlockOutcome.HighMemoryWarning -> { highMemoryAcknowledged = true; unlockErrorState.value = getString(R.string.error_high_memory_retry, outcome.reason) }
+                is UnlockOutcome.Failure -> {
+                    unlockErrorState.value = outcome.message
+                    if (BiometricCompositeKeyStore.diagnoseKeyfileError(IllegalStateException(outcome.message)) != KeyfileRecoveryReason.NONE) {
+                        keyfileNeedsReselectState.value = true
+                    }
                 }
-                is UnlockOutcome.Failure -> unlockErrorState.value = outcome.message
             }
             isUnlockingState.value = false
         }
@@ -317,12 +339,17 @@ class MainActivity(
                 lifecycleScope.launch {
                     isUnlockingState.value = true
                     unlockErrorState.value = null
-                    controller.unlockWithBiometricCipher(cipher)
-                        .onFailure { err -> unlockErrorState.value = VetraBiometricHelper.friendlyErrorMessage(this@MainActivity, err) }
+                    controller.unlockWithBiometricCipher(cipher).onFailure { err ->
+                        if (err is KeyPermanentlyInvalidatedException) biometricInvalidatedState.value = true
+                        unlockErrorState.value = VetraBiometricHelper.friendlyErrorMessage(this@MainActivity, err)
+                    }
                     isUnlockingState.value = false
                 }
             },
-            onError = { msg -> unlockErrorState.value = msg },
+            onError = { msg ->
+                if (msg == getString(R.string.biometric_err_invalidated)) { biometricInvalidatedState.value = true; biometricRefreshNonce.intValue += 1 }
+                unlockErrorState.value = msg
+            },
         )
     }
 
@@ -353,7 +380,7 @@ class MainActivity(
             keyStore = controller.biometricKeyStore,
             handle = handle,
             onSuccess = { tier ->
-                biometricRefreshNonce.intValue += 1
+                biometricInvalidatedState.value = false; biometricRefreshNonce.intValue += 1
                 postSettingsStatus(getString(R.string.settings_feedback_biometric_enrolled, VetraBiometricHelper.friendlyTierName(this, tier)))
             },
             onError = { msg -> postSettingsError(msg) },

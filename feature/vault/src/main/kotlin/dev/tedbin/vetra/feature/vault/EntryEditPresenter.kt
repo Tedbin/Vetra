@@ -7,8 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import dev.tedbin.vetra.core.model.CustomFieldMeta
 import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
+import dev.tedbin.vetra.core.model.VaultTemplateContract
 import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.CoroutineDispatcher
@@ -25,57 +27,81 @@ private val MONICA_METADATA_KEYS = setOf(
 
 private val ALWAYS_RESERVED_CUSTOM_FIELD_KEYS = MONICA_METADATA_KEYS + setOf(
     VETRA_BLOCK_ORDER_KEY,
+    VaultTemplateContract.TEMPLATE_TYPE_KEY,
 )
 
-private val BANK_CARD_RESERVED_KEYS = setOf(
-    "CardNumber",
-    "CardHolder",
-    "CardExpiry",
-    "CardCvv",
-    "CardPin",
-    "CardBrand",
-    "CardBank",
-    "CardBillingAddress",
-    "Card Number",
-    "Card Holder",
-    "Expiry Month",
-    "Expiry Year",
-    "Card Expiry",
-    "Card CVV",
-    "CVV",
-    "PIN",
-    "Bank Name",
-    "Brand",
-    "Billing Address",
-)
-
-private val IDENTITY_DOC_RESERVED_KEYS = setOf(
-    "DocType",
-    "DocFullName",
-    "DocNumber",
-    "DocIssuingCountry",
-    "DocIssuingAuthority",
-    "DocIssueDate",
-    "DocBirthDate",
-)
-
-private val SECURE_NOTE_RESERVED_KEYS = setOf(
-    "VETRA_NOTE_FORMAT",
-)
-
-internal fun reservedCustomFieldKeysFor(kind: EntryKind): Set<String> = when (kind) {
-    EntryKind.BankCard -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS + BANK_CARD_RESERVED_KEYS
-    EntryKind.IdentityDoc -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS + IDENTITY_DOC_RESERVED_KEYS
-    EntryKind.SecureNote -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS + SECURE_NOTE_RESERVED_KEYS
+internal fun reservedCustomFieldKeysFor(
+    kind: EntryKind,
+    templateSubtype: String? = null,
+): Set<String> = when {
+    kind == EntryKind.BankCard -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS + VaultTemplateContract.BANK_CARD_KEYS
+    kind == EntryKind.IdentityDoc -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS + VaultTemplateContract.IDENTITY_DOC_KEYS
+    kind == EntryKind.SecureNote -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS + VaultTemplateContract.SECURE_NOTE_KEYS
+    templateSubtype == VaultTemplateContract.TEMPLATE_SSH -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS + VaultTemplateContract.SSH_KEYS
+    templateSubtype == VaultTemplateContract.TEMPLATE_WIFI -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS + VaultTemplateContract.WIFI_KEYS
     else -> ALWAYS_RESERVED_CUSTOM_FIELD_KEYS
 }
 
 internal fun filterEditableCustomFields(
     fields: List<Pair<String, String>>,
     kind: EntryKind,
+    templateSubtype: String? = null,
 ): List<Pair<String, String>> {
-    val reserved = reservedCustomFieldKeysFor(kind)
-    return fields.filter { (key, _) -> key !in reserved }
+    val reserved = reservedCustomFieldKeysFor(kind, templateSubtype)
+    return fields.filter { (key, _) ->
+        key !in reserved &&
+            !VaultTemplateContract.isKp2aUrlKey(key) &&
+            !key.equals(VaultTemplateContract.LEGACY_WEB_DOMAIN_KEY, ignoreCase = true)
+    }
+}
+
+/**
+ * Extracts extra URLs and Android app package names from standard `KP2A_URL_*` fields
+ * plus read-only compatibility for legacy `WebDomain`.
+ */
+internal fun extractAndroidAppsAndExtraUrls(
+    customFields: List<CustomFieldMeta>,
+): Pair<List<String>, List<String>> {
+    val extraUrls = LinkedHashSet<String>()
+    val androidPackages = LinkedHashSet<String>()
+    customFields
+        .filter { !it.isProtected && !it.plainValue.isNullOrBlank() }
+        .forEach { field ->
+            val value = field.plainValue!!.trim()
+            when {
+                VaultTemplateContract.isKp2aUrlKey(field.key) -> {
+                    val pkg = VaultTemplateContract.parseAndroidPackageName(value)
+                    if (pkg != null) androidPackages += pkg else extraUrls += value
+                }
+                field.key.equals(VaultTemplateContract.LEGACY_WEB_DOMAIN_KEY, ignoreCase = true) -> {
+                    value.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach { domain ->
+                        extraUrls += domain
+                    }
+                }
+            }
+        }
+    return extraUrls.toList() to androidPackages.toList()
+}
+
+/**
+ * Serializes extra URLs (beyond primary URLs) and Android app packages into standard `KP2A_URL_1..N`
+ * KDBX custom fields (never writing deprecated `WebDomain`).
+ */
+internal fun buildKp2aUrlCustomFields(
+    extraUrls: List<String>,
+    androidPackages: List<String>,
+): Map<String, String> {
+    val combined = LinkedHashSet<String>()
+    extraUrls.map { it.trim() }.filter { it.isNotEmpty() }.forEach { combined += it }
+    androidPackages
+        .map { VaultTemplateContract.formatAndroidAppUri(it) }
+        .filter { it.isNotEmpty() }
+        .forEach { combined += it }
+    val out = LinkedHashMap<String, String>(combined.size)
+    combined.forEachIndexed { idx, uri ->
+        out[VaultTemplateContract.kp2aUrlKey(idx + 1)] = uri
+    }
+    return out
 }
 
 internal data class EntryEditFormSnapshot(
@@ -107,6 +133,16 @@ internal data class EntryEditFormSnapshot(
     val newFieldValue: String = "",
     val hasPendingSecretInput: Boolean = false,
     val blockOrder: List<EntryContentBlock> = defaultEntryBlockOrder(kind),
+    val templateSubtype: String? = null,
+    val customExpiryEpochSec: Long? = null,
+    val androidAppsMultiline: String = "",
+    val docExpiryDate: String = "",
+    val sshHost: String = "",
+    val sshPort: String = "",
+    val sshPublicKey: String = "",
+    val wifiSsid: String = "",
+    val wifiSecurity: String = "",
+    val wifiHidden: Boolean = false,
 )
 
 internal fun hasUnsavedEntryChanges(
@@ -143,10 +179,6 @@ sealed interface EntryEditEvent {
     ) : EntryEditEvent
 }
 
-/**
- * Molecule presenter for creating or editing a vault entry via foreground write-through.
- * Immediately zeroizes password/TOTP/protected custom field buffers in `finally` after passing to Rust.
- */
 @Composable
 fun EntryEditPresenter(
     handle: VaultHandle,

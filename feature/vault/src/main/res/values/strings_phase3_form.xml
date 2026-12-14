@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edit_save_to_group">Save to Group</string>
+    <string name="edit_kind_ssh">SSH Key</string>
+    <string name="edit_kind_wifi">Wi-Fi</string>
+
+    <string name="ssh_host_label">Host / IP</string>
+    <string name="ssh_port_label">Port</string>
+    <string name="ssh_public_key_label">Public Key</string>
+    <string name="ssh_private_key_label">Private Key (Protected)</string>
+    <string name="ssh_fingerprint_label">Fingerprint</string>
+
+    <string name="wifi_ssid_label">Network Name (SSID)</string>
+    <string name="wifi_security_label">Security</string>
+    <string name="wifi_password_label">Wi-Fi Password (Protected)</string>
+    <string name="wifi_hidden_network">Hidden network</string>
+
+    <string name="card_number_preview_masked">Card preview masked</string>
+    <string name="card_number_grouped_hint">4-digit grouped: %1$s</string>
+    <string name="id_expiry_date">Expiry Date</string>
+    <string name="id_attach_encrypted_photo">Attach Encrypted Photo / Scan</string>
+
+    <string name="note_preview_toggle">Markdown Preview</string>
+    <string name="note_edit_toggle">Edit</string>
+    <string name="note_preview_empty">Nothing to preview yet.</string>
+
+    <string name="edit_android_apps_label">Android Apps (KP2A_URL_*)</string>
+    <string name="edit_android_apps_hint">One package per line, e.g. com.example.app</string>
+    <string name="edit_urls_multiline_hint">One URL per line</string>
+
+    <string name="edit_expiry_custom_date">Custom Date</string>
+    <string name="edit_expiry_custom_selected">Expires: %1$s</string>
+    <string name="edit_expiry_picker_confirm">Set Date</string>
+
+    <string name="edit_icon_show_all">All Icons (%1$d)</string>
+    <string name="edit_icon_show_less">Less</string>
+    <string name="edit_icon_custom_section">Custom Icons</string>
+
+    <string name="gen_dialog_title">Password Generator</string>
+    <string name="gen_apply_action">Use Password</string>
+    <string name="gen_regenerate_action">Regenerate</string>
+    <string name="gen_length_label">Length: %1$d</string>
+    <string name="gen_word_count_label">Words: %1$d</string>
+    <string name="gen_exclude_ambiguous">No 0O1lI</string>
+    <string name="gen_sep_space">Space</string>
+    <string name="gen_capitalize_words">Capitalize</string>
+    <string name="gen_crack_time_estimate">Crack time: %1$s</string>
+    <string name="gen_strength_very_weak">Very Weak</string>
+    <string name="gen_strength_weak">Weak</string>
+    <string name="gen_strength_fair">Fair</string>
+    <string name="gen_strength_strong">Strong</string>
+    <string name="gen_strength_very_strong">Very Strong</string>
+</resources>

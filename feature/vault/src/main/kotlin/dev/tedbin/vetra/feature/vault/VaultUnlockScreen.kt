@@ -29,6 +29,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.tedbin.vetra.core.designsystem.*
 import dev.tedbin.vetra.core.model.KdfPreset
+import dev.tedbin.vetra.core.session.BiometricCompositeKeyStore
+import dev.tedbin.vetra.core.session.HardwareKeystoreTier
 import dev.tedbin.vetra.core.session.contentEqualsConstantTime
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import kotlin.math.roundToInt
@@ -119,6 +121,9 @@ fun VaultUnlockScreen(
     recentVaults: List<RecentVaultItem> = emptyList(),
     isSwitchingVault: Boolean = false,
     onSelectRecentVault: (String) -> Unit = {},
+    hardwareTier: HardwareKeystoreTier = HardwareKeystoreTier.UNAVAILABLE,
+    biometricInvalidated: Boolean = false,
+    keyfileNeedsReselect: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     // Plain remember (never rememberSaveable) so master password is NEVER saved in Bundles.
@@ -143,6 +148,14 @@ fun VaultUnlockScreen(
     val shakeOffset = remember { Animatable(0f) }
     val orderedRecent = remember(recentVaults) { RecentVaultSwitcherReducer.normalizeRecent(recentVaults) }
     val interactionBlocked = isUnlocking || isSwitchingVault
+    val hardwareBadge = remember(hardwareTier) { BiometricCompositeKeyStore.hardwareProtectionBadgeLabel(hardwareTier) }
+    val showBioInvalidatedHint = biometricInvalidated ||
+        (errorMessage?.contains("invalidat", ignoreCase = true) == true) ||
+        (errorMessage?.contains("失效", ignoreCase = true) == true)
+    val showKeyfileReselectHint = keyfileNeedsReselect ||
+        (errorMessage?.contains("keyx", ignoreCase = true) == true) ||
+        (errorMessage?.contains("keyfile", ignoreCase = true) == true) ||
+        (errorMessage?.contains("密钥文件", ignoreCase = true) == true)
 
     LaunchedEffect(hasBiometricSlot, interactionBlocked, showCreateDialog, hasAttemptedAutoBiometric, isWindowFocused, isResumed) {
         if (VaultUnlockAutoBiometricGate.shouldAutoTriggerBiometric(
@@ -190,6 +203,13 @@ fun VaultUnlockScreen(
                 Spacer(modifier = Modifier.height(16.dp))
                 Icon(VetraIcons.Vault, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
                 Text("Vetra", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
+                if (hardwareBadge != null) {
+                    VetraStatusPill(
+                        text = hardwareBadge,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
                 Text(
                     text = if (boundSafUriDisplay != null) {
                         stringResource(R.string.unlock_vault_saf, activeVaultName)
@@ -213,6 +233,13 @@ fun VaultUnlockScreen(
                                 Text(stringResource(R.string.unlock_biometric_hero))
                             }
                         }
+                        if (showBioInvalidatedHint) {
+                            Text(
+                                text = stringResource(R.string.unlock_biometric_invalidated_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        }
                         VetraSecurePasswordField(
                             state = passwordState, label = stringResource(R.string.unlock_master_password),
                             enabled = !interactionBlocked, isScreenRecordingActive = isScreenRecordingActive,
@@ -232,6 +259,11 @@ fun VaultUnlockScreen(
                             }
                             if (selectedKeyfileName != null) {
                                 TextButton(enabled = !interactionBlocked, onClick = onClearKeyfile) { Text(stringResource(R.string.unlock_clear)) }
+                            }
+                        }
+                        if (showKeyfileReselectHint) {
+                            OutlinedButton(enabled = !interactionBlocked, onClick = onPickKeyfile, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.unlock_keyfile_reselect_hint))
                             }
                         }
                         if (errorMessage != null) {
@@ -359,11 +391,7 @@ private fun CreateVaultDialog(
         title = stringResource(R.string.unlock_create_new),
         icon = VetraIcons.Vault,
         confirmButton = { Button(onClick = ::submitCreate) { Text(stringResource(R.string.group_create)) } },
-        dismissButton = {
-            TextButton(onClick = { pwState.clearText(); confirmState.clearText(); onDismiss() }) {
-                Text(stringResource(R.string.group_cancel))
-            }
-        },
+        dismissButton = { TextButton(onClick = { pwState.clearText(); confirmState.clearText(); onDismiss() }) { Text(stringResource(R.string.group_cancel)) } },
     ) {
         OutlinedTextField(
             value = vaultName, onValueChange = { vaultName = it },

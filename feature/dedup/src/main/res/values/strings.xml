@@ -11,4 +11,10 @@
     <string name="dedup_merge_failed">Failed to merge duplicate entries</string>
     <string name="dedup_scan_failed">Deduplication scan failed</string>
     <string name="dedup_readonly_hint">Read-only KDBX 3.1 vault cannot merge duplicates</string>
+    <string name="dedup_wizard_title">Lossless Merge Preview</string>
+    <string name="dedup_wizard_primary">Keep newest entry: %1$s</string>
+    <string name="dedup_wizard_history_archive">Distinct old passwords archived to History: %1$d</string>
+    <string name="dedup_wizard_fields_summary">Merging %1$d custom field(s), %2$d attachment(s), %3$d URL(s)</string>
+    <string name="dedup_wizard_confirm">Merge Losslessly</string>
+    <string name="dedup_wizard_cancel">Cancel</string>
 </resources>

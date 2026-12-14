@@ -486,6 +486,30 @@ private class NativeVaultHandleAdapter(
         }
     }
 
+    override fun importBitwardenJson(jsonUtf8: ByteArray, targetGroupUuid: String?): CsvImportReport =
+        importSensitiveBytes(jsonUtf8) { native.importBitwardenJson(it, targetGroupUuid) }
+
+    override fun importOtpauthMigrationUri(uriUtf8: ByteArray, targetGroupUuid: String?): CsvImportReport =
+        importSensitiveBytes(uriUtf8) { native.importOtpauthMigrationUri(it, targetGroupUuid) }
+
+    override fun importStratumJson(jsonUtf8: ByteArray, targetGroupUuid: String?): CsvImportReport =
+        importSensitiveBytes(jsonUtf8) { native.importStratumJson(it, targetGroupUuid) }
+
+    private inline fun importSensitiveBytes(
+        payload: ByteArray,
+        block: (ByteArray) -> uniffi.vetra_core.CsvImportReport,
+    ): CsvImportReport {
+        val copy = payload.copyOf()
+        return try {
+            mapErrors {
+                val r = block(copy)
+                CsvImportReport(r.importedCount.toInt(), r.skippedCount.toInt(), r.createdUuids)
+            }
+        } finally {
+            copy.fill(0)
+        }
+    }
+
     override fun mergeDuplicateEntries(primaryUuid: String, secondaryUuids: List<String>) = mapErrors {
         native.mergeDuplicateEntries(primaryUuid, secondaryUuids)
     }

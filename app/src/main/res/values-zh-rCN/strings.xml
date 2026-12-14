@@ -3,6 +3,7 @@
     <string name="app_name">Vetra</string>
     <string name="autofill_service_label">Vetra 自动填充</string>
     <string name="passkey_service_label">Vetra 通行密钥</string>
+    <string name="vetra_ime_service_label">Vetra 安全填充输入法</string>
 
     <!-- 4-Tab Navigation -->
     <string name="nav_tab_vault">密码库</string>

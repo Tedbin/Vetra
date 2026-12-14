@@ -8,7 +8,12 @@ import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.CsvImportReport
 import dev.tedbin.vetra.core.session.DiagnosticCategory
 import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
+import dev.tedbin.vetra.core.storagesaf.LocalBackupResult
+import dev.tedbin.vetra.core.storagesaf.LocalEncryptedVaultBackupEngine
 import dev.tedbin.vetra.core.storagesaf.SafAtomicWriter
+import dev.tedbin.vetra.core.storagesaf.SafSyncRuntime
+import dev.tedbin.vetra.core.storagesaf.ScheduledVaultBackupConfig
+import dev.tedbin.vetra.core.storagesaf.WorkManagerVaultBackupScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -247,5 +252,113 @@ suspend fun VetraVaultController.saveCardPhotoAttachment(
         Result.failure(t)
     } finally {
         runCatching { tmp.delete() }
+    }
+}
+
+suspend fun VetraVaultController.importBitwardenJsonBytes(
+    jsonBytes: ByteArray,
+): Result<CsvImportReport> = withContext(Dispatchers.IO) {
+    try {
+        val handle = sessionController.session.value?.vaultHandle
+            ?: return@withContext Result.failure(IllegalStateException("Vault is locked"))
+        if (handle.isReadOnlyLegacyKdbx3()) {
+            return@withContext Result.failure(IllegalStateException("Read-only KDBX 3.1 vault cannot import Bitwarden JSON"))
+        }
+        val report = handle.importBitwardenJson(jsonBytes, targetGroupUuid = null)
+        if (report.importedCount > 0) persistActiveVault().getOrThrow()
+        diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Imported ${report.importedCount} entries from Bitwarden JSON")
+        Result.success(report)
+    } catch (t: Throwable) {
+        Result.failure(t)
+    } finally {
+        Arrays.fill(jsonBytes, 0.toByte())
+    }
+}
+
+suspend fun VetraVaultController.importOtpauthMigrationUriText(
+    uriText: String,
+): Result<CsvImportReport> = withContext(Dispatchers.IO) {
+    val bytes = uriText.trim().toByteArray(Charsets.UTF_8)
+    try {
+        val handle = sessionController.session.value?.vaultHandle
+            ?: return@withContext Result.failure(IllegalStateException("Vault is locked"))
+        if (handle.isReadOnlyLegacyKdbx3()) {
+            return@withContext Result.failure(IllegalStateException("Read-only KDBX 3.1 vault cannot import 2FA migration"))
+        }
+        val report = handle.importOtpauthMigrationUri(bytes, targetGroupUuid = null)
+        if (report.importedCount > 0) persistActiveVault().getOrThrow()
+        diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Imported ${report.importedCount} 2FA accounts from Google Authenticator")
+        Result.success(report)
+    } catch (t: Throwable) {
+        Result.failure(t)
+    } finally {
+        Arrays.fill(bytes, 0.toByte())
+    }
+}
+
+suspend fun VetraVaultController.importStratumJsonBytes(
+    jsonBytes: ByteArray,
+): Result<CsvImportReport> = withContext(Dispatchers.IO) {
+    try {
+        val handle = sessionController.session.value?.vaultHandle
+            ?: return@withContext Result.failure(IllegalStateException("Vault is locked"))
+        if (handle.isReadOnlyLegacyKdbx3()) {
+            return@withContext Result.failure(IllegalStateException("Read-only KDBX 3.1 vault cannot import Stratum JSON"))
+        }
+        val report = handle.importStratumJson(jsonBytes, targetGroupUuid = null)
+        if (report.importedCount > 0) persistActiveVault().getOrThrow()
+        diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Imported ${report.importedCount} 2FA accounts from Stratum JSON")
+        Result.success(report)
+    } catch (t: Throwable) {
+        Result.failure(t)
+    } finally {
+        Arrays.fill(jsonBytes, 0.toByte())
+    }
+}
+
+fun VetraVaultController.applyAutoBackupSchedule(
+    enabled: Boolean,
+    intervalDays: Int,
+    maxRetainedCount: Int,
+    requireCharging: Boolean,
+) {
+    val safeDays = intervalDays.coerceIn(1, 30)
+    val safeRetained = maxRetainedCount.coerceIn(1, ScheduledVaultBackupConfig.MAX_RETAINED_BACKUPS)
+    prefsStore.updateAutoBackup(
+        enabled = enabled,
+        intervalDays = safeDays,
+        maxRetainedCount = safeRetained,
+        requireCharging = requireCharging,
+    )
+    val vaultId = prefsStore.read().activeVaultId
+    val scheduler = WorkManagerVaultBackupScheduler(appContext)
+    if (enabled) {
+        scheduler.schedule(
+            ScheduledVaultBackupConfig(
+                vaultId = vaultId,
+                intervalHours = safeDays.toLong() * 24L,
+                maxRetainedBackups = safeRetained,
+                requireCharging = requireCharging,
+            ),
+        )
+        diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Scheduled local encrypted backup every ${safeDays}d (keep=$safeRetained)")
+    } else {
+        scheduler.cancel(vaultId)
+        diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Cancelled local encrypted auto-backup")
+    }
+}
+
+suspend fun VetraVaultController.runLocalEncryptedBackupNow(
+    maxRetainedCount: Int = prefsStore.read().autoBackupMaxRetainedCount,
+): Result<LocalBackupResult> = withContext(Dispatchers.IO) {
+    runCatching {
+        val vaultId = prefsStore.read().activeVaultId
+        val source = activeVaultFile(vaultId)
+        val engine = LocalEncryptedVaultBackupEngine(File(appContext.filesDir, "vault_backups"))
+        SafSyncRuntime.withSafSyncLock {
+            engine.createRollingBackup(vaultId, source, maxRetainedCount)
+        }.also { res ->
+            diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Local encrypted backup result: ${res::class.simpleName}")
+        }
     }
 }

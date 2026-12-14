@@ -13,9 +13,10 @@ import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
 /**
- * Privacy-first HTTPS-only favicon fetcher gated behind explicit user opt-in (`enabled`).
+ * Privacy-first HTTPS-only favicon fetcher gated behind explicit user opt-in (`enabled`, default `false`).
  *
  * Security invariants:
+ * - Zero implicit network calls: defaults to `enabled = false` and immediately returns `null`.
  * - Strictly HTTPS (`HttpsURLConnection`) only; rejects private/local hosts, DNS-resolved
  *   loopback/RFC1918/CGNAT/ULA/link-local/multicast IPs, and HTTP redirects.
  * - Hard 128 KiB payload cap and 5-second connect/read timeouts.
@@ -30,7 +31,7 @@ class FaviconFetcher(
 
     suspend fun fetchFaviconBytes(
         rawUrl: String,
-        enabled: Boolean,
+        enabled: Boolean = false,
     ): ByteArray? {
         if (!enabled) return null
         val host = extractSafeHttpsHost(rawUrl) ?: return null
@@ -118,7 +119,13 @@ class FaviconFetcher(
 
         internal fun extractSafeHttpsHost(rawUrl: String): String? {
             val trimmed = rawUrl.trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("androidapp://", ignoreCase = true)) return null
+            if (
+                trimmed.isEmpty() ||
+                trimmed.startsWith("android://", ignoreCase = true) ||
+                trimmed.startsWith("androidapp://", ignoreCase = true)
+            ) {
+                return null
+            }
             val normalized = if ("://" in trimmed) trimmed else "https://$trimmed"
             val uri = runCatching { URI(normalized) }.getOrNull() ?: return null
             if (!uri.scheme.equals("https", ignoreCase = true)) return null
@@ -127,7 +134,6 @@ class FaviconFetcher(
             if (host == "localhost" || FORBIDDEN_SUFFIXES.any { host.endsWith(it) }) return null
             val labels = host.split('.')
             if (labels.size < 2 || labels.any { !DNS_LABEL_REGEX.matches(it) }) return null
-            // Reject numeric/octal/hex IPv4 tricks (e.g. 127.0.0.1, 0x7f.0.0.1, 2130706433)
             if (labels.all { NUMERIC_OR_HEX_LABEL_REGEX.matches(it) }) return null
             return host
         }
@@ -146,9 +152,7 @@ class FaviconFetcher(
                 is Inet4Address -> isPublicIpv4(address.address)
                 is Inet6Address -> {
                     val bytes = address.address
-                    // Reject IPv6 ULA fc00::/7
                     if ((bytes[0].toInt() and 0xFE) == 0xFC) return false
-                    // Reject IPv4-mapped IPv6 (::ffff:0:0/96) pointing to non-public IPv4
                     val isIpv4Mapped = (0..9).all { bytes[it] == 0.toByte() } &&
                         bytes[10] == 0xFF.toByte() && bytes[11] == 0xFF.toByte()
                     if (isIpv4Mapped) {
@@ -166,8 +170,6 @@ class FaviconFetcher(
             if (bytes.size != 4) return false
             val b0 = bytes[0].toInt() and 0xFF
             val b1 = bytes[1].toInt() and 0xFF
-            // 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10 (CGNAT), 127.0.0.0/8, 169.254.0.0/16,
-            // 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4+
             return when {
                 b0 == 0 || b0 == 10 || b0 == 127 || b0 >= 224 -> false
                 b0 == 100 && b1 in 64..127 -> false

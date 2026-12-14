@@ -135,6 +135,21 @@ interface VaultHandle : AutoCloseable {
         format: CsvImportFormat,
         targetGroupUuid: String? = null,
     ): CsvImportReport = CsvImportReport(0, 0, emptyList())
+
+    fun importBitwardenJson(
+        jsonUtf8: ByteArray,
+        targetGroupUuid: String? = null,
+    ): CsvImportReport = CsvImportReport(0, 0, emptyList())
+
+    fun importOtpauthMigrationUri(
+        uriUtf8: ByteArray,
+        targetGroupUuid: String? = null,
+    ): CsvImportReport = CsvImportReport(0, 0, emptyList())
+
+    fun importStratumJson(
+        jsonUtf8: ByteArray,
+        targetGroupUuid: String? = null,
+    ): CsvImportReport = CsvImportReport(0, 0, emptyList())
     fun mergeDuplicateEntries(primaryUuid: String, secondaryUuids: List<String>) {
         throw UnsupportedOperationException("mergeDuplicateEntries not implemented")
     }

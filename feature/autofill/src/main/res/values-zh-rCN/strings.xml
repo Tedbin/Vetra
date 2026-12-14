@@ -16,4 +16,17 @@
     <string name="autofill_picker_invalid_pw">主密码不正确</string>
     <string name="autofill_picker_reveal_password">显示密码</string>
     <string name="autofill_picker_hide_password">隐藏密码</string>
+    <string name="autofill_totp_prompt_title">动态验证码 · %1$s</string>
+    <string name="autofill_totp_prompt_copy">复制</string>
+    <string name="autofill_totp_prompt_dismiss">关闭</string>
+    <string name="autofill_totp_copied">验证码已复制（将自动清空）</string>
+    <string name="autofill_totp_toast_prompt">Vetra 动态码（%1$s）：%2$s</string>
+    <string name="ime_locked_prompt">Vetra 密码库已锁定，请先解锁以填充凭据。</string>
+    <string name="ime_unlocked_no_entries">当前密码库暂无可填充条目。</string>
+    <string name="ime_matched_header">Vetra · %1$s</string>
+    <string name="ime_action_fill_username">填用户名</string>
+    <string name="ime_action_fill_password">填密码</string>
+    <string name="ime_action_fill_otp">填动态码</string>
+    <string name="ime_action_switch_keyboard">切回输入法</string>
+    <string name="ime_action_unlock_vault">解锁 Vetra</string>
 </resources>

@@ -17,7 +17,8 @@
     <string name="vault_kind_identity">Identity</string>
     <string name="vault_kind_note">Note</string>
     <string name="vault_empty_entries">No matching entries. Tap + to create one.</string>
-    <string name="vault_copy_password">Copy</string>
+    <string name="vault_copy_password">Copy password</string>
+    <string name="vault_copy_username">Copy username</string>
     <string name="vault_copied_snackbar">Copied to clipboard (auto-clears)</string>
     <string name="vault_selected_count">%1$d selected</string>
     <string name="vault_batch_move">Move</string>
@@ -237,4 +238,6 @@
     <string name="group_policy_exclude_search">Exclude from Search</string>
     <string name="group_policy_exclude_autofill">Exclude from Autofill</string>
     <string name="group_policy_exclude_security_audit">Exclude from Security Center Audit</string>
+    <string name="unlock_biometric_invalidated_hint">System biometric credentials changed. Unlock with your master password first, then re-enroll biometrics in Security Settings.</string>
+    <string name="unlock_keyfile_reselect_hint">.keyx permission expired or file moved. Tap to select your keyfile again</string>
 </resources>

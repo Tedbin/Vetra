@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
@@ -44,6 +45,7 @@ import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.designsystem.formatOtpCode
 import dev.tedbin.vetra.core.designsystem.rememberHighlightedPassword
+import dev.tedbin.vetra.core.model.CustomFieldMeta
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -234,6 +236,22 @@ internal fun EntryDetailTotpCard(
     }
 }
 
+internal fun collectEntryDetailUrls(
+    rawUrls: List<String>,
+    customFields: List<CustomFieldMeta>,
+): List<String> {
+    val result = LinkedHashSet<String>()
+    splitMultiLineUrls(rawUrls).forEach { result.add(it) }
+    customFields.forEach { field ->
+        if (!field.isProtected) {
+            field.plainValue?.lineSequence()?.map { it.trim() }?.forEach { candidate ->
+                if (EntryFacetAppResolver.isFacetUri(candidate)) result.add(candidate)
+            }
+        }
+    }
+    return result.toList()
+}
+
 @Composable
 internal fun EntryDetailUrlsCard(
     urls: List<String>,
@@ -245,22 +263,30 @@ internal fun EntryDetailUrlsCard(
     val context = LocalContext.current
     VetraConnectedCardGroup(title = stringResource(R.string.detail_section_urls)) {
         urls.forEachIndexed { index, url ->
-            val launchable = remember(url) { normalizeLaunchableHttpUrl(url) }
-            VetraConnectedCard(index = index, count = urls.size) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SelectionContainer(modifier = Modifier.weight(1f)) { Text(text = url, style = MaterialTheme.typography.bodyMedium) }
-                    if (launchable != null) {
-                        FilledTonalIconButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(launchable))) } }) {
-                            Icon(VetraExtraIcons.Globe, contentDescription = stringResource(R.string.detail_open_url), modifier = Modifier.size(18.dp))
+            if (EntryFacetAppResolver.isFacetUri(url)) {
+                EntryFacetAppCard(
+                    rawUri = url,
+                    onCopyUri = onCopyUrl,
+                    position = ConnectedCardPosition.fromIndex(index = index, count = urls.size),
+                )
+            } else {
+                val launchable = remember(url) { normalizeLaunchableHttpUrl(url) }
+                VetraConnectedCard(index = index, count = urls.size) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SelectionContainer(modifier = Modifier.weight(1f)) { Text(text = url, style = MaterialTheme.typography.bodyMedium) }
+                        if (launchable != null) {
+                            FilledTonalIconButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(launchable))) } }) {
+                                Icon(VetraExtraIcons.Globe, contentDescription = stringResource(R.string.detail_open_url), modifier = Modifier.size(18.dp))
+                            }
                         }
-                    }
-                    if (!isScreenRecordingActive) {
-                        FilledTonalIconButton(onClick = { onShowQr(DetailQrPayload("URL", url)) }) {
-                            Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_show_qr), modifier = Modifier.size(18.dp))
+                        if (!isScreenRecordingActive) {
+                            FilledTonalIconButton(onClick = { onShowQr(DetailQrPayload("URL", url)) }) {
+                                Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_show_qr), modifier = Modifier.size(18.dp))
+                            }
                         }
-                    }
-                    FilledTonalIconButton(onClick = { onCopyUrl(url) }) {
-                        Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
+                        FilledTonalIconButton(onClick = { onCopyUrl(url) }) {
+                            Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }

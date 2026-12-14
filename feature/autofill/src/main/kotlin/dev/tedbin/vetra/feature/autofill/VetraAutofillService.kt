@@ -375,11 +375,8 @@ class VetraAutofillService : AutofillService() {
                     }
                 }
             }
-            if (otpIds.isNotEmpty() && entry.hasTotp) {
-                val otp = runCatching {
-                    handle.computeOtpBatch(listOf(entry.uuid), System.currentTimeMillis() / 1000L, 0L)
-                        .firstOrNull()?.code
-                }.getOrNull()
+            if (otpIds.isNotEmpty()) {
+                val otp = AutofillOtpHelper.resolveAutofillOtp(handle, entry)?.code
                 if (!otp.isNullOrEmpty()) {
                     val field = Field.Builder()
                         .setValue(AutofillValue.forText(otp))

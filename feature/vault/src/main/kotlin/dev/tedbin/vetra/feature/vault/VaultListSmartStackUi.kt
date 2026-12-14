@@ -1,10 +1,16 @@
 package dev.tedbin.vetra.feature.vault
 
+import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -23,14 +30,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraCustomIconLoader
+import dev.tedbin.vetra.core.designsystem.LocalVetraFaviconEnabled
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
@@ -44,7 +64,12 @@ import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.connectedCardShape
 import dev.tedbin.vetra.core.designsystem.formatOtpCode
 import dev.tedbin.vetra.core.model.EntrySummary
+import dev.tedbin.vetra.core.iconloader.IconResolveRequest
+import dev.tedbin.vetra.core.iconloader.ResolvedIcon
+import dev.tedbin.vetra.core.iconloader.ThreeTierIconResolver
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun VaultThreeStateEmptyCard(
@@ -154,7 +179,7 @@ internal fun VaultDomainStackHeaderCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VetraEntryAvatar(
+            VaultThreeTierEntryAvatar(
                 title = domain,
                 urls = representative.urls,
                 iconKey = representative.iconKey,
@@ -328,5 +353,84 @@ internal fun VaultHomeQuickShortcutsRow(
             leadingIcon = { Icon(VetraActionIcons.Description, contentDescription = null, modifier = Modifier.size(16.dp)) },
             label = { Text(stringResource(R.string.vault_shortcut_notes)) },
         )
+    }
+}
+
+@Composable
+internal fun VaultEntryQuickCopyActions(
+    showUsernameAction: Boolean,
+    onQuickCopyUsername: () -> Unit,
+    onQuickCopyPassword: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showUsernameAction) {
+            FilledTonalIconButton(onClick = onQuickCopyUsername, modifier = Modifier.size(34.dp)) {
+                Icon(VetraActionIcons.Badge, stringResource(R.string.vault_copy_username), Modifier.size(16.dp))
+            }
+        }
+        FilledTonalIconButton(onClick = onQuickCopyPassword, modifier = Modifier.size(34.dp)) {
+            Icon(VetraIcons.Copy, stringResource(R.string.vault_copy_password), Modifier.size(16.dp))
+        }
+    }
+}
+
+private object ThreeTierResolvedIconCache {
+    val cache = LruCache<String, ResolvedIcon>(128)
+}
+
+@Composable
+internal fun VaultThreeTierEntryAvatar(
+    title: String,
+    urls: List<String> = emptyList(),
+    iconKey: String? = null,
+    fallbackIcon: ImageVector? = null,
+    faviconEnabled: Boolean = LocalVetraFaviconEnabled.current,
+    size: Dp = 44.dp,
+    cornerRadius: Dp = 14.dp,
+    modifier: Modifier = Modifier,
+) {
+    val hasCustomIcon = iconKey?.let { it.isNotBlank() && it.toIntOrNull() == null } == true && LocalVetraCustomIconLoader.current != null
+    if (hasCustomIcon || urls.isEmpty()) {
+        VetraEntryAvatar(title = title, modifier = modifier, urls = urls, iconKey = iconKey, fallbackIcon = fallbackIcon, faviconEnabled = faviconEnabled, size = size, cornerRadius = cornerRadius)
+        return
+    }
+    val context = LocalContext.current
+    val cacheKey = remember(urls, faviconEnabled) { "${faviconEnabled}:${urls.joinToString("|")}" }
+    var resolved by remember(cacheKey) { mutableStateOf(ThreeTierResolvedIconCache.cache.get(cacheKey)) }
+    LaunchedEffect(cacheKey) {
+        if (resolved != null) return@LaunchedEffect
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                ThreeTierIconResolver(context.applicationContext).resolve(
+                    IconResolveRequest(rawUrls = urls, allowOnlineFaviconFetch = faviconEnabled, sizePx = 96),
+                )
+            }.getOrDefault(ResolvedIcon.None)
+        }
+        ThreeTierResolvedIconCache.cache.put(cacheKey, result)
+        resolved = result
+    }
+    val shape = RoundedCornerShape(cornerRadius)
+    val innerShape = RoundedCornerShape((cornerRadius - 3.dp).coerceAtLeast(4.dp))
+    val fallback: @Composable () -> Unit = { VetraEntryAvatar(title, modifier, urls, iconKey, fallbackIcon = fallbackIcon, faviconEnabled = faviconEnabled, size = size, cornerRadius = cornerRadius) }
+    when (val icon = resolved) {
+        is ResolvedIcon.InstalledApp -> icon.iconBitmap?.let { bmp ->
+            Box(modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
+                Image(bmp.asImageBitmap(), icon.appLabel ?: icon.packageName, Modifier.fillMaxSize().padding(4.dp).clip(innerShape), contentScale = ContentScale.Crop)
+            }
+        } ?: fallback()
+        is ResolvedIcon.OfflineVector -> Box(modifier.size(size).clip(shape).background(Color(icon.spec.accentColorArgb).copy(alpha = 0.16f)), Alignment.Center) {
+            Text(icon.spec.monogram, style = if (size >= 48.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color(icon.spec.accentColorArgb))
+        }
+        is ResolvedIcon.OnlineFavicon -> remember(icon.imageBytes) { runCatching { BitmapFactory.decodeByteArray(icon.imageBytes, 0, icon.imageBytes.size)?.asImageBitmap() }.getOrNull() }?.let { bmp ->
+            Box(modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
+                Image(bmp, icon.host, Modifier.fillMaxSize().padding(4.dp).clip(innerShape), contentScale = ContentScale.Crop)
+            }
+        } ?: fallback()
+        else -> fallback()
     }
 }

@@ -33,6 +33,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import dev.tedbin.vetra.core.session.TemporaryScreenshotAllowance
+import dev.tedbin.vetra.core.session.findTemporaryScreenshotHost
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +80,8 @@ data class PermissionDiagnosticsSnapshot(
     val nfcSupported: Boolean = false,
     val nfcEnabled: Boolean = false,
     val usbHostSupported: Boolean = false,
+    val chromeThirdPartyAutofillStatus: ChromeThirdPartyAutofillStatus = ChromeThirdPartyAutofillStatus.UNAVAILABLE,
+    val chromePackageName: String? = null,
 )
 
 @Immutable
@@ -188,25 +195,16 @@ fun collectPermissionDiagnosticsSnapshot(
     context: Context,
     boundSafUri: String?,
 ): PermissionDiagnosticsSnapshot {
-    val autofillEnabled = runCatching {
-        context.getSystemService(AutofillManager::class.java)?.hasEnabledAutofillServices() == true
-    }.getOrDefault(false)
-    val notificationsEnabled = runCatching {
-        NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }.getOrDefault(false)
+    val autofillEnabled = runCatching { context.getSystemService(AutofillManager::class.java)?.hasEnabledAutofillServices() == true }.getOrDefault(false)
+    val notificationsEnabled = runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(false)
     val safPersisted = runCatching {
-        !boundSafUri.isNullOrBlank() && context.contentResolver.persistedUriPermissions.any {
-            it.uri.toString() == boundSafUri && it.isReadPermission && it.isWritePermission
-        }
+        !boundSafUri.isNullOrBlank() && context.contentResolver.persistedUriPermissions.any { it.uri.toString() == boundSafUri && it.isReadPermission && it.isWritePermission }
     }.getOrDefault(false)
-    val ignoringBattery = runCatching {
-        context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
-    }.getOrDefault(false)
+    val ignoringBattery = runCatching { context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true }.getOrDefault(false)
     val (bioAvailable, bioEnrolled) = detectBiometricStatus(context)
     val nfcAdapter = runCatching { NfcAdapter.getDefaultAdapter(context) }.getOrNull()
-    val usbHost = runCatching {
-        context.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)
-    }.getOrDefault(false)
+    val usbHost = runCatching { context.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST) }.getOrDefault(false)
+    val chromeDiag = ChromeAutofillProviderReader.inspectInstalledChromeAutofill(context)
 
     return PermissionDiagnosticsSnapshot(
         autofillEnabled = autofillEnabled,
@@ -220,6 +218,8 @@ fun collectPermissionDiagnosticsSnapshot(
         nfcSupported = nfcAdapter != null,
         nfcEnabled = nfcAdapter?.isEnabled == true,
         usbHostSupported = usbHost,
+        chromeThirdPartyAutofillStatus = chromeDiag.status,
+        chromePackageName = chromeDiag.packageName,
     )
 }
 
@@ -248,6 +248,7 @@ fun PermissionDiagnosticsScreen(
     onOpenAutofillSettings: () -> Unit = {},
     onOpenCredentialProviderSettings: () -> Unit = {},
     onRebindSafVault: () -> Unit = {},
+    onAllowTemporaryScreenshot: (() -> Unit)? = null,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -258,11 +259,29 @@ fun PermissionDiagnosticsScreen(
     val grouped = remember(snapshot) { buildPermissionDiagnosticEntries(snapshot) }
     val allEntries = remember(grouped) { grouped.values.flatten() }
     val readyCount = remember(allEntries) { allEntries.count { it.status == PermissionCheckStatus.GRANTED } }
+    val screenshotHost = remember(context) { context.findTemporaryScreenshotHost() }
+    var tempScreenshotRemainingSec by remember { mutableLongStateOf((screenshotHost?.temporaryScreenshotRemainingMs() ?: 0L) / 1_000L) }
+    LaunchedEffect(tempScreenshotRemainingSec) {
+        if (tempScreenshotRemainingSec > 0L) {
+            delay(1_000L)
+            tempScreenshotRemainingSec = ((screenshotHost?.temporaryScreenshotRemainingMs() ?: ((tempScreenshotRemainingSec - 1L) * 1_000L)) + 999L) / 1_000L
+        }
+    }
 
     fun launchSystemIntent(intent: Intent) {
-        runCatching {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    fun openChromeAutofillPreferences(pkg: String) {
+        val prefIntent = ChromeAutofillProviderReader.buildChromeAutofillPreferencesIntent(pkg)
+        val launched = runCatching {
+            if (prefIntent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(prefIntent)
+                true
+            } else false
+        }.getOrDefault(false)
+        if (!launched) {
+            launchSystemIntent(ChromeAutofillProviderReader.buildChromeAppDetailsFallbackIntent(pkg))
         }
     }
 
@@ -324,6 +343,43 @@ fun PermissionDiagnosticsScreen(
                 }
             }
 
+            if (onAllowTemporaryScreenshot != null || screenshotHost != null) {
+                VetraSegmentedCard(index = 0, count = 1) {
+                    Text(stringResource(R.string.settings_screen_capture_title), style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (tempScreenshotRemainingSec > 0L) {
+                            "${stringResource(R.string.settings_screen_capture_off_desc)} (${tempScreenshotRemainingSec}s)"
+                        } else {
+                            stringResource(R.string.settings_screen_capture_on_desc)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            if (onAllowTemporaryScreenshot != null) onAllowTemporaryScreenshot()
+                            else screenshotHost?.allowTemporaryScreenshot(TemporaryScreenshotAllowance.DEFAULT_DURATION_MS)
+                            tempScreenshotRemainingSec = TemporaryScreenshotAllowance.DEFAULT_DURATION_MS / 1_000L
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        val secs = TemporaryScreenshotAllowance.DEFAULT_DURATION_MS / 1_000L
+                        Text(if (tempScreenshotRemainingSec > 0L) "${tempScreenshotRemainingSec}s" else "${secs}s FLAG_SECURE")
+                    }
+                }
+            }
+
+            if (snapshot.chromeThirdPartyAutofillStatus == ChromeThirdPartyAutofillStatus.DISABLED &&
+                !snapshot.chromePackageName.isNullOrBlank()
+            ) {
+                ChromeThirdPartyAutofillGuideCard(
+                    chromePackageName = snapshot.chromePackageName!!,
+                    onOpenChromePreferences = { openChromeAutofillPreferences(snapshot.chromePackageName!!) },
+                )
+            }
+
             grouped.forEach { (group, entries) ->
                 VetraSectionHeader(stringResource(group.titleRes))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -374,32 +430,13 @@ fun PermissionDiagnosticsScreen(
 
 @Composable
 private fun StatusPill(status: PermissionCheckStatus) {
+    val cs = MaterialTheme.colorScheme
     val (labelRes, containerColor, contentColor) = when (status) {
-        PermissionCheckStatus.GRANTED -> Triple(
-            R.string.m5_t4_perm_status_ok,
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer,
-        )
-        PermissionCheckStatus.ACTION_REQUIRED -> Triple(
-            R.string.m5_t4_perm_status_action,
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer,
-        )
-        PermissionCheckStatus.UNAVAILABLE -> Triple(
-            R.string.m5_t4_perm_status_unavailable,
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        PermissionCheckStatus.GRANTED -> Triple(R.string.m5_t4_perm_status_ok, cs.primaryContainer, cs.onPrimaryContainer)
+        PermissionCheckStatus.ACTION_REQUIRED -> Triple(R.string.m5_t4_perm_status_action, cs.errorContainer, cs.onErrorContainer)
+        PermissionCheckStatus.UNAVAILABLE -> Triple(R.string.m5_t4_perm_status_unavailable, cs.surfaceVariant, cs.onSurfaceVariant)
     }
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = containerColor,
-        contentColor = contentColor,
-    ) {
-        Text(
-            text = stringResource(labelRes),
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+    Surface(shape = MaterialTheme.shapes.small, color = containerColor, contentColor = contentColor) {
+        Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
     }
 }

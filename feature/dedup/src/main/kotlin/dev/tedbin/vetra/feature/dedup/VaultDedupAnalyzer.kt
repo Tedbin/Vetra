@@ -118,6 +118,6 @@ object VaultDedupAnalyzer {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) return null
         val candidate = if (trimmed.contains("://")) trimmed else "https://$trimmed"
-        return runCatching { URI(candidate).host?.lowercase()?.trimEnd('.') }.getOrNull()
+        return runCatching { URI(candidate).host?.lowercase()?.trimEnd('.')?.removePrefix("www.") }.getOrNull()
     }
 }

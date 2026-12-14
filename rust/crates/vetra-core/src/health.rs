@@ -119,7 +119,7 @@ pub(crate) fn audit_vault_health(
             if let Some(pw) = entry.get_password()
                 && !pw.is_empty()
             {
-                if estimate_entropy_bits(pw) < 50.0 {
+                if crate::password_strength::is_weak_password_nist(pw) {
                     weak_password_uuids.push(uuid.clone());
                 }
                 let mut hasher = Sha256::new();
@@ -651,58 +651,16 @@ fn is_private_or_local_ipv4(ip: Ipv4Addr) -> bool {
     ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified()
 }
 
-fn estimate_entropy_bits(password: &str) -> f64 {
-    let char_count = password.chars().count();
-    if char_count == 0 {
-        return 0.0;
-    }
-    let mut has_lower = false;
-    let mut has_upper = false;
-    let mut has_digit = false;
-    let mut has_symbol = false;
-    let mut has_non_ascii = false;
-    for ch in password.chars() {
-        if ch.is_ascii_lowercase() {
-            has_lower = true;
-        } else if ch.is_ascii_uppercase() {
-            has_upper = true;
-        } else if ch.is_ascii_digit() {
-            has_digit = true;
-        } else if ch.is_ascii() {
-            has_symbol = true;
-        } else {
-            has_non_ascii = true;
-        }
-    }
-    let mut pool = 0usize;
-    if has_lower {
-        pool += 26;
-    }
-    if has_upper {
-        pool += 26;
-    }
-    if has_digit {
-        pool += 10;
-    }
-    if has_symbol {
-        pool += 33;
-    }
-    if has_non_ascii {
-        pool += 64;
-    }
-    if pool <= 1 {
-        return 0.0;
-    }
-    let unique_chars: HashSet<char> = password.chars().collect();
-    let effective_len = (char_count as f64).min((unique_chars.len() as f64) * 2.5);
-    effective_len * (pool as f64).log2()
-}
-
+/// NIST SP 800-63B-4 health score calculation:
+/// - Weak/blocklisted/low-crack-entropy passwords (45 pts) and reused passwords (35 pts)
+///   are the primary scoring weights.
+/// - Aged/old passwords (`_old`) are retained in `VaultHealthReport.old_password_uuids` as an
+///   optional informational signal and do NOT penalize the default health score.
 fn compute_health_score(
     total_logins: u32,
     weak: usize,
     reused: usize,
-    old: usize,
+    _old: usize,
     expired: usize,
     http: usize,
     missing_2fa: usize,
@@ -711,19 +669,13 @@ fn compute_health_score(
         return 100;
     }
     let denom = f64::from(total_logins.max(1));
-    let penalty_weak = ((weak as f64) / denom) * 40.0;
-    let penalty_reused = ((reused as f64) / denom) * 30.0;
-    let penalty_old = ((old as f64) / denom) * 10.0;
+    let penalty_weak = ((weak as f64) / denom) * 45.0;
+    let penalty_reused = ((reused as f64) / denom) * 35.0;
     let penalty_expired = ((expired as f64) / denom).min(1.0) * 10.0;
     let penalty_http = ((http as f64) / denom) * 5.0;
     let penalty_2fa = ((missing_2fa as f64) / denom) * 5.0;
     let raw = 100.0
-        - (penalty_weak
-            + penalty_reused
-            + penalty_old
-            + penalty_expired
-            + penalty_http
-            + penalty_2fa);
+        - (penalty_weak + penalty_reused + penalty_expired + penalty_http + penalty_2fa);
     raw.clamp(0.0, 100.0).round() as u32
 }
 

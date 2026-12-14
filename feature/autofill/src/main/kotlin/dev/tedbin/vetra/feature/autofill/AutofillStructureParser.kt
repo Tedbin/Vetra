@@ -88,7 +88,7 @@ object AutofillFieldClassifier {
         val combined = listOfNotNull(hintText, idEntry, htmlName)
             .joinToString(" ")
             .lowercase()
-        if (combined.contains("totp") || combined.contains("otp") || combined.contains("verification code")) {
+        if (combined.contains("totp") || combined.contains("hotp") || combined.contains("otp") || combined.contains("verification code") || combined.contains("验证码") || combined.contains("动态码")) {
             return AutofillFieldKind.OTP
         }
         if (combined.contains("password") || combined.contains("passwd") || combined.contains("密码")) {

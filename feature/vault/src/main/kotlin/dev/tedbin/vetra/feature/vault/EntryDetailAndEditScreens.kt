@@ -229,7 +229,7 @@ fun EntryDetailScreen(
             val blockOrder = remember(detail.customFields, kind) {
                 parseBlockOrder(detail.customFields, kind)
             }
-            val urls = remember(detail.summary.urls) { splitMultiLineUrls(detail.summary.urls) }
+            val urls = remember(detail.summary.urls, detail.customFields) { collectEntryDetailUrls(detail.summary.urls, detail.customFields) }
 
             blockOrder.forEach { blockId ->
                 when (blockId) {

@@ -363,13 +363,23 @@ class AutofillPickerActivity : FragmentActivity() {
         isBusy.value = true
         activityScope.launch {
             val dataset = withContext(Dispatchers.IO) {
-                if (autoCopyTotp && entry.hasTotp && otpIds.isEmpty()) {
-                    AutofillInlineHelper.copyTotpIfEnabled(
-                        context = this@AutofillPickerActivity,
-                        handle = handle,
-                        entryUuid = entry.uuid,
-                        clearDelaySec = clipboardDelaySec,
-                    )
+                if (otpIds.isEmpty()) {
+                    val otpResult = AutofillOtpHelper.resolveAutofillOtp(handle, entry)
+                    if (otpResult != null) {
+                        if (autoCopyTotp) {
+                            AutofillTotpPromptController.copySensitiveOtpToClipboard(
+                                context = this@AutofillPickerActivity,
+                                code = otpResult.code,
+                                clearDelaySec = clipboardDelaySec,
+                            )
+                        }
+                        AutofillTotpPromptController.showPostAutofillPrompt(
+                            context = this@AutofillPickerActivity,
+                            entryTitle = entry.title,
+                            otp = otpResult,
+                            clipboardDelaySec = clipboardDelaySec,
+                        )
+                    }
                 }
                 VetraAutofillService.buildEntryDataset(
                     context = this@AutofillPickerActivity,

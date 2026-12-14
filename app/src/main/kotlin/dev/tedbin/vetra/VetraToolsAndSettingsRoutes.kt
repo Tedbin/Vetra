@@ -45,6 +45,7 @@ import dev.tedbin.vetra.feature.dedup.DedupScreen
 import dev.tedbin.vetra.feature.passkey.PasskeyManagerScreen
 import dev.tedbin.vetra.feature.settings.EntryConflictItem
 import dev.tedbin.vetra.feature.settings.Argon2DeviceBenchmarker
+import dev.tedbin.vetra.feature.settings.AutoBackupSchedulePolicy
 import dev.tedbin.vetra.feature.settings.SettingsScreen
 import dev.tedbin.vetra.feature.settings.SettingsUiState
 import dev.tedbin.vetra.feature.settings.WalRecoveryScreen
@@ -241,6 +242,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
         val preview = remember(diagRefreshTick, live.settingsFeedbackNonce) { diagnosticLog.exportText() }
         val themeMode = VetraThemeMode.fromStored(prefs.themeMode)
         val colorPalette = VetraColorPalette.fromStored(prefs.colorPalette)
+        val phase3Actions = rememberPhase3SettingsActions(controller, scope, onBeforeLaunchExternalPicker, onExternalPickerLaunchFailed)
 
         SettingsScreen(
             state = SettingsUiState(
@@ -272,12 +274,13 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 autofillExcludedPackages = prefs.autofillExcludedPackages,
                 immediateFlushEnabled = prefs.immediateFlushEnabled,
                 recycleBinRetentionDays = prefs.recycleBinRetentionDays,
+                autoBackupPolicy = AutoBackupSchedulePolicy.fromStored(prefs.autoBackupEnabled, prefs.autoBackupIntervalDays, prefs.autoBackupMaxRetainedCount, prefs.autoBackupRequireCharging),
                 dockTabIds = prefs.dockTabIds,
                 catppuccinFlavor = VetraCatppuccinFlavor.fromStored(prefs.catppuccinFlavorName),
                 seedColor = VetraSeedColor.fromStored(prefs.seedColorName),
-                statusMessage = live.settingsStatusMessage,
-                errorMessage = live.settingsErrorMessage,
-                feedbackNonce = live.settingsFeedbackNonce,
+                statusMessage = phase3Actions.statusMessage ?: live.settingsStatusMessage,
+                errorMessage = phase3Actions.errorMessage ?: live.settingsErrorMessage,
+                feedbackNonce = live.settingsFeedbackNonce + phase3Actions.feedbackNonce,
                 diagnosticSizeBytes = diagnosticLog.currentSizeBytes(),
                 diagnosticPreviewText = preview,
             ),
@@ -316,6 +319,11 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             },
             onGenerateXmlV2Keyx = { scope.launch { controller.generateAndSaveXmlV2Keyx() } },
             onImportCsv = onImportCsv,
+            onImportBitwardenJson = phase3Actions.onImportBitwardenJson,
+            onImportOtpauthMigrationUri = phase3Actions.onImportOtpauthMigrationUri,
+            onImportStratumJson = phase3Actions.onImportStratumJson,
+            onAutoBackupPolicyChanged = phase3Actions.onAutoBackupPolicyChanged,
+            onRunAutoBackupNow = phase3Actions.onRunAutoBackupNow,
             onExportStandardKdbx = onExportStandardKdbx,
             onSwitchVaultFile = onPickExternalKdbx,
             onSelectRecentVault = onSelectRecentVault,

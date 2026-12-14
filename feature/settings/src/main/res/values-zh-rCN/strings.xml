@@ -138,4 +138,19 @@
     <string name="settings_argon2_preset_high_desc">Argon2id · 128 MiB · 4 轮 · 4 线程</string>
     <string name="settings_argon2_preset_compat_desc">Argon2d (KeePass 2.x 兼容) · 64 MiB · 3 轮 · 2 线程</string>
     <string name="settings_generate_keyx_action">生成 XML v2 .keyx 密钥文件</string>
+    <!-- Phase 3 无损导入与本地加密定时备份 -->
+    <string name="settings_lossless_import_title">无损 JSON 与 2FA 批量导入</string>
+    <string name="settings_lossless_import_desc">100% 离线迁移文件夹层级、TOTP 及 RFC 7468 受保护 Passkey</string>
+    <string name="settings_import_bitwarden_json">Bitwarden (.json)</string>
+    <string name="settings_import_ga_migration">Google 验证器导入</string>
+    <string name="settings_import_stratum_json">Stratum (.json)</string>
+    <string name="settings_auto_backup_title">本地加密定时自动备份</string>
+    <string name="settings_auto_backup_desc">按周期本地滚存加密 KDBX 快照，全程不接触明文</string>
+    <string name="settings_auto_backup_off">关闭</string>
+    <string name="settings_auto_backup_daily">每天</string>
+    <string name="settings_auto_backup_3days">每 3 天</string>
+    <string name="settings_auto_backup_weekly">每周</string>
+    <string name="settings_auto_backup_keep_n">保留 %1$d 份</string>
+    <string name="settings_auto_backup_charging_only">仅在充电时备份</string>
+    <string name="settings_auto_backup_run_now">立即创建本地加密备份</string>
 </resources>

@@ -9,6 +9,7 @@ internal data class ParsedWebAuthnGetRequest(
     val rpId: String,
     val challenge: String,
     val allowCredentialIds: List<String>,
+    val hasPrfExtension: Boolean = false,
 )
 
 internal data class ParsedWebAuthnCreateRequest(
@@ -19,6 +20,17 @@ internal data class ParsedWebAuthnCreateRequest(
     val userName: String,
     val userDisplayName: String,
     val excludeCredentialIds: List<String> = emptyList(),
+    val hasPrfExtension: Boolean = false,
+)
+
+/**
+ * Compatibility record for KeePassXC / KDBX `KPEX_PASSKEY_HMAC` secret material
+ * reserved for WebAuthn `hmac-secret` / `prf` extension interoperability.
+ */
+data class KpexPasskeyHmacMetadata(
+    val rawValue: String,
+    val decodedSecretBytes: ByteArray?,
+    val prfSupported: Boolean,
 )
 
 /**
@@ -32,8 +44,28 @@ internal data class ParsedWebAuthnCreateRequest(
  */
 object PasskeyWebAuthnBuilder {
 
+    const val KPEX_PASSKEY_HMAC_KEY: String = "KPEX_PASSKEY_HMAC"
+
     private val b64UrlEncoder = Base64.getUrlEncoder().withoutPadding()
     private val b64UrlDecoder = Base64.getUrlDecoder()
+
+    /**
+     * Reads `KPEX_PASSKEY_HMAC` from KDBX custom fields (supporting Base64URL, Base64, or Hex)
+     * to preserve forward compatibility with WebAuthn PRF / hmac-secret extensions.
+     */
+    fun parseKpexPasskeyHmac(customFields: Map<String, String>): KpexPasskeyHmacMetadata? {
+        val raw = customFields[KPEX_PASSKEY_HMAC_KEY]
+            ?: customFields.entries.firstOrNull { it.key.equals(KPEX_PASSKEY_HMAC_KEY, ignoreCase = true) }?.value
+            ?: return null
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val decoded = decodeHexOrNull(trimmed) ?: decodeBase64UrlFlexible(trimmed)
+        return KpexPasskeyHmacMetadata(
+            rawValue = trimmed,
+            decodedSecretBytes = decoded,
+            prfSupported = decoded != null && decoded.size >= 32,
+        )
+    }
 
     internal fun parseGetRequest(requestJson: String): ParsedWebAuthnGetRequest? {
         val root = StrictWebAuthnJsonParser.parseObject(requestJson) ?: return null
@@ -43,10 +75,12 @@ object PasskeyWebAuthnBuilder {
             ?.mapNotNull { item -> (item as? Map<*, *>)?.get("id") as? String }
             ?.filter { it.isNotBlank() }
             .orEmpty()
+        val extensions = root["extensions"] as? Map<*, *>
         return ParsedWebAuthnGetRequest(
             rpId = rpId,
             challenge = challenge,
             allowCredentialIds = allowCreds,
+            hasPrfExtension = extensions?.containsKey("prf") == true,
         )
     }
 
@@ -65,6 +99,7 @@ object PasskeyWebAuthnBuilder {
             ?.mapNotNull { item -> (item as? Map<*, *>)?.get("id") as? String }
             ?.filter { it.isNotBlank() }
             .orEmpty()
+        val extensions = root["extensions"] as? Map<*, *>
         return ParsedWebAuthnCreateRequest(
             rpId = rpId,
             rpName = rpName,
@@ -73,6 +108,7 @@ object PasskeyWebAuthnBuilder {
             userName = userName,
             userDisplayName = userDisplayName,
             excludeCredentialIds = excludeCreds,
+            hasPrfExtension = extensions?.containsKey("prf") == true,
         )
     }
 
@@ -143,6 +179,15 @@ object PasskeyWebAuthnBuilder {
             append("},")
             append("\"clientExtensionResults\":{}")
             append('}')
+        }
+    }
+
+    private fun decodeHexOrNull(raw: String): ByteArray? {
+        val clean = raw.replace(":", "").replace(" ", "")
+        if (clean.length < 64 || clean.length % 2 != 0) return null
+        if (!clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+        return ByteArray(clean.length / 2) { i ->
+            clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
         }
     }
 

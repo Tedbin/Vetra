@@ -50,6 +50,12 @@ data class VetraSecurityPreferences(
     val catppuccinFlavorName: String? = null,
     val seedColorName: String? = null,
     val appLocaleTag: String = "",
+    val autoBackupEnabled: Boolean = false,
+    val autoBackupIntervalDays: Int = 1,
+    val autoBackupMaxRetainedCount: Int = 7,
+    val autoBackupRequireCharging: Boolean = true,
+    val showListQuickCopy: Boolean = true,
+    val allowOnlineFaviconFetch: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_VAULT_ID = "default"
@@ -221,6 +227,12 @@ class VetraPreferencesStore internal constructor(
             catppuccinFlavorName = prefs.getString(KEY_CATPPUCCIN_FLAVOR_NAME, null)?.takeIf { it.isNotBlank() },
             seedColorName = prefs.getString(KEY_SEED_COLOR_NAME, null)?.takeIf { it.isNotBlank() },
             appLocaleTag = rawLocale,
+            autoBackupEnabled = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false),
+            autoBackupIntervalDays = prefs.getInt(KEY_AUTO_BACKUP_INTERVAL_DAYS, 1).coerceIn(1, 30),
+            autoBackupMaxRetainedCount = prefs.getInt(KEY_AUTO_BACKUP_MAX_RETAINED, 7).coerceIn(1, 30),
+            autoBackupRequireCharging = prefs.getBoolean(KEY_AUTO_BACKUP_REQUIRE_CHARGING, true),
+            showListQuickCopy = prefs.getBoolean(KEY_SHOW_LIST_QUICK_COPY, true),
+            allowOnlineFaviconFetch = prefs.getBoolean(KEY_ALLOW_ONLINE_FAVICON_FETCH, false),
         )
     }
 
@@ -373,6 +385,23 @@ class VetraPreferencesStore internal constructor(
         }
     }
 
+    fun updateAutoBackup(
+        enabled: Boolean? = null,
+        intervalDays: Int? = null,
+        maxRetainedCount: Int? = null,
+        requireCharging: Boolean? = null,
+    ) = commitAndRefresh {
+        if (enabled != null) putBoolean(KEY_AUTO_BACKUP_ENABLED, enabled)
+        if (intervalDays != null) putInt(KEY_AUTO_BACKUP_INTERVAL_DAYS, intervalDays.coerceIn(1, 30))
+        if (maxRetainedCount != null) putInt(KEY_AUTO_BACKUP_MAX_RETAINED, maxRetainedCount.coerceIn(1, 30))
+        if (requireCharging != null) putBoolean(KEY_AUTO_BACKUP_REQUIRE_CHARGING, requireCharging)
+    }
+
+    fun updateVaultDisplayFlags(showListQuickCopy: Boolean? = null, allowOnlineFaviconFetch: Boolean? = null) = commitAndRefresh {
+        if (showListQuickCopy != null) putBoolean(KEY_SHOW_LIST_QUICK_COPY, showListQuickCopy)
+        if (allowOnlineFaviconFetch != null) putBoolean(KEY_ALLOW_ONLINE_FAVICON_FETCH, allowOnlineFaviconFetch)
+    }
+
     companion object {
         const val PREFS_NAME = "vetra_prefs"
         private const val KEY_VAULT_ID = "active_vault_id"
@@ -410,5 +439,11 @@ class VetraPreferencesStore internal constructor(
         private const val KEY_CATPPUCCIN_FLAVOR_NAME = "catppuccin_flavor_name"
         private const val KEY_SEED_COLOR_NAME = "seed_color_name"
         private const val KEY_APP_LOCALE_TAG = "app_locale_tag"
+        private const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
+        private const val KEY_AUTO_BACKUP_INTERVAL_DAYS = "auto_backup_interval_days"
+        private const val KEY_AUTO_BACKUP_MAX_RETAINED = "auto_backup_max_retained"
+        private const val KEY_AUTO_BACKUP_REQUIRE_CHARGING = "auto_backup_require_charging"
+        private const val KEY_SHOW_LIST_QUICK_COPY = "show_list_quick_copy"
+        private const val KEY_ALLOW_ONLINE_FAVICON_FETCH = "allow_online_favicon_fetch"
     }
 }

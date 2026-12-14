@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +38,7 @@ import kotlinx.coroutines.withContext
 @Immutable
 data class DedupUiState(
     val clusters: List<DuplicateCluster> = emptyList(),
+    val pendingMergePlan: DedupMergePlan? = null,
     val isReadOnlyLegacyKdbx3: Boolean = false,
     val isBusy: Boolean = false,
     val lastMergedCount: Int? = null,
@@ -44,6 +47,12 @@ data class DedupUiState(
 
 sealed interface DedupEvent {
     data object Rescan : DedupEvent
+    data class PreviewMergePlan(
+        val clusterId: String,
+        val primaryEntryUuid: String,
+    ) : DedupEvent
+    data object ConfirmMergePlan : DedupEvent
+    data object DismissMergePlan : DedupEvent
     data class MergeIntoPrimary(
         val clusterId: String,
         val primaryEntryUuid: String,
@@ -58,6 +67,7 @@ fun DedupPresenter(
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ): DedupUiState {
     var clusters by remember(handle) { mutableStateOf<List<DuplicateCluster>>(emptyList()) }
+    var pendingMergePlan by remember(handle) { mutableStateOf<DedupMergePlan?>(null) }
     var isBusy by remember(handle) { mutableStateOf(false) }
     var lastMergedCount by remember(handle) { mutableStateOf<Int?>(null) }
     var errorMessage by remember(handle) { mutableStateOf<String?>(null) }
@@ -67,6 +77,7 @@ fun DedupPresenter(
     LaunchedEffect(handle, scanTick) {
         if (handle.isLocked()) {
             clusters = emptyList()
+            pendingMergePlan = null
             return@LaunchedEffect
         }
         runCatching {
@@ -80,23 +91,50 @@ fun DedupPresenter(
     LaunchedEffect(handle, events) {
         events.collect { event ->
             when (event) {
-                DedupEvent.Rescan -> scanTick += 1
-                is DedupEvent.MergeIntoPrimary -> {
+                DedupEvent.Rescan -> {
+                    pendingMergePlan = null
+                    scanTick += 1
+                }
+                DedupEvent.DismissMergePlan -> pendingMergePlan = null
+                is DedupEvent.PreviewMergePlan -> {
                     val cluster = clusters.firstOrNull { it.id == event.clusterId } ?: return@collect
-                    val secondaryUuids = cluster.entries
-                        .filterNot { it.uuid == event.primaryEntryUuid }
-                        .map { it.uuid }
-                    if (secondaryUuids.isEmpty()) return@collect
                     isBusy = true
                     runCatching {
-                        withContext(ioDispatcher) {
-                            handle.mergeDuplicateEntries(
-                                primaryUuid = event.primaryEntryUuid,
-                                secondaryUuids = secondaryUuids,
-                            )
+                        pendingMergePlan = withContext(ioDispatcher) {
+                            DedupMergePlanner.buildPlan(handle, cluster, event.primaryEntryUuid)
                         }
+                        errorMessage = null
+                    }.onFailure { err ->
+                        errorMessage = err.message ?: "Failed to build merge preview"
+                    }
+                    isBusy = false
+                }
+                DedupEvent.ConfirmMergePlan -> {
+                    val plan = pendingMergePlan ?: return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) { DedupMergePlanner.executePlan(handle, plan) }
                         onPersistMutation()
-                        lastMergedCount = secondaryUuids.size
+                        lastMergedCount = plan.secondaryEntryUuids.size
+                        pendingMergePlan = null
+                        errorMessage = null
+                        scanTick += 1
+                    }.onFailure { err ->
+                        errorMessage = err.message ?: "Failed to merge duplicate entries"
+                    }
+                    isBusy = false
+                }
+                is DedupEvent.MergeIntoPrimary -> {
+                    val cluster = clusters.firstOrNull { it.id == event.clusterId } ?: return@collect
+                    isBusy = true
+                    runCatching {
+                        val plan = withContext(ioDispatcher) {
+                            DedupMergePlanner.buildPlan(handle, cluster, event.primaryEntryUuid)
+                        }
+                        withContext(ioDispatcher) { DedupMergePlanner.executePlan(handle, plan) }
+                        onPersistMutation()
+                        lastMergedCount = plan.secondaryEntryUuids.size
+                        pendingMergePlan = null
                         errorMessage = null
                         scanTick += 1
                     }.onFailure { err ->
@@ -110,6 +148,7 @@ fun DedupPresenter(
 
     return DedupUiState(
         clusters = clusters,
+        pendingMergePlan = pendingMergePlan,
         isReadOnlyLegacyKdbx3 = readOnly,
         isBusy = isBusy,
         lastMergedCount = lastMergedCount,
@@ -125,6 +164,15 @@ fun DedupScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    state.pendingMergePlan?.let { plan ->
+        DedupMergeWizardDialog(
+            plan = plan,
+            isBusy = state.isBusy,
+            onConfirm = { onEvent(DedupEvent.ConfirmMergePlan) },
+            onDismiss = { onEvent(DedupEvent.DismissMergePlan) },
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -210,7 +258,7 @@ fun DedupScreen(
                                 enabled = !state.isBusy && !state.isReadOnlyLegacyKdbx3,
                                 onClick = {
                                     onEvent(
-                                        DedupEvent.MergeIntoPrimary(
+                                        DedupEvent.PreviewMergePlan(
                                             clusterId = cluster.id,
                                             primaryEntryUuid = newest.uuid,
                                         ),
@@ -226,4 +274,53 @@ fun DedupScreen(
             }
         }
     }
+}
+
+@Composable
+private fun DedupMergeWizardDialog(
+    plan: DedupMergePlan,
+    isBusy: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        title = { Text(stringResource(R.string.dedup_wizard_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.dedup_wizard_primary, plan.primaryEntryTitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.dedup_wizard_history_archive,
+                        plan.secondaryUuidsWithDistinctPasswords.size,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.dedup_wizard_fields_summary,
+                        plan.mergedCustomFieldKeys.size,
+                        plan.mergedAttachmentNames.size,
+                        plan.mergedUrls.size,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(enabled = !isBusy, onClick = onConfirm) {
+                Text(stringResource(R.string.dedup_wizard_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isBusy, onClick = onDismiss) {
+                Text(stringResource(R.string.dedup_wizard_cancel))
+            }
+        },
+    )
 }

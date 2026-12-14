@@ -94,5 +94,18 @@
             android:authorities="${applicationId}.attachment"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <service
+            android:name="dev.tedbin.vetra.feature.autofill.VetraSecureImeService"
+            android:exported="true"
+            android:label="@string/vetra_ime_service_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/vetra_ime_method" />
+        </service>
     </application>
 </manifest>

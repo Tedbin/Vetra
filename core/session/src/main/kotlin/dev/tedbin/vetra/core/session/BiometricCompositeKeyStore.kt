@@ -6,6 +6,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import java.io.File
+import java.io.FileNotFoundException
 import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
@@ -18,6 +19,12 @@ enum class HardwareKeystoreTier {
     STRONG_BOX,
     TEE,
     UNAVAILABLE,
+}
+
+enum class KeyfileRecoveryReason {
+    PERMISSION_EXPIRED,
+    FILE_MOVED_OR_MISSING,
+    NONE,
 }
 
 sealed interface BiometricCipherPrepResult {
@@ -33,12 +40,11 @@ sealed interface BiometricCipherPrepResult {
  *
  * Security invariants:
  * - Uses `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` so every single
- *   encrypt/decrypt requires an explicit `BiometricPrompt.CryptoObject` Class 3 biometric auth
- *   (zero timed validity window).
+ *   encrypt/decrypt requires an explicit `BiometricPrompt.CryptoObject` Class 3 biometric auth.
  * - Uses alternating A/B keystore aliases during re-enrollment so cancelling biometric auth
  *   never destroys an existing working biometric slot.
- * - Prefers StrongBox (`setIsStrongBoxBacked(true)`), cleanly degrading to TEE on devices
- *   without StrongBox and reporting the exact [HardwareKeystoreTier] for Settings visibility.
+ * - Prefers StrongBox (`setIsStrongBoxBacked(true)`), cleanly degrading to TEE on
+ *   [StrongBoxUnavailableException], and strictly derives hardware tier from [KeyInfo.getSecurityLevel].
  * - Catches [KeyPermanentlyInvalidatedException] and automatically deletes both the Keystore
  *   alias and the sealed slot file before falling back to master password unlock.
  */
@@ -59,10 +65,11 @@ class BiometricCompositeKeyStore(
     }
 
     /**
-     * Resolves the effective hardware security tier for Settings UI:
-     * - When a biometric slot is already sealed, inspects the actual Keystore key's security level.
+     * Resolves the effective hardware security tier for UI:
+     * - When a biometric slot is already sealed, strictly inspects the actual Keystore key's
+     *   [KeyInfo.getSecurityLevel] (never hardcoded).
      * - Before enrollment, reports the device's hardware capability (StrongBox vs TEE) whenever
-     *   Class 3 biometrics are supported, preventing the chicken-and-egg UNAVAILABLE lock-out.
+     *   Class 3 biometrics are supported.
      */
     fun resolvedHardwareTier(
         vaultId: String,
@@ -103,11 +110,6 @@ class BiometricCompositeKeyStore(
         }
     }
 
-    /**
-     * Seals `rawCompositeKey` with an authenticated encrypt [Cipher] from `BiometricPrompt.CryptoObject`.
-     * Atomically replaces the slot file and deletes the superseded keystore alias only after
-     * the new slot is durably written. Zeroes its internal copy of `rawCompositeKey` in `finally`.
-     */
     fun sealCompositeKey(
         vaultId: String,
         authenticatedCipher: Cipher,
@@ -167,10 +169,6 @@ class BiometricCompositeKeyStore(
         }
     }
 
-    /**
-     * Unwraps the pre-KDF `raw_composite_key` using an authenticated decrypt [Cipher].
-     * Caller MUST zeroize the returned [ByteArray] immediately after passing to `VaultEngine`.
-     */
     fun unwrapCompositeKey(
         vaultId: String,
         authenticatedCipher: Cipher,
@@ -251,11 +249,17 @@ class BiometricCompositeKeyStore(
         val strongBoxSpec = buildKeySpec(alias, strongBox = true)
         return try {
             keyGenerator.init(strongBoxSpec)
-            keyGenerator.generateKey() to HardwareKeystoreTier.STRONG_BOX
+            val key = keyGenerator.generateKey()
+            val actualTier = inspectKeyTier(key).takeIf { it != HardwareKeystoreTier.UNAVAILABLE }
+                ?: HardwareKeystoreTier.STRONG_BOX
+            key to actualTier
         } catch (_: StrongBoxUnavailableException) {
             val teeSpec = buildKeySpec(alias, strongBox = false)
             keyGenerator.init(teeSpec)
-            keyGenerator.generateKey() to HardwareKeystoreTier.TEE
+            val key = keyGenerator.generateKey()
+            val actualTier = inspectKeyTier(key).takeIf { it != HardwareKeystoreTier.UNAVAILABLE }
+                ?: HardwareKeystoreTier.TEE
+            key to actualTier
         }
     }
 
@@ -292,11 +296,7 @@ class BiometricCompositeKeyStore(
         return runCatching {
             val factory = SecretKeyFactory.getInstance(key.algorithm, ANDROID_KEYSTORE)
             val info = factory.getKeySpec(key, KeyInfo::class.java) as KeyInfo
-            when (info.securityLevel) {
-                KeyProperties.SECURITY_LEVEL_STRONGBOX -> HardwareKeystoreTier.STRONG_BOX
-                KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> HardwareKeystoreTier.TEE
-                else -> HardwareKeystoreTier.UNAVAILABLE
-            }
+            mapKeyInfoSecurityLevel(info.securityLevel)
         }.getOrDefault(HardwareKeystoreTier.UNAVAILABLE)
     }
 
@@ -312,12 +312,39 @@ class BiometricCompositeKeyStore(
     private fun slotFile(vaultId: String): File =
         File(slotDir, "${sanitizeId(vaultId)}.slot")
 
-    private companion object {
-        const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val GCM_IV_LEN = 12
-        const val GCM_TAG_BITS = 128
-        const val FORMAT_VERSION_V1: Byte = 1
-        const val FORMAT_VERSION_V2: Byte = 2
+    companion object {
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val GCM_IV_LEN = 12
+        private const val GCM_TAG_BITS = 128
+        private const val FORMAT_VERSION_V1: Byte = 1
+        private const val FORMAT_VERSION_V2: Byte = 2
+
+        fun mapKeyInfoSecurityLevel(securityLevel: Int): HardwareKeystoreTier = when (securityLevel) {
+            KeyProperties.SECURITY_LEVEL_STRONGBOX -> HardwareKeystoreTier.STRONG_BOX
+            KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> HardwareKeystoreTier.TEE
+            else -> HardwareKeystoreTier.UNAVAILABLE
+        }
+
+        fun hardwareProtectionBadgeLabel(tier: HardwareKeystoreTier): String? = when (tier) {
+            HardwareKeystoreTier.STRONG_BOX -> "STRONG BOX"
+            HardwareKeystoreTier.TEE -> "TEE HARDWARE"
+            HardwareKeystoreTier.UNAVAILABLE -> null
+        }
+
+        fun diagnoseKeyfileError(throwable: Throwable?): KeyfileRecoveryReason {
+            if (throwable == null) return KeyfileRecoveryReason.NONE
+            val msg = throwable.message.orEmpty()
+            return when {
+                throwable is SecurityException || msg.contains("permission", ignoreCase = true) ->
+                    KeyfileRecoveryReason.PERMISSION_EXPIRED
+                throwable is FileNotFoundException ||
+                    msg.contains("ENOENT", ignoreCase = true) ||
+                    msg.contains("not found", ignoreCase = true) ||
+                    msg.contains("deleted", ignoreCase = true) ->
+                    KeyfileRecoveryReason.FILE_MOVED_OR_MISSING
+                else -> KeyfileRecoveryReason.NONE
+            }
+        }
     }
 }

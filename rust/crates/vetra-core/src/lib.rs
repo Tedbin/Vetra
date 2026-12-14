@@ -1,6 +1,8 @@
 mod attachments;
 mod health;
+mod import_migration;
 mod migration;
+pub mod password_strength;
 pub mod models;
 mod monica_compat;
 mod pinyin_table;
@@ -40,7 +42,13 @@ use vetra_kdbx::{
 };
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+pub use import_migration::{
+    BitwardenImportBundle, parse_bitwarden_json_export, parse_stratum_json_export,
+};
 pub use migration::parse_otpauth_migration_uri;
+pub use password_strength::{
+    PasswordStrengthReport, evaluate_password_strength, is_weak_password_nist,
+};
 pub use models::*;
 use search::VaultSearchIndex;
 
@@ -1395,6 +1403,146 @@ impl VaultHandle {
         Ok(CsvImportReport {
             imported_count,
             skipped_count,
+            created_uuids,
+        })
+    }
+
+    /// Losslessly imports an unencrypted Bitwarden `.json` export, creating nested KDBX groups
+    /// for Bitwarden folders and migrating logins, TOTP, custom fields, and RFC 7468 PEM Passkeys.
+    pub fn import_bitwarden_json(
+        &self,
+        json_utf8: Zeroizing<Vec<u8>>,
+        target_group_uuid: Option<String>,
+    ) -> Result<CsvImportReport, VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+        let base_group_id = match target_group_uuid {
+            Some(ref s) if !s.trim().is_empty() => parse_group_id(s)?,
+            _ => session.db.root().id(),
+        };
+        if session.db.group(base_group_id).is_none() {
+            return Err(VetraError::GroupNotFound);
+        }
+        let base_uuid_str = base_group_id.uuid().to_string();
+        let bundle = import_migration::parse_bitwarden_json_export(&json_utf8, &base_uuid_str)?;
+        let now = Times::now();
+        let mut created_uuids = Vec::with_capacity(bundle.items.len());
+
+        for (folder_path, draft) in &bundle.items {
+            let dest_group_id = match folder_path {
+                Some(path_str) => ensure_nested_group_path(&mut session.db, base_group_id, path_str, now)?,
+                None => base_group_id,
+            };
+            let mut group = session
+                .db
+                .group_mut(dest_group_id)
+                .ok_or(VetraError::GroupNotFound)?;
+            let mut entry = group.add_entry();
+            entry.times.creation = Some(now);
+            entry.times.last_modification = Some(now);
+            entry.times.last_access = Some(now);
+            apply_draft_to_entry(&mut entry, draft)?;
+            created_uuids.push(entry.id().uuid().to_string());
+        }
+
+        let imported_count = u32::try_from(created_uuids.len()).unwrap_or(u32::MAX);
+        if imported_count > 0 {
+            session.rebuild_search_index();
+            self.bump_dirty();
+        }
+        Ok(CsvImportReport {
+            imported_count,
+            skipped_count: bundle.skipped_count,
+            created_uuids,
+        })
+    }
+
+    /// Offline batch import of a Google Authenticator `otpauth-migration://` Protobuf export URI.
+    pub fn import_otpauth_migration_uri(
+        &self,
+        uri_utf8: Zeroizing<Vec<u8>>,
+        target_group_uuid: Option<String>,
+    ) -> Result<CsvImportReport, VetraError> {
+        let accounts = migration::parse_otpauth_migration_uri(&uri_utf8)?;
+        self.import_migrated_otp_accounts(&accounts, target_group_uuid)
+    }
+
+    /// Offline batch import of an unencrypted Stratum Authenticator `.json` export.
+    pub fn import_stratum_json(
+        &self,
+        json_utf8: Zeroizing<Vec<u8>>,
+        target_group_uuid: Option<String>,
+    ) -> Result<CsvImportReport, VetraError> {
+        let accounts = import_migration::parse_stratum_json_export(&json_utf8)?;
+        self.import_migrated_otp_accounts(&accounts, target_group_uuid)
+    }
+
+    fn import_migrated_otp_accounts(
+        &self,
+        accounts: &[MigratedOtpAccount],
+        target_group_uuid: Option<String>,
+    ) -> Result<CsvImportReport, VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+        let target_group_id = match target_group_uuid {
+            Some(ref s) if !s.trim().is_empty() => parse_group_id(s)?,
+            _ => session.db.root().id(),
+        };
+        if session.db.group(target_group_id).is_none() {
+            return Err(VetraError::GroupNotFound);
+        }
+        let target_uuid_str = target_group_id.uuid().to_string();
+        let now = Times::now();
+        let mut created_uuids = Vec::with_capacity(accounts.len());
+
+        for acc in accounts {
+            let title = if !acc.issuer.trim().is_empty() {
+                acc.issuer.trim().to_owned()
+            } else if !acc.account_name.trim().is_empty() {
+                acc.account_name.trim().to_owned()
+            } else {
+                "Imported 2FA".to_owned()
+            };
+            let draft = EntryDraft {
+                group_uuid: target_uuid_str.clone(),
+                kind: EntryKind::TotpOnly,
+                title,
+                username: acc.account_name.clone(),
+                password_utf8: None,
+                totp_uri_utf8: Some(acc.otpauth_uri_utf8.clone()),
+                urls: Vec::new(),
+                tags: Vec::new(),
+                notes: String::new(),
+                is_favorite: false,
+                icon_key: None,
+                plain_custom_fields: std::collections::HashMap::new(),
+                protected_custom_fields_utf8: std::collections::HashMap::new(),
+                preserve_unlisted_protected_fields: true,
+                expires: false,
+                expiry_time_epoch_sec: None,
+            };
+            let mut group = session
+                .db
+                .group_mut(target_group_id)
+                .ok_or(VetraError::GroupNotFound)?;
+            let mut entry = group.add_entry();
+            entry.times.creation = Some(now);
+            entry.times.last_modification = Some(now);
+            entry.times.last_access = Some(now);
+            apply_draft_to_entry(&mut entry, &draft)?;
+            created_uuids.push(entry.id().uuid().to_string());
+        }
+
+        let imported_count = u32::try_from(created_uuids.len()).unwrap_or(u32::MAX);
+        if imported_count > 0 {
+            session.rebuild_search_index();
+            self.bump_dirty();
+        }
+        Ok(CsvImportReport {
+            imported_count,
+            skipped_count: 0,
             created_uuids,
         })
     }
@@ -3340,6 +3488,37 @@ fn history_entry_to_detail(hist: &Entry, timestamp_epoch_sec: i64) -> HistoryEnt
         custom_fields,
         has_password: hist.get_password().is_some_and(|p| !p.is_empty()),
     }
+}
+
+
+fn ensure_nested_group_path(
+    db: &mut Database,
+    base_group_id: GroupId,
+    folder_path: &str,
+    now: chrono::NaiveDateTime,
+) -> Result<GroupId, VetraError> {
+    let mut current_id = base_group_id;
+    for segment in folder_path.split('/').map(str::trim).filter(|s| !s.is_empty()) {
+        let existing_child = db
+            .group(current_id)
+            .and_then(|g| {
+                g.groups()
+                    .find(|child| child.name.eq_ignore_ascii_case(segment))
+                    .map(|child| child.id())
+            });
+        if let Some(child_id) = existing_child {
+            current_id = child_id;
+        } else {
+            let mut parent = db.group_mut(current_id).ok_or(VetraError::GroupNotFound)?;
+            let mut child = parent.add_group();
+            child.name = segment.to_owned();
+            child.times.creation = Some(now);
+            child.times.last_modification = Some(now);
+            child.times.last_access = Some(now);
+            current_id = child.id();
+        }
+    }
+    Ok(current_id)
 }
 
 #[cfg(test)]

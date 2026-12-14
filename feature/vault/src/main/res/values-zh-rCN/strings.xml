@@ -17,7 +17,8 @@
     <string name="vault_kind_identity">证件</string>
     <string name="vault_kind_note">笔记</string>
     <string name="vault_empty_entries">暂无匹配条目，点击右下角 + 新建。</string>
-    <string name="vault_copy_password">复制</string>
+    <string name="vault_copy_password">复制密码</string>
+    <string name="vault_copy_username">复制用户名</string>
     <string name="vault_copied_snackbar">已复制敏感内容（将自动清空剪贴板）</string>
     <string name="vault_selected_count">已选 %1$d 项</string>
     <string name="vault_batch_move">移动</string>
@@ -237,4 +238,6 @@
     <string name="group_policy_exclude_search">排除搜索</string>
     <string name="group_policy_exclude_autofill">排除自动填充</string>
     <string name="group_policy_exclude_security_audit">排除安全中心审计</string>
+    <string name="unlock_biometric_invalidated_hint">系统生物识别凭据已变更，请先使用主密码解锁并在安全设置中重新绑定生物识别。</string>
+    <string name="unlock_keyfile_reselect_hint">.keyx 权限已过期或文件已移动，点击重新选择密钥文件</string>
 </resources>

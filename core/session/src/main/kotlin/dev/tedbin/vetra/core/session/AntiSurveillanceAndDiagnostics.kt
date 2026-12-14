@@ -16,17 +16,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.security.MessageDigest
 import java.util.concurrent.Executor
 import java.util.function.Consumer
 
 /**
- * Sensitive clipboard helper enforcing `ClipDescription.EXTRA_IS_SENSITIVE = true` and
- * automatic 30-second clipboard clearing (or immediate wipe on vault lock).
+ * Sensitive clipboard helper enforcing:
+ * - `ClipDescription.EXTRA_IS_SENSITIVE = true`
+ * - Remote clipboard exclusion (`setExcludedFromRemoteClipboard(true)` when supported)
+ * - Foreground hash-matched timed clear (avoids wiping unrelated user copies)
+ * - Background unconditional `clearPrimaryClip()` delegation via [backgroundClearScheduler]
  */
 class SensitiveClipboardManager(
     private val context: Context,
     private val clearDelayMs: Long = DEFAULT_CLEAR_DELAY_MS,
     scope: CoroutineScope? = null,
+    private val backgroundClearScheduler: ((delayMs: Long) -> Unit)? = null,
+    private val backgroundClearCanceller: (() -> Unit)? = null,
 ) {
     private val ownsScope = (scope == null)
     private val activeScope: CoroutineScope =
@@ -35,19 +41,65 @@ class SensitiveClipboardManager(
     @Volatile
     private var clearJob: Job? = null
 
+    @Volatile
+    private var lastCopiedSha256: String? = null
+
+    @Volatile
+    private var pendingClearDeadlineMs: Long = 0L
+
     @Synchronized
     fun copySensitive(label: String, secret: String, overrideDelayMs: Long = clearDelayMs) {
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return
+        val extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            putBoolean(EXTRA_EXCLUDED_FROM_REMOTE_CLIPBOARD, true)
+        }
         val clip = ClipData.newPlainText(label, secret).apply {
-            description.extras = PersistableBundle().apply {
-                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-            }
+            description.extras = extras
+            applyRemoteClipboardExclusion(description)
         }
         cm.setPrimaryClip(clip)
+        lastCopiedSha256 = sha256Hex(secret)
+        val safeDelay = overrideDelayMs.coerceAtLeast(1_000L)
+        pendingClearDeadlineMs = System.currentTimeMillis() + safeDelay
+        backgroundClearCanceller?.invoke()
         clearJob?.cancel()
         clearJob = activeScope.launch {
-            delay(overrideDelayMs)
+            delay(safeDelay)
+            clearIfMatchesLastCopied()
+        }
+    }
+
+    /**
+     * Transfers any active foreground clipboard timer to the background unconditional clearer
+     * (`ClipboardAutoClearWorker`) so secrets are wiped even if the UI leaves foreground.
+     */
+    @Synchronized
+    fun onAppBackgrounded() {
+        if (lastCopiedSha256 == null) return
+        val remaining = pendingClearDeadlineMs - System.currentTimeMillis()
+        if (remaining <= 0L) {
             clearNow()
+            return
+        }
+        clearJob?.cancel()
+        clearJob = null
+        backgroundClearScheduler?.invoke(remaining.coerceAtLeast(1_000L))
+    }
+
+    @Synchronized
+    fun clearIfMatchesLastCopied() {
+        clearJob?.cancel()
+        clearJob = null
+        pendingClearDeadlineMs = 0L
+        val expectedHash = lastCopiedSha256
+        lastCopiedSha256 = null
+        val cm = context.getSystemService(ClipboardManager::class.java) ?: return
+        val currentText = runCatching {
+            cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+        }.getOrNull()
+        if (shouldClearForegroundClipboard(expectedHash, currentText)) {
+            runCatching { cm.clearPrimaryClip() }
         }
     }
 
@@ -55,6 +107,9 @@ class SensitiveClipboardManager(
     fun clearNow() {
         clearJob?.cancel()
         clearJob = null
+        lastCopiedSha256 = null
+        pendingClearDeadlineMs = 0L
+        backgroundClearCanceller?.invoke()
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return
         runCatching { cm.clearPrimaryClip() }
     }
@@ -70,6 +125,32 @@ class SensitiveClipboardManager(
 
     companion object {
         const val DEFAULT_CLEAR_DELAY_MS: Long = 30_000L
+        const val EXTRA_EXCLUDED_FROM_REMOTE_CLIPBOARD: String =
+            "com.android.systemui.IS_EXCLUDED_FROM_REMOTE_CLIPBOARD"
+
+        fun sha256Hex(text: String): String =
+            MessageDigest.getInstance("SHA-256")
+                .digest(text.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02X".format(it) }
+
+        fun shouldClearForegroundClipboard(
+            lastCopiedSha256: String?,
+            currentClipboardText: String?,
+        ): Boolean {
+            if (lastCopiedSha256 == null) return false
+            if (currentClipboardText == null) return true
+            return sha256Hex(currentClipboardText) == lastCopiedSha256
+        }
+
+        internal fun applyRemoteClipboardExclusion(description: ClipDescription): Boolean =
+            runCatching {
+                val method = ClipDescription::class.java.getMethod(
+                    "setExcludedFromRemoteClipboard",
+                    Boolean::class.javaPrimitiveType,
+                )
+                method.invoke(description, true)
+                true
+            }.getOrDefault(false)
     }
 }
 
@@ -113,16 +194,6 @@ enum class DiagnosticCategory {
     SECURITY,
 }
 
-/**
- * Bounded 512 KiB allowlisted ring buffer for user-previewable diagnostic exports.
- *
- * Security invariants:
- * - Only accepts explicitly allowlisted [DiagnosticCategory] tags.
- * - Scrubs any accidental secret patterns (`otpauth://`, `steamLoginSecure`, `Authorization: Bearer`,
- *   JWTs, `password=`, quoted secrets, `KPEX_`, or long high-entropy base64/hex substrings)
- *   before writing to memory.
- * - Strictly caps total retained UTF-8 bytes at [MAX_BUFFER_BYTES] (512 KiB).
- */
 class SanitizedDiagnosticLog(
     private val maxBytes: Int = MAX_BUFFER_BYTES,
     private val clockEpochMs: () -> Long = { System.currentTimeMillis() },

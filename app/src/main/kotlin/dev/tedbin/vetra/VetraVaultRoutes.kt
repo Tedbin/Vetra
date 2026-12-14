@@ -28,14 +28,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
+import dev.tedbin.vetra.core.designsystem.LocalVetraFaviconEnabled
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
+import dev.tedbin.vetra.core.model.CustomIconMeta
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.KdfPreset
+import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
 import dev.tedbin.vetra.core.navigation.EntryEditKey
 import dev.tedbin.vetra.core.navigation.RecycleBinKey
@@ -63,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Navigation 3 entries for the core Vault flow: Unlock, VaultList (with adaptive two-pane,
@@ -92,6 +96,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
     onBeforeLaunchExternalPicker: () -> Unit,
     onExternalPickerLaunchFailed: () -> Unit,
 ) {
+    val activeVaultGroupRef = AtomicReference<Pair<VaultHandle, String?>?>(null)
     entry<UnlockKey> {
         val live = liveState.value
         VaultUnlockScreen(
@@ -102,6 +107,9 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             isUnlocking = live.isUnlocking,
             errorMessage = live.unlockError,
             hasBiometricSlot = live.hasBiometricSlot,
+            hardwareTier = live.hardwareTier,
+            biometricInvalidated = live.biometricInvalidated,
+            keyfileNeedsReselect = live.keyfileNeedsReselect,
             isScreenRecordingActive = live.isScreenRecordingActive,
             onUnlockWithPassword = onUnlockWithPassword,
             onUnlockWithBiometric = onUnlockWithBiometric,
@@ -127,6 +135,11 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             onPersistMutation = persistMutation,
             onVerifyMasterPassword = controller::verifyActiveMasterPassword,
         )
+        LaunchedEffect(handle, listState.selectedGroupUuid, listState.groups) {
+            activeVaultGroupRef.set(
+                handle to resolveActiveNonRecycleBinGroupUuid(listState.selectedGroupUuid, listState.groups),
+            )
+        }
         val groupTreeActions = remember(listEvents, backStack) {
             GroupTreeActions(
                 onUpdateGroupPolicy = { uuid, policy ->
@@ -144,6 +157,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
         }
         CompositionLocalProvider(
             LocalVetraAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current,
+            LocalVetraFaviconEnabled provides (live.prefs.allowOnlineFaviconFetch || live.prefs.faviconFetchEnabled),
             LocalGroupTreeActions provides groupTreeActions,
         ) {
             VaultAdaptivePaneLayout(
@@ -182,6 +196,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                         initialSortOrder = resolveVaultSortOrder(live.prefs.vaultSortOrder),
                         initialGroupMode = resolveVaultGroupMode(live.prefs.vaultGroupMode),
                         initialListDensity = resolveVaultListDensity(live.prefs.vaultListDensity),
+                        initialShowQuickCopyActions = live.prefs.showListQuickCopy,
                         onSortOrderChanged = { m5Callbacks.onVaultListPrefsChanged(it.name, null, null) },
                         onGroupModeChanged = { m5Callbacks.onVaultListPrefsChanged(null, it.name, null) },
                         onListDensityChanged = { m5Callbacks.onVaultListPrefsChanged(null, null, it.name) },
@@ -289,7 +304,10 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                 backStack.removeAt(backStack.lastIndex)
             }
         }
-        CompositionLocalProvider(LocalVetraAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current) {
+        CompositionLocalProvider(
+            LocalVetraAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current,
+            LocalVetraFaviconEnabled provides (live.prefs.allowOnlineFaviconFetch || live.prefs.faviconFetchEnabled),
+        ) {
             EntryDetailScreen(
                 state = detailState,
                 isScreenRecordingActive = live.isScreenRecordingActive,
@@ -319,9 +337,11 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
         )
         var existing by remember(handle, key.entryUuid) { mutableStateOf<EntryDetail?>(null) }
         var groups by remember(handle) { mutableStateOf<List<GroupSummary>>(emptyList()) }
+        var customIcons by remember(handle) { mutableStateOf<List<CustomIconMeta>>(emptyList()) }
         LaunchedEffect(handle, key.entryUuid) {
             withContext(Dispatchers.IO) {
                 groups = runCatching { handle.listGroups() }.getOrDefault(emptyList())
+                customIcons = runCatching { handle.listCustomIcons() }.getOrDefault(emptyList())
                 existing = key.entryUuid?.let { uuid ->
                     runCatching { handle.getEntryDetail(uuid) }.getOrNull()
                 }
@@ -335,10 +355,13 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
         val defaultKind = key.initialKindName?.let { name ->
             EntryKind.entries.firstOrNull { it.name == name }
         } ?: EntryKind.Login
-        val resolvedGroupUuid = key.groupUuid
-            ?: existing?.summary?.groupUuid
-            ?: groups.firstOrNull { !it.isRecycleBin }?.uuid
-            ?: ""
+        val inheritedGroupUuid = activeVaultGroupRef.get()?.takeIf { it.first === handle }?.second
+        val resolvedGroupUuid = resolveEntryEditGroupUuid(
+            explicitGroupUuid = key.groupUuid,
+            existingEntryGroupUuid = existing?.summary?.groupUuid,
+            activeBrowsedGroupUuid = if (key.entryUuid == null) inheritedGroupUuid else null,
+            groups = groups,
+        )
         EntryEditScreen(
             existingEntryUuid = key.entryUuid,
             defaultGroupUuid = resolvedGroupUuid,
@@ -351,6 +374,39 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             onCancelClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
             onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
             onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
+            availableCustomIcons = customIcons,
+            onAttachDocumentPhoto = key.entryUuid?.let { entryUuid ->
+                {
+                    onBeforeLaunchExternalPicker()
+                    runCatching { onAddAttachment(entryUuid) }
+                        .onFailure { onExternalPickerLaunchFailed() }
+                }
+            },
         )
     }
+}
+
+internal fun resolveActiveNonRecycleBinGroupUuid(
+    selectedGroupUuid: String?,
+    groups: List<GroupSummary>,
+): String? {
+    val selected = selectedGroupUuid?.takeIf { it.isNotBlank() } ?: return null
+    val match = groups.firstOrNull { it.uuid == selected } ?: return null
+    return if (match.isRecycleBin) null else match.uuid
+}
+
+internal fun resolveEntryEditGroupUuid(
+    explicitGroupUuid: String?,
+    existingEntryGroupUuid: String?,
+    activeBrowsedGroupUuid: String?,
+    groups: List<GroupSummary>,
+): String {
+    val validNonBin = groups.filter { !it.isRecycleBin }.map { it.uuid }.toSet()
+    val explicit = explicitGroupUuid?.takeIf { it.isNotBlank() }
+    if (explicit != null) return explicit
+    val existing = existingEntryGroupUuid?.takeIf { it.isNotBlank() }
+    if (existing != null) return existing
+    val inherited = activeBrowsedGroupUuid?.takeIf { it.isNotBlank() && (validNonBin.isEmpty() || it in validNonBin) }
+    if (inherited != null) return inherited
+    return groups.firstOrNull { !it.isRecycleBin }?.uuid ?: ""
 }

@@ -97,6 +97,7 @@ data class SettingsUiState(
     val autofillExcludedPackages: Set<String> = emptySet(),
     val immediateFlushEnabled: Boolean = false,
     val recycleBinRetentionDays: Int = VetraSecurityPreferences.DEFAULT_RECYCLE_BIN_RETENTION_DAYS,
+    val autoBackupPolicy: AutoBackupSchedulePolicy = AutoBackupSchedulePolicy(),
     val dockTabIds: List<String> = VetraSecurityPreferences.DEFAULT_DOCK_TAB_IDS,
     val catppuccinFlavor: VetraCatppuccinFlavor? = null,
     val seedColor: VetraSeedColor? = null,
@@ -175,6 +176,8 @@ fun SettingsScreen(
     onOpenDedup: () -> Unit,
     onOpenWalRecovery: () -> Unit,
     onImportCsv: (CsvImportFormat) -> Unit = {},
+    onImportBitwardenJson: () -> Unit = {}, onImportOtpauthMigrationUri: (String) -> Unit = {}, onImportStratumJson: () -> Unit = {},
+    onAutoBackupPolicyChanged: (AutoBackupSchedulePolicy) -> Unit = {}, onRunAutoBackupNow: () -> Unit = {},
     onExportStandardKdbx: () -> Unit,
     onSwitchVaultFile: () -> Unit,
     onSelectRecentVault: (String) -> Unit = {},
@@ -198,6 +201,7 @@ fun SettingsScreen(
     var showDockSheet by remember { mutableStateOf(false) }
     var showAutofillRulesSheet by remember { mutableStateOf(false) }
     var showCsvImportSheet by remember { mutableStateOf(false) }
+    var showAutoBackupSheet by remember { mutableStateOf(false) }
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
     var showDiagnosticPreview by remember { mutableStateOf(false) }
     val diagnosticSizeLabel = remember(state.diagnosticSizeBytes) { formatDiagnosticSizeSummary(state.diagnosticSizeBytes) }
@@ -251,7 +255,8 @@ fun SettingsScreen(
         SettingsSearchEntry("wal", stringResource(R.string.settings_wal_recovery), stringResource(R.string.settings_wal_recovery_desc), listOf("wal", "recovery", "恢复", "灾难"), VetraIcons.Security, onOpenWalRecovery),
         SettingsSearchEntry("export", stringResource(R.string.settings_export_kdbx), stringResource(R.string.settings_export_kdbx_desc), listOf("export", "kdbx", "backup", "导出", "备份"), VetraActionIcons.Upload, onExportStandardKdbx),
         SettingsSearchEntry("switch_vault", stringResource(R.string.settings_switch_vault), stringResource(R.string.settings_switch_vault_desc), listOf("vault", "switch", "切换", "密码库"), VetraIcons.Folder, onSwitchVaultFile),
-        SettingsSearchEntry("csv_import", stringResource(R.string.settings_csv_import_title), stringResource(R.string.settings_csv_import_sheet_desc), listOf("csv", "import", "导入"), VetraActionIcons.Upload) { if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) showCsvImportSheet = true },
+        SettingsSearchEntry("csv_import", stringResource(R.string.settings_csv_import_title), stringResource(R.string.settings_lossless_import_desc), listOf("csv", "json", "bitwarden", "stratum", "otpauth", "import", "导入"), VetraActionIcons.Upload) { if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) showCsvImportSheet = true },
+        SettingsSearchEntry("auto_backup", stringResource(R.string.settings_auto_backup_title), stringResource(R.string.settings_auto_backup_desc), listOf("backup", "schedule", "auto", "定时", "自动备份", "滚存"), VetraIcons.Security) { showAutoBackupSheet = true },
         SettingsSearchEntry("onboarding", stringResource(R.string.m5_t4_settings_rerun_onboarding_title), stringResource(R.string.m5_t4_settings_rerun_onboarding_desc), listOf("onboarding", "wizard", "preset", "向导", "初始化", "预设"), VetraExtraIcons.AutoAwesome, onRerunOnboarding),
         SettingsSearchEntry("diagnostics", stringResource(R.string.settings_diagnostics_title, diagnosticSizeLabel), stringResource(R.string.settings_about_line), listOf("log", "bug", "diagnostic", "日志", "诊断"), VetraActionIcons.BugReport) { showDiagnosticsSheet = true },
     )
@@ -318,7 +323,7 @@ fun SettingsScreen(
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        VetraSegmentedCard(0, 9) {
+                        VetraSegmentedCard(0, 10) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 VetraIconBadge(icon = VetraIcons.Vault)
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -333,18 +338,19 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        VetraSegmentedCard(1, 9, onClick = onOpenRecycleBin) { VetraSettingsActionRow(VetraActionIcons.Delete, stringResource(R.string.m5_t4_settings_recycle_bin_title), stringResource(R.string.m5_t4_settings_recycle_bin_desc, state.recycleBinRetentionDays)) }
-                        VetraSegmentedCard(2, 9) {
+                        VetraSegmentedCard(1, 10, onClick = onOpenRecycleBin) { VetraSettingsActionRow(VetraActionIcons.Delete, stringResource(R.string.m5_t4_settings_recycle_bin_title), stringResource(R.string.m5_t4_settings_recycle_bin_desc, state.recycleBinRetentionDays)) }
+                        VetraSegmentedCard(2, 10) {
                             VetraSettingsActionRow(VetraExtraIcons.FlashOn, stringResource(R.string.m5_t4_settings_immediate_flush_title), stringResource(R.string.m5_t4_settings_immediate_flush_desc), trailing = { Switch(checked = state.immediateFlushEnabled, onCheckedChange = onImmediateFlushChanged) })
                         }
-                        VetraSegmentedCard(3, 9, onClick = onOpenSteamGuard) { VetraSettingsActionRow(VetraIcons.Authenticator, stringResource(R.string.settings_steam_guard), stringResource(R.string.settings_steam_guard_desc)) }
-                        VetraSegmentedCard(4, 9, onClick = onOpenDedup) { VetraSettingsActionRow(VetraActionIcons.Sync, stringResource(R.string.settings_dedup), stringResource(R.string.settings_dedup_desc)) }
-                        VetraSegmentedCard(5, 9, onClick = onOpenWalRecovery) { VetraSettingsActionRow(VetraIcons.Security, stringResource(R.string.settings_wal_recovery), stringResource(R.string.settings_wal_recovery_desc)) }
-                        VetraSegmentedCard(6, 9, onClick = onExportStandardKdbx) { VetraSettingsActionRow(VetraActionIcons.Upload, stringResource(R.string.settings_export_kdbx), stringResource(R.string.settings_export_kdbx_desc)) }
-                        VetraSegmentedCard(7, 9, onClick = onSwitchVaultFile) { VetraSettingsActionRow(VetraIcons.Folder, stringResource(R.string.settings_switch_vault), stringResource(R.string.settings_switch_vault_desc)) }
-                        VetraSegmentedCard(8, 9, onClick = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) ({ showCsvImportSheet = true }) else null) {
+                        VetraSegmentedCard(3, 10, onClick = onOpenSteamGuard) { VetraSettingsActionRow(VetraIcons.Authenticator, stringResource(R.string.settings_steam_guard), stringResource(R.string.settings_steam_guard_desc)) }
+                        VetraSegmentedCard(4, 10, onClick = onOpenDedup) { VetraSettingsActionRow(VetraActionIcons.Sync, stringResource(R.string.settings_dedup), stringResource(R.string.settings_dedup_desc)) }
+                        VetraSegmentedCard(5, 10, onClick = onOpenWalRecovery) { VetraSettingsActionRow(VetraIcons.Security, stringResource(R.string.settings_wal_recovery), stringResource(R.string.settings_wal_recovery_desc)) }
+                        VetraSegmentedCard(6, 10, onClick = onExportStandardKdbx) { VetraSettingsActionRow(VetraActionIcons.Upload, stringResource(R.string.settings_export_kdbx), stringResource(R.string.settings_export_kdbx_desc)) }
+                        VetraSegmentedCard(7, 10, onClick = onSwitchVaultFile) { VetraSettingsActionRow(VetraIcons.Folder, stringResource(R.string.settings_switch_vault), stringResource(R.string.settings_switch_vault_desc)) }
+                        VetraSegmentedCard(8, 10, onClick = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) ({ showCsvImportSheet = true }) else null) {
                             VetraSettingsActionRow(VetraActionIcons.Upload, stringResource(R.string.settings_csv_import_title), stringResource(R.string.settings_csv_import_sheet_desc))
                         }
+                        VetraSegmentedCard(9, 10, onClick = { showAutoBackupSheet = true }) { VetraSettingsActionRow(VetraIcons.Security, stringResource(R.string.settings_auto_backup_title), stringResource(R.string.settings_auto_backup_desc)) }
                     }
 
                     VetraSectionHeader(stringResource(R.string.settings_section_diagnostics))
@@ -375,12 +381,10 @@ fun SettingsScreen(
         }
     }
     if (showCsvImportSheet) {
-        VetraSheet(onDismissRequest = { showCsvImportSheet = false }) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingsCsvImportRow(enabled = !state.isReadOnlyLegacyKdbx3 && !state.isBusy) { fmt -> showCsvImportSheet = false; onImportCsv(fmt) }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
+        SettingsImportCenterSheet(!state.isReadOnlyLegacyKdbx3 && !state.isBusy, onImportCsv, onImportBitwardenJson, onImportOtpauthMigrationUri, onImportStratumJson) { showCsvImportSheet = false }
+    }
+    if (showAutoBackupSheet) {
+        SettingsAutoBackupSheet(state.autoBackupPolicy, !state.isBusy, onAutoBackupPolicyChanged, onRunAutoBackupNow) { showAutoBackupSheet = false }
     }
     if (showDiagnosticsSheet) {
         VetraSheet(onDismissRequest = { showDiagnosticsSheet = false }) {
