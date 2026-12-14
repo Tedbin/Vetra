@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,9 +64,9 @@ fun Modifier.vetraGlassBackground(glassState: VetraGlassState): Modifier =
     this.hazeSource(glassState.hazeState)
 
 /**
- * Subtle radial ambient backdrop paired with lock-screen ambient LiquidGlass containers
- * (e.g. Unlock hero card and Appearance preview). Adapts glow intensity down on OLED
- * pure-black themes and falls back to flat opaque background in solid high-contrast mode.
+ * Plan 1 "Crystalline Vault" top low-saturation cool-cyan dual-glow ambient backdrop.
+ * Glows are anchored strictly to the top hero region and fade smoothly into the base
+ * background (or `#000000` in OLED pure-black mode) across the mid-lower viewport.
  */
 @Composable
 fun VetraAmbientBackdrop(
@@ -83,36 +85,62 @@ fun VetraAmbientBackdrop(
     val isDark = scheme.background.luminance() < 0.5f
     val oledPureBlack = LocalVetraOledPureBlack.current || policy.isOledPureBlack
     val primaryAlpha = when {
-        oledPureBlack -> 0.06f
+        oledPureBlack -> 0.09f
         isDark -> 0.14f
-        else -> 0.12f
+        else -> 0.11f
     }
-    val tertiaryAlpha = when {
-        oledPureBlack -> 0.04f
-        isDark -> 0.10f
-        else -> 0.08f
+    val secondaryAlpha = when {
+        oledPureBlack -> 0.06f
+        isDark -> 0.09f
+        else -> 0.07f
     }
     val glowPrimary = scheme.primary.copy(alpha = primaryAlpha)
-    val glowTertiary = scheme.tertiary.copy(alpha = tertiaryAlpha)
+    val glowSecondary = scheme.tertiary.copy(alpha = secondaryAlpha)
+    val baseBackground = scheme.background
     Box(
         modifier = modifier
-            .background(scheme.background)
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(glowPrimary, Color.Transparent),
-                    center = Offset(260f, 180f),
-                    radius = 900f,
-                ),
-            )
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(glowTertiary, Color.Transparent),
-                    center = Offset(900f, 1600f),
-                    radius = 1000f,
-                ),
-            ),
+            .background(baseBackground)
+            .drawBehind {
+                val width = size.width.coerceAtLeast(1f)
+                val height = size.height.coerceAtLeast(1f)
+                val primaryRadius = (width * 0.78f).coerceAtLeast(1f)
+                val secondaryRadius = (width * 0.68f).coerceAtLeast(1f)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glowPrimary, Color.Transparent),
+                        center = Offset(width * 0.24f, height * 0.08f),
+                        radius = primaryRadius,
+                    ),
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glowSecondary, Color.Transparent),
+                        center = Offset(width * 0.80f, height * 0.14f),
+                        radius = secondaryRadius,
+                    ),
+                )
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.36f to Color.Transparent,
+                            0.62f to baseBackground,
+                            1.0f to baseBackground,
+                        ),
+                    ),
+                )
+            },
         content = content,
     )
+}
+
+/**
+ * Edge accent bias for OLED pure-black `0.5dp` fine stroke on floating chrome bars.
+ */
+private enum class OledEdgeBias {
+    UNIFORM,
+    TOP_EDGE,
+    BOTTOM_EDGE,
 }
 
 /**
@@ -130,10 +158,36 @@ fun VetraGlassCard(
     role: VetraGlassSurfaceRole = VetraGlassSurfaceRole.LOCK_AMBIENT,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    VetraGlassCardInternal(
+        glassState = glassState,
+        glassEnabled = glassEnabled,
+        modifier = modifier,
+        shape = shape,
+        contentPadding = contentPadding,
+        role = role,
+        oledEdgeBias = OledEdgeBias.UNIFORM,
+        content = content,
+    )
+}
+
+@Composable
+private fun VetraGlassCardInternal(
+    glassState: VetraGlassState,
+    glassEnabled: Boolean,
+    modifier: Modifier,
+    shape: RoundedCornerShape,
+    contentPadding: Dp,
+    role: VetraGlassSurfaceRole,
+    oledEdgeBias: OledEdgeBias,
+    content: @Composable BoxScope.() -> Unit,
+) {
     val policy = LocalVetraVisualPolicy.current
     val effectiveGlass = glassEnabled && policy.isGlassAllowedFor(role)
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
+    val oledPureBlack = LocalVetraOledPureBlack.current || policy.isOledPureBlack
+    val oledChromeBorder = LocalVetraExtendedColors.current.oledChromeBorder
+
     if (effectiveGlass) {
         val tintAlpha = VetraGlassContrastPolicy.glassTintAlpha(
             isDark = isDark,
@@ -144,11 +198,13 @@ fun VetraGlassCard(
         } else {
             Color.White.copy(alpha = tintAlpha)
         }
-        val highlightBorder = if (isDark) {
-            Color.White.copy(alpha = 0.22f)
-        } else {
-            Color.White.copy(alpha = 0.62f)
-        }
+        val borderWidth = if (oledPureBlack) 0.5.dp else 0.75.dp
+        val borderBrush = resolveGlassBorderBrush(
+            isDark = isDark,
+            oledPureBlack = oledPureBlack,
+            oledBorderColor = oledChromeBorder,
+            oledEdgeBias = oledEdgeBias,
+        )
         Box(
             modifier = modifier
                 .clip(shape)
@@ -159,7 +215,7 @@ fun VetraGlassCard(
                         shape(shape)
                     },
                 )
-                .border(0.75.dp, highlightBorder, shape)
+                .border(borderWidth, borderBrush, shape)
                 .padding(contentPadding),
             content = content,
         )
@@ -178,23 +234,53 @@ fun VetraGlassCard(
             Box(modifier = Modifier.padding(contentPadding), content = content)
         }
     } else {
+        val solidBorder = when {
+            policy.isSolidSurfaceForced -> BorderStroke(1.dp, scheme.outline)
+            oledPureBlack -> BorderStroke(
+                width = 0.5.dp,
+                brush = resolveGlassBorderBrush(
+                    isDark = true,
+                    oledPureBlack = true,
+                    oledBorderColor = oledChromeBorder,
+                    oledEdgeBias = oledEdgeBias,
+                ),
+            )
+            else -> BorderStroke(1.dp, scheme.outlineVariant)
+        }
         Surface(
             modifier = modifier,
             shape = shape,
             color = scheme.surfaceContainerHigh,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (policy.isSolidSurfaceForced) scheme.outline else scheme.outlineVariant,
-            ),
-            tonalElevation = if (policy.isSolidSurfaceForced) 0.dp else 2.dp,
+            border = solidBorder,
+            tonalElevation = if (policy.isSolidSurfaceForced || oledPureBlack) 0.dp else 2.dp,
         ) {
             Box(modifier = Modifier.padding(contentPadding), content = content)
         }
     }
 }
 
+private fun resolveGlassBorderBrush(
+    isDark: Boolean,
+    oledPureBlack: Boolean,
+    oledBorderColor: Color,
+    oledEdgeBias: OledEdgeBias,
+): Brush {
+    if (!oledPureBlack) {
+        val solidColor = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.62f)
+        return Brush.verticalGradient(listOf(solidColor, solidColor))
+    }
+    val edgeStrong = oledBorderColor.copy(alpha = 0.92f)
+    val edgeSoft = oledBorderColor.copy(alpha = 0.42f)
+    return when (oledEdgeBias) {
+        OledEdgeBias.TOP_EDGE -> Brush.verticalGradient(listOf(edgeStrong, edgeSoft))
+        OledEdgeBias.BOTTOM_EDGE -> Brush.verticalGradient(listOf(edgeSoft, edgeStrong))
+        OledEdgeBias.UNIFORM -> Brush.verticalGradient(listOf(edgeStrong, edgeStrong))
+    }
+}
+
 /**
- * Floating LiquidGlass top bar container for scrolled chrome.
+ * Floating LiquidGlass top bar container for scrolled chrome with `0.5dp` bottom-biased
+ * fine hairline border in OLED pure-black mode.
  */
 @Composable
 fun VetraGlassTopBar(
@@ -202,14 +288,16 @@ fun VetraGlassTopBar(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    VetraGlassCard(
+    VetraGlassCardInternal(
         glassState = glassState,
+        glassEnabled = LocalVetraVisualPolicy.current.isGlassAllowed,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp),
         shape = RoundedCornerShape(24.dp),
         contentPadding = 10.dp,
         role = VetraGlassSurfaceRole.FLOATING_CHROME,
+        oledEdgeBias = OledEdgeBias.BOTTOM_EDGE,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -221,7 +309,8 @@ fun VetraGlassTopBar(
 }
 
 /**
- * Floating capsule LiquidGlass bottom navigation bar for Compact (< 600dp) layouts.
+ * Floating capsule LiquidGlass bottom navigation bar for Compact (< 600dp) layouts
+ * with `0.5dp` top-biased fine hairline border in OLED pure-black mode.
  */
 @Composable
 fun VetraGlassBottomBar(
@@ -229,14 +318,16 @@ fun VetraGlassBottomBar(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    VetraGlassCard(
+    VetraGlassCardInternal(
         glassState = glassState,
+        glassEnabled = LocalVetraVisualPolicy.current.isGlassAllowed,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         shape = RoundedCornerShape(28.dp),
         contentPadding = 8.dp,
         role = VetraGlassSurfaceRole.FLOATING_CHROME,
+        oledEdgeBias = OledEdgeBias.TOP_EDGE,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -261,6 +352,8 @@ fun VetraGlassFab(
 ) {
     val policy = LocalVetraVisualPolicy.current
     val effectiveGlass = policy.isGlassAllowedFor(VetraGlassSurfaceRole.FLOATING_CHROME)
+    val oledPureBlack = LocalVetraOledPureBlack.current || policy.isOledPureBlack
+    val oledChromeBorder = LocalVetraExtendedColors.current.oledChromeBorder
     val scheme = MaterialTheme.colorScheme
     val shape = CircleShape
     Surface(
@@ -269,14 +362,19 @@ fun VetraGlassFab(
         color = if (effectiveGlass) scheme.primaryContainer.copy(alpha = 0.92f) else scheme.primaryContainer,
         contentColor = scheme.onPrimaryContainer,
         border = BorderStroke(
-            width = if (effectiveGlass) 0.75.dp else 1.dp,
+            width = when {
+                oledPureBlack && !policy.isSolidSurfaceForced -> 0.5.dp
+                effectiveGlass -> 0.75.dp
+                else -> 1.dp
+            },
             color = when {
-                effectiveGlass -> Color.White.copy(alpha = 0.32f)
                 policy.isSolidSurfaceForced -> scheme.outline
+                oledPureBlack -> oledChromeBorder
+                effectiveGlass -> Color.White.copy(alpha = 0.32f)
                 else -> scheme.outlineVariant
             },
         ),
-        shadowElevation = 6.dp,
+        shadowElevation = if (oledPureBlack) 0.dp else 6.dp,
         modifier = modifier.then(
             if (effectiveGlass) {
                 Modifier.clip(shape).hazeGlass(
@@ -335,7 +433,7 @@ fun VetraSheet(
         scrimColor = Color.Black.copy(alpha = scrimAlpha),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
-        androidx.compose.foundation.layout.Column(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()

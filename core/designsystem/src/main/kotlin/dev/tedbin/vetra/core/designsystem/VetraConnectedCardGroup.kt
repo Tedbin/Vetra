@@ -39,10 +39,10 @@ data class VetraSurfaceTokens(
 
 /**
  * Unified Material 3 Expressive (M3E) layout and surface tokens for connected card groups,
- * 8dp horizontal list margins, elevated modal sheets, and high-contrast light/dark/OLED borders.
+ * 16dp horizontal list margins, elevated modal sheets, and high-contrast light/dark/OLED borders.
  */
 object VetraM3eTokens {
-    val ListHorizontalPadding: Dp = 8.dp
+    val ListHorizontalPadding: Dp = 16.dp
     val ConnectedCardSpacing: Dp = 2.dp
     val ConnectedCardOuterRadius: Dp = 24.dp
     val ConnectedCardInnerRadius: Dp = 4.dp
@@ -58,6 +58,17 @@ object VetraM3eTokens {
         modalCard = colorScheme.surfaceContainerHighest,
         highContrastOutline = colorScheme.outline,
     )
+
+    fun resolveCardBorderStroke(
+        highContrast: Boolean,
+        oledPureBlack: Boolean,
+        outlineColor: Color,
+        oledBorderColor: Color = VetraOledTokens.oledBorderLow,
+    ): BorderStroke? = when {
+        highContrast -> BorderStroke(1.dp, outlineColor)
+        oledPureBlack -> BorderStroke(VetraOledTokens.oledBorderWidth, oledBorderColor)
+        else -> null
+    }
 
     @Composable
     fun listCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerLow
@@ -75,15 +86,27 @@ object VetraM3eTokens {
     fun cardBorderStroke(
         highContrast: Boolean = LocalVetraVisualPolicy.current.isHighContrastEnabled,
         oledPureBlack: Boolean = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack,
-    ): BorderStroke? = when {
-        highContrast -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        oledPureBlack -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
-        else -> null
-    }
+    ): BorderStroke? = resolveCardBorderStroke(
+        highContrast = highContrast,
+        oledPureBlack = oledPureBlack,
+        outlineColor = MaterialTheme.colorScheme.outline,
+        oledBorderColor = LocalVetraExtendedColors.current.oledCardBorder,
+    )
+
+    @Composable
+    fun chromeBorderStroke(
+        highContrast: Boolean = LocalVetraVisualPolicy.current.isHighContrastEnabled,
+        oledPureBlack: Boolean = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack,
+    ): BorderStroke? = resolveCardBorderStroke(
+        highContrast = highContrast,
+        oledPureBlack = oledPureBlack,
+        outlineColor = MaterialTheme.colorScheme.outline,
+        oledBorderColor = LocalVetraExtendedColors.current.oledChromeBorder,
+    )
 }
 
 /**
- * Reusable M3E group section header aligned with the 8dp connected-list margin grid.
+ * Reusable M3E group section header aligned with the connected-list margin grid.
  */
 @Composable
 fun VetraConnectedGroupHeader(
@@ -111,7 +134,7 @@ fun VetraConnectedGroupHeader(
 }
 
 /**
- * M3E connected filled card group container with unified `8.dp` horizontal list margin,
+ * M3E connected filled card group container with unified `16.dp` horizontal list margin,
  * optional expressive header, and tight `2.dp` vertical seams between child cards.
  */
 @Composable
@@ -145,7 +168,7 @@ fun VetraConnectedCardGroup(
 
 /**
  * Single M3E filled connected card with position-aware corners (`24.dp` outer / `4.dp` inner),
- * zero tonal washout on OLED pure black, and adaptive high-contrast border.
+ * zero tonal washout on OLED pure black, and adaptive `0.5.dp #222B2B` OLED / high-contrast border.
  */
 @Composable
 fun VetraConnectedCard(

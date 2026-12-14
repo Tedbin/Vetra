@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +49,7 @@ import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
@@ -128,7 +127,6 @@ fun VaultListScreen(
     val walletFilteredEntries = remember(state.entries, walletFilterActive, walletSubFilter) {
         filterVaultEntriesForWallet(state.entries, walletFilterActive, walletSubFilter)
     }
-
     val sortedEntries = remember(walletFilteredEntries, sortOrder) {
         when (sortOrder) {
             VaultSortOrder.TITLE_ASC -> walletFilteredEntries.sortedWith(
@@ -142,11 +140,9 @@ fun VaultListScreen(
             VaultSortOrder.DOMAIN -> walletFilteredEntries.sortedBy { extractEntryDomain(it).lowercase() }
         }
     }
-
     val groupedSections = remember(sortedEntries, groupMode) {
         if (groupMode == VaultGroupMode.BY_KIND) sortedEntries.groupBy { it.kind }.toList() else emptyList()
     }
-
     val smartStackedSlots = remember(sortedEntries, expandedDomains, groupMode, state.isRecycleBinSelected, state.searchQuery) {
         buildSmartStackedItems(
             entries = sortedEntries,
@@ -154,7 +150,6 @@ fun VaultListScreen(
             enableStacking = groupMode == VaultGroupMode.NONE && !state.isRecycleBinSelected && state.searchQuery.isBlank(),
         )
     }
-
     val alphabetLetters = remember(sortedEntries, sortOrder) {
         if ((sortOrder == VaultSortOrder.TITLE_ASC || sortOrder == VaultSortOrder.TITLE_DESC) && sortedEntries.size >= 8) {
             sortedEntries.map { entryAlphabetBucket(it.title) }.distinct()
@@ -171,8 +166,7 @@ fun VaultListScreen(
                 val isAtTop = index == 0 && offset < 24
                 val scrollingUp = index < prevIndex || (index == prevIndex && offset < prevOffset - 12)
                 val scrollingDown = index > prevIndex || (index == prevIndex && offset > prevOffset + 12)
-                if (isAtTop || scrollingUp) onFabExpandedChange(true)
-                else if (scrollingDown) onFabExpandedChange(false)
+                if (isAtTop || scrollingUp) onFabExpandedChange(true) else if (scrollingDown) onFabExpandedChange(false)
                 prevIndex = index
                 prevOffset = offset
             }
@@ -184,11 +178,7 @@ fun VaultListScreen(
     val pullToSearchConnection = remember(listState, isSearchExpanded, pullThresholdPx) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (!isSearchExpanded &&
-                    listState.firstVisibleItemIndex == 0 &&
-                    listState.firstVisibleItemScrollOffset == 0 &&
-                    available.y > 0f
-                ) {
+                if (!isSearchExpanded && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 && available.y > 0f) {
                     pullAccumulatedPx = PullToSearchPhysics.applyDamping(pullAccumulatedPx, available.y, pullThresholdPx)
                     if (pullAccumulatedPx >= pullThresholdPx) {
                         pullAccumulatedPx = 0f
@@ -205,9 +195,7 @@ fun VaultListScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = VetraM3eTokens.ListHorizontalPadding, vertical = 8.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = VetraM3eTokens.ListHorizontalPadding, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -222,9 +210,7 @@ fun VaultListScreen(
                 }
                 VetraSearchableGlassTopBar(
                     glassState = glassState,
-                    title = activeGroupName ?: stringResource(
-                        if (state.isReadOnlyLegacyKdbx3) R.string.vault_title_readonly else R.string.vault_title,
-                    ),
+                    title = activeGroupName ?: stringResource(if (state.isReadOnlyLegacyKdbx3) R.string.vault_title_readonly else R.string.vault_title),
                     badgeCount = sortedEntries.size,
                     searchQuery = state.searchQuery,
                     isSearchExpanded = isSearchExpanded,
@@ -249,19 +235,11 @@ fun VaultListScreen(
                 )
             }
 
+            VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.detail_screen_recording_warning))
             VaultPullToSearchIndicator(progress = pullProgress)
 
             if (state.isLegacyKdbx3 || state.isReadOnlyLegacyKdbx3) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(stringResource(R.string.vault_upgrade_kdbx3_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                        Button(onClick = onUpgradeKdbx3Click) { Text(stringResource(R.string.vault_upgrade_kdbx3_action)) }
-                    }
-                }
+                VaultKdbx3UpgradeBanner(onUpgradeClick = onUpgradeKdbx3Click)
             }
 
             VaultFilterChipsSection(
@@ -368,10 +346,7 @@ fun VaultListScreen(
                     selectedUuids = emptySet()
                 },
                 onMoveClick = { showBatchMoveDialog = true },
-                onTagClick = {
-                    batchTagInput = ""
-                    showBatchTagDialog = true
-                },
+                onTagClick = { batchTagInput = ""; showBatchTagDialog = true },
                 onDeleteClick = {
                     haptics.reject()
                     onEvent(VaultListEvent.ClearBatchDeleteAuthError)

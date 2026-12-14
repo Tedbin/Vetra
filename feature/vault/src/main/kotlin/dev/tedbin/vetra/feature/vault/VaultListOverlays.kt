@@ -35,6 +35,8 @@ import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
@@ -88,10 +90,7 @@ internal fun VaultBatchDialogs(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 groups.filter { !it.isRecycleBin }.forEach { grp ->
                     OutlinedButton(
-                        onClick = {
-                            haptics.confirm()
-                            onMoveToGroup(grp.uuid)
-                        },
+                        onClick = { haptics.confirm(); onMoveToGroup(grp.uuid) },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(grp.name) }
                 }
@@ -107,10 +106,7 @@ internal fun VaultBatchDialogs(
             confirmButton = {
                 Button(
                     enabled = batchTagInput.isNotBlank() && selectedUuids.isNotEmpty(),
-                    onClick = {
-                        haptics.confirm()
-                        onAddTag(batchTagInput.trim())
-                    },
+                    onClick = { haptics.confirm(); onAddTag(batchTagInput.trim()) },
                 ) { Text(stringResource(R.string.group_save)) }
             },
             dismissButton = {
@@ -150,6 +146,7 @@ internal fun VaultEntriesListBody(
     onAlphabetLetterSelected: (Char) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reducedMotion = isVetraReducedMotionEnabled
     Box(modifier = modifier.fillMaxWidth()) {
         LazyColumn(
             state = listState,
@@ -188,6 +185,7 @@ internal fun VaultEntriesListBody(
                                 onEntryClick = onEntryClick, onEvent = onEvent,
                                 onRequestPermanentDelete = onRequestPermanentDelete,
                                 onCopySensitive = onCopySensitive, onCopiedSnackbar = onCopiedSnackbar,
+                                cardModifier = if (reducedMotion) Modifier else Modifier.animateItem(placementSpec = VetraMotionTokens.bouncySpring()),
                             )
                         }
                         is VaultListSlot.DomainStack -> {
@@ -203,6 +201,7 @@ internal fun VaultEntriesListBody(
                                     isExpanded = slot.isExpanded,
                                     position = headerPos,
                                     onToggleExpand = { onToggleDomainExpand(slot.domain) },
+                                    modifier = if (reducedMotion) Modifier else Modifier.animateItem(placementSpec = VetraMotionTokens.bouncySpring()),
                                 )
                             }
                             if (slot.isExpanded) {
@@ -214,6 +213,7 @@ internal fun VaultEntriesListBody(
                                         onEntryClick = onEntryClick, onEvent = onEvent,
                                         onRequestPermanentDelete = onRequestPermanentDelete,
                                         onCopySensitive = onCopySensitive, onCopiedSnackbar = onCopiedSnackbar,
+                                        cardModifier = if (reducedMotion) Modifier else Modifier.animateItem(placementSpec = VetraMotionTokens.bouncySpring()),
                                     )
                                 }
                             }
@@ -249,6 +249,7 @@ internal fun VaultEntryRowItem(
     onRequestPermanentDelete: (EntrySummary) -> Unit,
     onCopySensitive: (label: String, secret: String) -> Unit,
     onCopiedSnackbar: () -> Unit,
+    cardModifier: Modifier = Modifier,
 ) {
     val haptics = rememberVetraHaptics()
     val isSelected = entry.uuid in selectedUuids
@@ -295,6 +296,7 @@ internal fun VaultEntryRowItem(
             else onEvent(VaultListEvent.SwipeTrashEntry(entry.uuid, entry.title))
         },
         onRestoreClick = { onEvent(VaultListEvent.RestoreEntry(entry.uuid)) },
+        cardModifier = cardModifier,
     )
 }
 
@@ -332,10 +334,7 @@ internal fun VaultFilterChipsSection(
         )
         FilterChip(
             selected = state.favoritesOnly,
-            onClick = {
-                haptics.segmentTick()
-                onEvent(VaultListEvent.ToggleFavoritesOnly(!state.favoritesOnly))
-            },
+            onClick = { haptics.segmentTick(); onEvent(VaultListEvent.ToggleFavoritesOnly(!state.favoritesOnly)) },
             label = { Text(stringResource(R.string.vault_filter_favorites), maxLines = 1, softWrap = false) },
         )
         FilterChip(
@@ -343,8 +342,7 @@ internal fun VaultFilterChipsSection(
             onClick = {
                 haptics.segmentTick()
                 onWalletFilterChanged(false)
-                val next = if (state.selectedKind == EntryKind.Login) null else EntryKind.Login
-                onEvent(VaultListEvent.SelectKind(next))
+                onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.Login) null else EntryKind.Login))
             },
             label = { Text(stringResource(R.string.vault_kind_login), maxLines = 1, softWrap = false) },
         )
@@ -366,8 +364,7 @@ internal fun VaultFilterChipsSection(
             onClick = {
                 haptics.segmentTick()
                 onWalletFilterChanged(false)
-                val next = if (state.selectedKind == EntryKind.SecureNote) null else EntryKind.SecureNote
-                onEvent(VaultListEvent.SelectKind(next))
+                onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.SecureNote) null else EntryKind.SecureNote))
             },
             label = { Text(stringResource(R.string.vault_kind_note), maxLines = 1, softWrap = false) },
         )
@@ -376,8 +373,7 @@ internal fun VaultFilterChipsSection(
             onClick = {
                 haptics.segmentTick()
                 onWalletFilterChanged(false)
-                val next = if (state.selectedKind == EntryKind.Passkey) null else EntryKind.Passkey
-                onEvent(VaultListEvent.SelectKind(next))
+                onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.Passkey) null else EntryKind.Passkey))
             },
             label = { Text(stringResource(R.string.vault_kind_passkey), maxLines = 1, softWrap = false) },
         )
@@ -392,13 +388,7 @@ internal fun VaultFilterChipsSection(
                 selected = walletSubFilter == VaultWalletSubFilter.BANK_CARD,
                 onClick = {
                     haptics.segmentTick()
-                    onWalletSubFilterChanged(
-                        if (walletSubFilter == VaultWalletSubFilter.BANK_CARD) {
-                            VaultWalletSubFilter.ALL_WALLET
-                        } else {
-                            VaultWalletSubFilter.BANK_CARD
-                        },
-                    )
+                    onWalletSubFilterChanged(if (walletSubFilter == VaultWalletSubFilter.BANK_CARD) VaultWalletSubFilter.ALL_WALLET else VaultWalletSubFilter.BANK_CARD)
                 },
                 label = { Text(stringResource(R.string.vault_kind_card), maxLines = 1, softWrap = false) },
             )
@@ -406,13 +396,7 @@ internal fun VaultFilterChipsSection(
                 selected = walletSubFilter == VaultWalletSubFilter.IDENTITY_DOC,
                 onClick = {
                     haptics.segmentTick()
-                    onWalletSubFilterChanged(
-                        if (walletSubFilter == VaultWalletSubFilter.IDENTITY_DOC) {
-                            VaultWalletSubFilter.ALL_WALLET
-                        } else {
-                            VaultWalletSubFilter.IDENTITY_DOC
-                        },
-                    )
+                    onWalletSubFilterChanged(if (walletSubFilter == VaultWalletSubFilter.IDENTITY_DOC) VaultWalletSubFilter.ALL_WALLET else VaultWalletSubFilter.IDENTITY_DOC)
                 },
                 label = { Text(stringResource(R.string.vault_kind_identity), maxLines = 1, softWrap = false) },
             )
@@ -426,20 +410,14 @@ internal fun VaultFilterChipsSection(
         ) {
             FilterChip(
                 selected = state.selectedTag == null,
-                onClick = {
-                    haptics.segmentTick()
-                    onEvent(VaultListEvent.SelectTag(null))
-                },
+                onClick = { haptics.segmentTick(); onEvent(VaultListEvent.SelectTag(null)) },
                 leadingIcon = { Icon(VetraExtraIcons.Tag, contentDescription = null, modifier = Modifier.size(15.dp)) },
                 label = { Text(stringResource(R.string.vault_tag_all)) },
             )
             state.availableTags.forEach { tag ->
                 FilterChip(
                     selected = state.selectedTag.equals(tag, ignoreCase = true),
-                    onClick = {
-                        haptics.segmentTick()
-                        onEvent(VaultListEvent.SelectTag(if (state.selectedTag == tag) null else tag))
-                    },
+                    onClick = { haptics.segmentTick(); onEvent(VaultListEvent.SelectTag(if (state.selectedTag == tag) null else tag)) },
                     label = { Text("#$tag") },
                 )
             }

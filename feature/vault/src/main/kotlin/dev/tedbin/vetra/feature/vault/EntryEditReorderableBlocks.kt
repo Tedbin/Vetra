@@ -1,5 +1,10 @@
 package dev.tedbin.vetra.feature.vault
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -8,21 +13,16 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -37,32 +37,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
-import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private val DRAG_UNIFIED_CORNER_RADIUS = 20.dp
+private const val NON_DRAGGING_DIM_ALPHA = 0.78f
 
 /**
  * Automatically brings focused form inputs into view above the software keyboard.
@@ -93,7 +89,8 @@ internal fun EntryContentBlock.labelRes(): Int = when (this) {
 
 /**
  * M3E connected card stream with continuous multi-slot long-press drag reordering
- * (`key(block)` + `rememberUpdatedState` + `.pointerInput(block)`) and a11y move up/down buttons.
+ * (`key(block)` + `rememberUpdatedState` + `.pointerInput(block)`), animated 20dp
+ * unified drag corners, non-dragging dim focus (`0.78f`), drag handle, and >=48dp a11y controls.
  */
 @Composable
 internal fun EntryEditReorderableBlocksList(
@@ -105,6 +102,8 @@ internal fun EntryEditReorderableBlocksList(
     blockContent: @Composable ColumnScope.(EntryContentBlock) -> Unit,
 ) {
     val haptics = rememberVetraHaptics()
+    val reducedMotion = isVetraReducedMotionEnabled
+    val animDuration = if (reducedMotion) 0 else 180
     val blockHeights = remember { mutableStateMapOf<EntryContentBlock, Float>() }
     var draggingBlock by remember { mutableStateOf<EntryContentBlock?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
@@ -112,11 +111,13 @@ internal fun EntryEditReorderableBlocksList(
     val currentVisibleBlocks by rememberUpdatedState(visibleBlocks)
     val currentOnReorderVisible by rememberUpdatedState(onReorderVisible)
     val currentEnabled by rememberUpdatedState(enabled)
+    val isAnyDragging = draggingBlock != null
+    val canReorder = visibleBlocks.size > 1
 
     VetraConnectedCardGroup(
         title = stringResource(R.string.edit_blocks_section_title),
         headerTrailing = {
-            if (visibleBlocks.size > 1) {
+            if (canReorder) {
                 Text(
                     text = stringResource(R.string.edit_blocks_reorder_hint),
                     style = MaterialTheme.typography.labelSmall,
@@ -125,32 +126,74 @@ internal fun EntryEditReorderableBlocksList(
             }
         },
         horizontalPadding = 0.dp,
+        itemSpacing = VetraM3eTokens.ConnectedCardSpacing,
     ) {
         visibleBlocks.forEachIndexed { index, block ->
             key(block) {
                 val isDragging = draggingBlock == block
-                val cardPosition = if (isDragging) {
-                    ConnectedCardPosition.Single
+                val cardPosition = ConnectedCardPosition.fromIndex(index = index, count = visibleBlocks.size)
+                val targetTopRadius = when {
+                    isDragging -> DRAG_UNIFIED_CORNER_RADIUS
+                    cardPosition == ConnectedCardPosition.Single || cardPosition == ConnectedCardPosition.First ->
+                        VetraM3eTokens.ConnectedCardOuterRadius
+                    else -> VetraM3eTokens.ConnectedCardInnerRadius
+                }
+                val targetBottomRadius = when {
+                    isDragging -> DRAG_UNIFIED_CORNER_RADIUS
+                    cardPosition == ConnectedCardPosition.Single || cardPosition == ConnectedCardPosition.Last ->
+                        VetraM3eTokens.ConnectedCardOuterRadius
+                    else -> VetraM3eTokens.ConnectedCardInnerRadius
+                }
+                val topRadius by animateDpAsState(targetTopRadius, tween(animDuration), label = "dragTopRadius")
+                val bottomRadius by animateDpAsState(targetBottomRadius, tween(animDuration), label = "dragBottomRadius")
+                val cardAlpha by animateFloatAsState(
+                    targetValue = if (isAnyDragging && !isDragging) NON_DRAGGING_DIM_ALPHA else 1f,
+                    animationSpec = tween(animDuration),
+                    label = "dragDimAlpha",
+                )
+                val dragScale by animateFloatAsState(
+                    targetValue = if (isDragging && !reducedMotion) 1.015f else 1f,
+                    animationSpec = tween(animDuration),
+                    label = "dragScale",
+                )
+                val dragElevation by animateDpAsState(
+                    targetValue = if (isDragging) 14.dp else 0.dp,
+                    animationSpec = tween(animDuration),
+                    label = "dragElevation",
+                )
+                val cardShape = RoundedCornerShape(
+                    topStart = topRadius,
+                    topEnd = topRadius,
+                    bottomStart = bottomRadius,
+                    bottomEnd = bottomRadius,
+                )
+                val cardBorder = if (isDragging) {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
                 } else {
-                    ConnectedCardPosition.fromIndex(index = index, count = visibleBlocks.size)
+                    VetraM3eTokens.cardBorderStroke()
                 }
 
-                VetraConnectedCard(
-                    position = cardPosition,
-                    containerColor = if (isDragging) {
+                Surface(
+                    shape = cardShape,
+                    color = if (isDragging) {
                         MaterialTheme.colorScheme.surfaceContainerHighest
                     } else {
                         VetraM3eTokens.listCardContainerColor()
                     },
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = dragElevation,
+                    border = cardBorder,
                     modifier = Modifier
+                        .fillMaxWidth()
                         .zIndex(if (isDragging) 1f else 0f)
                         .onSizeChanged { size -> blockHeights[block] = size.height.toFloat() }
                         .graphicsLayer {
+                            alpha = cardAlpha
+                            scaleX = dragScale
+                            scaleY = dragScale
                             if (isDragging) {
                                 translationY = dragOffsetY
-                                scaleX = 1.015f
-                                scaleY = 1.015f
-                                shadowElevation = 12.dp.toPx()
                             }
                         }
                         .pointerInput(block) {
@@ -159,7 +202,7 @@ internal fun EntryEditReorderableBlocksList(
                                     if (!currentEnabled || currentVisibleBlocks.size < 2) return@detectDragGesturesAfterLongPress
                                     draggingBlock = block
                                     dragOffsetY = 0f
-                                    haptics.segmentTick()
+                                    haptics.longPress()
                                 },
                                 onDragEnd = {
                                     draggingBlock = null
@@ -197,14 +240,17 @@ internal fun EntryEditReorderableBlocksList(
                                 },
                             )
                         },
-                    contentPadding = PaddingValues(14.dp),
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(PaddingValues(14.dp)),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         EntryEditBlockHeader(
                             title = stringResource(block.labelRes()),
+                            showDragHandle = canReorder && enabled,
+                            isDragging = isDragging,
                             canMoveUp = enabled && index > 0,
                             canMoveDown = enabled && index < visibleBlocks.lastIndex,
                             onMoveUp = {
@@ -227,6 +273,8 @@ internal fun EntryEditReorderableBlocksList(
 @Composable
 private fun EntryEditBlockHeader(
     title: String,
+    showDragHandle: Boolean,
+    isDragging: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
@@ -234,9 +282,15 @@ private fun EntryEditBlockHeader(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (showDragHandle) {
+            EntryBlockDragHandle(
+                tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                contentDescription = stringResource(R.string.edit_blocks_reorder_hint),
+            )
+        }
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
@@ -248,23 +302,21 @@ private fun EntryEditBlockHeader(
             IconButton(
                 onClick = onMoveUp,
                 enabled = canMoveUp,
-                modifier = Modifier.size(32.dp),
             ) {
                 Icon(
                     imageVector = VetraExtraIcons.ExpandLess,
                     contentDescription = stringResource(R.string.edit_block_move_up),
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
             IconButton(
                 onClick = onMoveDown,
                 enabled = canMoveDown,
-                modifier = Modifier.size(32.dp),
             ) {
                 Icon(
                     imageVector = VetraExtraIcons.ExpandMore,
                     contentDescription = stringResource(R.string.edit_block_move_down),
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -272,178 +324,22 @@ private fun EntryEditBlockHeader(
 }
 
 @Composable
-internal fun EntryEditAddContentBar(
-    hasAddableBlocks: Boolean,
-    enabled: Boolean,
-    onClickAddContent: () -> Unit,
+private fun EntryBlockDragHandle(
+    tint: Color,
+    contentDescription: String,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth(),
+    Canvas(
+        modifier = Modifier
+            .size(width = 16.dp, height = 20.dp)
+            .semantics { this.contentDescription = contentDescription },
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            FilledTonalButton(
-                enabled = enabled && hasAddableBlocks,
-                onClick = onClickAddContent,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(
-                    imageVector = VetraIcons.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(
-                        if (hasAddableBlocks) R.string.edit_add_content_action else R.string.edit_add_content_all_added,
-                    ),
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun EntryEditAddContentSheet(
-    addableBlocks: List<EntryContentBlock>,
-    onSelectBlock: (EntryContentBlock) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.edit_add_content_sheet_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
-            if (addableBlocks.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.edit_add_content_all_added),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 16.dp),
-                )
-            } else {
-                VetraConnectedCardGroup(horizontalPadding = 0.dp) {
-                    addableBlocks.forEachIndexed { idx, block ->
-                        VetraConnectedCard(
-                            index = idx,
-                            count = addableBlocks.size,
-                            onClick = {
-                                onSelectBlock(block)
-                                onDismiss()
-                            },
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(block.labelRes()),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
-                                Icon(
-                                    imageVector = VetraIcons.Add,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun EntryTotpQrInputRow(
-    totpState: TextFieldState,
-    errorText: String? = null,
-    enabled: Boolean,
-    isScreenRecordingActive: Boolean,
-    onOpenScanner: () -> Unit,
-) {
-    val focus = LocalFocusManager.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        VetraSecurePasswordField(
-            state = totpState,
-            label = stringResource(R.string.edit_totp_label),
-            errorText = errorText,
-            enabled = enabled,
-            isScreenRecordingActive = isScreenRecordingActive,
-            imeAction = ImeAction.Next,
-            onKeyboardAction = { focus.moveFocus(FocusDirection.Down) },
-            revealLabel = stringResource(R.string.detail_reveal),
-            hideLabel = stringResource(R.string.detail_hide),
-            modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
-        )
-        FilledTonalIconButton(enabled = enabled, onClick = onOpenScanner) {
-            Icon(
-                imageVector = VetraIcons.QrCode,
-                contentDescription = stringResource(R.string.edit_scan_qr),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun EntryEditTopBar(
-    isEditing: Boolean,
-    isSaving: Boolean,
-    isLoadingExisting: Boolean,
-    onCancel: () -> Unit,
-    onSave: () -> Unit,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilledTonalIconButton(enabled = !isSaving, onClick = onCancel) {
-                Icon(VetraIcons.Close, contentDescription = stringResource(R.string.edit_cancel))
-            }
-            Text(
-                text = stringResource(if (isEditing) R.string.edit_edit_entry else R.string.edit_new_entry),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-            Button(enabled = !isSaving && !isLoadingExisting, onClick = onSave) {
-                Text(stringResource(R.string.edit_save))
-            }
+        val radius = 1.6.dp.toPx()
+        val colLeft = size.width * 0.32f
+        val colRight = size.width * 0.68f
+        val rows = floatArrayOf(size.height * 0.2f, size.height * 0.5f, size.height * 0.8f)
+        rows.forEach { y ->
+            drawCircle(color = tint, radius = radius, center = Offset(colLeft, y))
+            drawCircle(color = tint, radius = radius, center = Offset(colRight, y))
         }
     }
 }

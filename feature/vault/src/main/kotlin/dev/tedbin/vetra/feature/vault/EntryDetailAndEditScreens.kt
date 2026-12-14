@@ -6,8 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -15,7 +13,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -39,11 +36,11 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EntryDetailScreen(
     state: EntryDetailUiState,
@@ -107,27 +104,33 @@ fun EntryDetailScreen(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            EntryDetailTopBar(
-                title = detail?.summary?.title.orEmpty(),
-                showActions = detail != null && !state.isReadOnlyLegacyKdbx3,
-                isFavorite = detail?.summary?.isFavorite == true,
-                isInRecycleBin = state.isInRecycleBin,
-                isBusy = state.isBusy,
-                onBackClick = onBackClick,
-                onToggleFavorite = {
-                    haptics.confirm()
-                    onEvent(EntryDetailEvent.ToggleFavorite)
-                },
-                onEditClick = { detail?.let { onEditClick(it.summary.uuid) } },
-                onDeleteClick = {
-                    haptics.reject()
-                    if (state.isInRecycleBin) {
-                        showPermanentDeleteDialog = true
-                    } else {
-                        onEvent(EntryDetailEvent.TrashWithUndo)
-                    }
-                },
-            )
+            Column {
+                EntryDetailTopBar(
+                    title = detail?.summary?.title.orEmpty(),
+                    showActions = detail != null && !state.isReadOnlyLegacyKdbx3,
+                    isFavorite = detail?.summary?.isFavorite == true,
+                    isInRecycleBin = state.isInRecycleBin,
+                    isBusy = state.isBusy,
+                    onBackClick = onBackClick,
+                    onToggleFavorite = {
+                        haptics.confirm()
+                        onEvent(EntryDetailEvent.ToggleFavorite)
+                    },
+                    onEditClick = { detail?.let { onEditClick(it.summary.uuid) } },
+                    onDeleteClick = {
+                        haptics.reject()
+                        if (state.isInRecycleBin) {
+                            showPermanentDeleteDialog = true
+                        } else {
+                            onEvent(EntryDetailEvent.TrashWithUndo)
+                        }
+                    },
+                )
+                VetraScreenRecordingBanner(
+                    visible = isScreenRecordingActive,
+                    message = stringResource(R.string.detail_screen_recording_warning),
+                )
+            }
         },
         snackbarHost = {
             SnackbarHost(
@@ -164,15 +167,6 @@ fun EntryDetailScreen(
                 .padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.SectionVerticalSpacing),
         ) {
-            if (isScreenRecordingActive) {
-                Box(modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
-                    VaultBannerCard(
-                        text = stringResource(R.string.detail_screen_recording_warning),
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                }
-            }
             state.statusMessage?.let { msg ->
                 Box(modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
                     VaultBannerCard(
@@ -207,7 +201,7 @@ fun EntryDetailScreen(
             val groupName = state.groups.firstOrNull { it.uuid == detail.summary.groupUuid }?.name
                 ?: stringResource(R.string.vault_group_root)
             Box(modifier = heroModifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
-                EntryDetailHeroCard(
+                EntryDetailLightweightHeroCard(
                     detail = detail,
                     groupName = groupName,
                     isBusy = state.isBusy,
@@ -361,15 +355,6 @@ fun EntryDetailScreen(
                             onShowQr = { activeQrPayload = it },
                         )
                     }
-                }
-            }
-
-            if (detail.summary.tags.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding + 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    detail.summary.tags.forEach { tag -> AssistChip(onClick = {}, label = { Text("#$tag") }) }
                 }
             }
 

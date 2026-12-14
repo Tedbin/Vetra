@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,12 +34,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
-import dev.tedbin.vetra.core.designsystem.rememberHighlightedPassword
+import dev.tedbin.vetra.core.designsystem.rememberGroupedHighlightedPassword
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.session.PassphraseGeneratorConfig
 import dev.tedbin.vetra.core.session.PasswordGenerator
@@ -128,10 +134,14 @@ internal fun EntryPasswordGeneratorDialog(
                     targetState.setTextAndPlaceCursorAtEnd(String(generatedChars))
                     onDismiss()
                 },
+                modifier = Modifier.heightIn(min = 48.dp),
             ) { Text(stringResource(R.string.gen_apply_action)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.edit_cancel)) }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(stringResource(R.string.edit_cancel)) }
         },
     ) {
         Column(
@@ -141,12 +151,12 @@ internal fun EntryPasswordGeneratorDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = mode == DialogGeneratorMode.RANDOM,
-                    onClick = { mode = DialogGeneratorMode.RANDOM; regenerate() },
+                    onClick = { haptics.segmentTick(); mode = DialogGeneratorMode.RANDOM; regenerate() },
                     label = { Text(stringResource(R.string.gen_mode_random)) },
                 )
                 FilterChip(
                     selected = mode == DialogGeneratorMode.PASSPHRASE,
-                    onClick = { mode = DialogGeneratorMode.PASSPHRASE; regenerate() },
+                    onClick = { haptics.segmentTick(); mode = DialogGeneratorMode.PASSPHRASE; regenerate() },
                     label = { Text(stringResource(R.string.gen_mode_passphrase)) },
                 )
             }
@@ -154,6 +164,7 @@ internal fun EntryPasswordGeneratorDialog(
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = VetraM3eTokens.cardBorderStroke(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -161,18 +172,19 @@ internal fun EntryPasswordGeneratorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (isScreenRecordingActive) {
-                        Text(
-                            text = "••••••••••••••••",
-                            style = VetraSecretTypography.passwordMono,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Text(
-                            text = rememberHighlightedPassword(String(generatedChars)),
-                            style = VetraSecretTypography.passwordMono,
-                            modifier = Modifier.weight(1f),
-                        )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        if (isScreenRecordingActive) {
+                            VetraMaskedSecretBox(
+                                modifier = Modifier.weight(1f),
+                                maskText = "••••••••••••••••",
+                            )
+                        } else {
+                            Text(
+                                text = rememberGroupedHighlightedPassword(String(generatedChars)),
+                                style = VetraSecretTypography.passwordMono,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                     IconButton(onClick = { haptics.segmentTick(); regenerate() }) {
                         Icon(

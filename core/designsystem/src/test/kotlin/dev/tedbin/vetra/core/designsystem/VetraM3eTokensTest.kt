@@ -1,13 +1,18 @@
 package dev.tedbin.vetra.core.designsystem
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.max
+import kotlin.math.min
 
 class VetraM3eTokensTest {
 
@@ -46,7 +51,7 @@ class VetraM3eTokensTest {
 
     @Test
     fun m3eLayoutTokensMatchDesignSpec() {
-        assertEquals(8.dp, VetraM3eTokens.ListHorizontalPadding)
+        assertEquals(16.dp, VetraM3eTokens.ListHorizontalPadding)
         assertEquals(2.dp, VetraM3eTokens.ConnectedCardSpacing)
         assertEquals(24.dp, VetraM3eTokens.ConnectedCardOuterRadius)
         assertEquals(4.dp, VetraM3eTokens.ConnectedCardInnerRadius)
@@ -65,6 +70,10 @@ class VetraM3eTokensTest {
             assertEquals(Color.Black, scheme.surface)
             assertEquals(Color.Black, scheme.surfaceDim)
             assertEquals(Color.Black, scheme.scrim)
+            assertEquals(Color(0xFF0D1111), scheme.surfaceContainerLow)
+            assertEquals(Color(0xFF151B1B), scheme.surfaceContainer)
+            assertEquals(Color(0xFF1E2626), scheme.surfaceContainerHigh)
+            assertEquals(Color(0xFF273131), scheme.surfaceContainerHighest)
 
             val tierLuminances = listOf(
                 scheme.surfaceContainerLowest.luminance(),
@@ -86,6 +95,112 @@ class VetraM3eTokensTest {
             assertTrue(tokens.listCard.luminance() < tokens.modalSurface.luminance())
             assertTrue(tokens.modalSurface.luminance() < tokens.modalCard.luminance())
         }
+    }
+
+    @Test
+    fun oledCardBorderAppliesHalfDpCoolTealHairline() {
+        assertEquals(Color(0xFF222B2B), oledBorderLow)
+        assertEquals(Color(0xFF2A3636), oledBorderHigh)
+        assertEquals(0.5.dp, VetraOledTokens.oledBorderWidth)
+
+        val oledStroke = VetraM3eTokens.resolveCardBorderStroke(
+            highContrast = false,
+            oledPureBlack = true,
+            outlineColor = Color(0xFF7B8989),
+        )
+        assertEquals(BorderStroke(0.5.dp, Color(0xFF222B2B)), oledStroke)
+
+        val normalStroke = VetraM3eTokens.resolveCardBorderStroke(
+            highContrast = false,
+            oledPureBlack = false,
+            outlineColor = Color(0xFF7B8989),
+        )
+        assertNull(normalStroke)
+    }
+
+    @Test
+    fun extendedColorsExposeDiffAndOledBorderTokensWithWcagAaContrast() {
+        assertEquals(Color(0xFF146C2E), LightVetraExtendedColors.diffAdd)
+        assertEquals(Color(0xFFBA1A1A), LightVetraExtendedColors.diffDelete)
+        assertEquals(Color(0xFFB35C00), LightVetraExtendedColors.diffModify)
+        assertEquals(Color(0xFF222B2B), LightVetraExtendedColors.oledCardBorder)
+        assertEquals(Color(0xFF2A3636), LightVetraExtendedColors.oledChromeBorder)
+
+        assertEquals(Color(0xFF6DD58C), DarkVetraExtendedColors.diffAdd)
+        assertEquals(Color(0xFFFFB4AB), DarkVetraExtendedColors.diffDelete)
+        assertEquals(Color(0xFFFFB74D), DarkVetraExtendedColors.diffModify)
+        assertEquals(Color(0xFF222B2B), DarkVetraExtendedColors.oledCardBorder)
+        assertEquals(Color(0xFF2A3636), DarkVetraExtendedColors.oledChromeBorder)
+
+        val lightSurface = VetraTealLightScheme.surfaceContainerLow
+        val lightLowest = VetraTealLightScheme.surfaceContainerLowest
+        listOf(
+            LightVetraExtendedColors.passwordLetter,
+            LightVetraExtendedColors.passwordDigit,
+            LightVetraExtendedColors.passwordSymbol,
+            LightVetraExtendedColors.strengthWeak,
+            LightVetraExtendedColors.strengthGood,
+            LightVetraExtendedColors.strengthStrong,
+            LightVetraExtendedColors.diffAdd,
+            LightVetraExtendedColors.diffDelete,
+        ).forEach { fg ->
+            assertTrue("Expected Light WCAG AA >= 4.5 for $fg", contrastRatio(fg, lightSurface) >= 4.5)
+        }
+        assertTrue(contrastRatio(LightVetraExtendedColors.diffModify, lightLowest) >= 4.5)
+        assertTrue(contrastRatio(LightVetraExtendedColors.otpWarning, lightSurface) >= 4.0)
+        assertTrue(
+            contrastRatio(
+                LightVetraExtendedColors.hardwareBadgeContent,
+                LightVetraExtendedColors.hardwareBadgeContainer,
+            ) >= 4.5,
+        )
+
+        val oledSurface = VetraTealDarkScheme.withOledPureBlack().surfaceContainerLow
+        listOf(
+            DarkVetraExtendedColors.passwordLetter,
+            DarkVetraExtendedColors.passwordDigit,
+            DarkVetraExtendedColors.passwordSymbol,
+            DarkVetraExtendedColors.strengthWeak,
+            DarkVetraExtendedColors.strengthFair,
+            DarkVetraExtendedColors.strengthGood,
+            DarkVetraExtendedColors.strengthStrong,
+            DarkVetraExtendedColors.otpWarning,
+            DarkVetraExtendedColors.diffAdd,
+            DarkVetraExtendedColors.diffDelete,
+            DarkVetraExtendedColors.diffModify,
+        ).forEach { fg ->
+            assertTrue("Expected Dark/OLED WCAG AA >= 4.5 for $fg", contrastRatio(fg, oledSurface) >= 4.5)
+        }
+        assertTrue(
+            contrastRatio(
+                DarkVetraExtendedColors.hardwareBadgeContent,
+                DarkVetraExtendedColors.hardwareBadgeContainer,
+            ) >= 4.5,
+        )
+    }
+
+    @Test
+    fun groupedHighlightedPasswordAddsVisualFourCharGapsWithoutMutatingText() {
+        val raw = "Ab12!cD34@Ef"
+        val annotated = buildGroupedHighlightedPassword(raw, DarkVetraExtendedColors)
+        assertEquals(raw, annotated.text)
+        assertEquals(raw.length, annotated.spanStyles.size)
+
+        // Indices 3 ('2') and 7 ('4') get 4.sp visual gap; last index 11 does not
+        assertEquals(4.sp, annotated.spanStyles[3].item.letterSpacing)
+        assertEquals(4.sp, annotated.spanStyles[7].item.letterSpacing)
+        assertNotEquals(4.sp, annotated.spanStyles[11].item.letterSpacing)
+
+        // Digit, letter, symbol three-color highlighting
+        assertEquals(DarkVetraExtendedColors.passwordLetter, annotated.spanStyles[0].item.color)
+        assertEquals(DarkVetraExtendedColors.passwordDigit, annotated.spanStyles[2].item.color)
+        assertEquals(DarkVetraExtendedColors.passwordSymbol, annotated.spanStyles[4].item.color)
+
+        // Secret typography enforces tnum, zero
+        assertEquals("tnum, zero", VetraSecretTypography.otpHero.fontFeatureSettings)
+        assertEquals("tnum, zero", VetraSecretTypography.otpInline.fontFeatureSettings)
+        assertEquals("tnum, zero", VetraSecretTypography.passwordMono.fontFeatureSettings)
+        assertEquals("tnum, zero", VetraSecretTypography.cardNumberMono.fontFeatureSettings)
     }
 
     @Test
@@ -115,5 +230,11 @@ class VetraM3eTokensTest {
         )
         assertEquals(Color.Black, preview.background)
         assertTrue(preview.surfaceContainerHigh.luminance() > preview.background.luminance())
+    }
+
+    private fun contrastRatio(fg: Color, bg: Color): Double {
+        val l1 = max(fg.luminance().toDouble(), bg.luminance().toDouble())
+        val l2 = min(fg.luminance().toDouble(), bg.luminance().toDouble())
+        return (l1 + 0.05) / (l2 + 0.05)
     }
 }

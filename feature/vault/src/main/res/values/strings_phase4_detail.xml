@@ -2,4 +2,14 @@
 <resources>
     <string name="detail_passkey_storage_vault">Vault Passkey</string>
     <string name="detail_passkey_prf_supported">PRF Supported</string>
+    <string name="detail_password_index_grid_show">Character grid</string>
+    <string name="detail_password_index_grid_hide">Hide character grid</string>
+    <string name="detail_facet_state_verified">Signature verified</string>
+    <string name="detail_facet_state_mismatch">Signature mismatch</string>
+    <string name="detail_facet_state_not_installed">Not installed</string>
+    <string name="detail_facet_state_unsigned">Package only</string>
+    <string name="detail_facet_state_invalid">Invalid URI</string>
+    <string name="detail_facet_show_raw_uri">View raw URI</string>
+    <string name="detail_facet_hide_raw_uri">Hide raw URI</string>
+    <string name="detail_facet_copy_uri">Copy URI</string>
 </resources>

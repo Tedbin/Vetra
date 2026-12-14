@@ -31,6 +31,7 @@ import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.model.CustomFieldMeta
 import dev.tedbin.vetra.core.model.EntryDetail
@@ -153,9 +154,7 @@ internal fun EntryDetailCustomFieldsCard(
         )
     }
 
-    val extraFields = remember(detail, excludedKeys) {
-        filterVisibleDetailCustomFields(detail, excludedKeys)
-    }
+    val extraFields = remember(detail, excludedKeys) { filterVisibleDetailCustomFields(detail, excludedKeys) }
     if (extraFields.isEmpty()) return
 
     var expanded by remember(detail.summary.uuid) { mutableStateOf(true) }
@@ -182,18 +181,18 @@ internal fun EntryDetailCustomFieldsCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "${field.key} · ${stringResource(R.string.detail_protected_badge)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            VetraForceLtr {
-                                if (revealed != null) {
-                                    SelectionContainer {
-                                        Text(text = revealed, style = VetraSecretTypography.passwordMono)
-                                    }
-                                } else {
+                            when {
+                                isScreenRecordingActive -> VetraMaskedSecretBox(maskText = "••••••••••••")
+                                revealed != null -> VetraForceLtr {
+                                    SelectionContainer { Text(text = revealed, style = VetraSecretTypography.passwordMono) }
+                                }
+                                else -> VetraForceLtr {
                                     Text(text = "••••••••••••", style = VetraSecretTypography.passwordMono)
                                 }
                             }
@@ -208,20 +207,15 @@ internal fun EntryDetailCustomFieldsCard(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                        if (!isScreenRecordingActive && revealed != null && revealed.isNotEmpty()) {
-                            FilledTonalIconButton(
-                                onClick = { onShowQr(DetailQrPayload(field.key, revealed)) },
-                            ) {
+                        if (!isScreenRecordingActive && !revealed.isNullOrEmpty()) {
+                            FilledTonalIconButton(onClick = { onShowQr(DetailQrPayload(field.key, revealed)) }) {
                                 Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_show_qr), modifier = Modifier.size(18.dp))
                             }
                         }
                         FilledTonalIconButton(
                             onClick = {
-                                if (revealed != null) {
-                                    onCopyWithFeedback(field.key, revealed)
-                                } else {
-                                    onEvent(EntryDetailEvent.QuickCopyProtectedField(field.key, onCopyWithFeedback))
-                                }
+                                if (revealed != null) onCopyWithFeedback(field.key, revealed)
+                                else onEvent(EntryDetailEvent.QuickCopyProtectedField(field.key, onCopyWithFeedback))
                             },
                         ) {
                             Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy_field, field.key), modifier = Modifier.size(18.dp))
@@ -235,25 +229,15 @@ internal fun EntryDetailCustomFieldsCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = field.key,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            SelectionContainer {
-                                Text(text = plain, style = MaterialTheme.typography.bodyMedium)
-                            }
+                            Text(text = field.key, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            SelectionContainer { Text(text = plain, style = MaterialTheme.typography.bodyMedium) }
                         }
                         if (!isScreenRecordingActive && plain.isNotBlank()) {
-                            FilledTonalIconButton(
-                                onClick = { onShowQr(DetailQrPayload(field.key, plain)) },
-                            ) {
+                            FilledTonalIconButton(onClick = { onShowQr(DetailQrPayload(field.key, plain)) }) {
                                 Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_show_qr), modifier = Modifier.size(18.dp))
                             }
                         }
-                        FilledTonalIconButton(
-                            onClick = { onCopyWithFeedback(field.key, plain) },
-                        ) {
+                        FilledTonalIconButton(onClick = { onCopyWithFeedback(field.key, plain) }) {
                             Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy_field, field.key), modifier = Modifier.size(18.dp))
                         }
                     }

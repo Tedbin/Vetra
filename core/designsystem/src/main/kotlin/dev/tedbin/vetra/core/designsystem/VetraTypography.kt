@@ -11,6 +11,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /**
@@ -131,6 +132,36 @@ fun formatOtpCode(rawCode: String): String {
 }
 
 /**
+ * Pure helper applying three-color syntax highlighting and optional 4-char visual micro-spacing
+ * (`letterSpacing = groupGap` at every [groupSize]-th boundary) without mutating the underlying
+ * string, so copy/selection always yields the exact original password.
+ */
+fun buildGroupedHighlightedPassword(
+    password: String,
+    extended: VetraExtendedColors,
+    groupSize: Int = 4,
+    groupGap: TextUnit = 4.sp,
+): AnnotatedString = buildAnnotatedString {
+    val lastIndex = password.lastIndex
+    password.forEachIndexed { index, ch ->
+        val color = when {
+            ch.isDigit() -> extended.passwordDigit
+            ch.isLetter() -> extended.passwordLetter
+            else -> extended.passwordSymbol
+        }
+        val isGroupBoundary = groupSize > 0 && (index + 1) % groupSize == 0 && index < lastIndex
+        val style = if (isGroupBoundary) {
+            SpanStyle(color = color, letterSpacing = groupGap)
+        } else {
+            SpanStyle(color = color)
+        }
+        withStyle(style) {
+            append(ch)
+        }
+    }
+}
+
+/**
  * Highlights letters, digits, and symbols using WCAG AA (>= 4.5:1) colors from
  * [LocalVetraExtendedColors]. Computed ephemerally for display only; never persisted.
  */
@@ -138,17 +169,32 @@ fun formatOtpCode(rawCode: String): String {
 fun rememberHighlightedPassword(password: String): AnnotatedString {
     val extended = LocalVetraExtendedColors.current
     return remember(password, extended) {
-        buildAnnotatedString {
-            for (ch in password) {
-                val color = when {
-                    ch.isDigit() -> extended.passwordDigit
-                    ch.isLetter() -> extended.passwordLetter
-                    else -> extended.passwordSymbol
-                }
-                withStyle(SpanStyle(color = color)) {
-                    append(ch)
-                }
-            }
-        }
+        buildGroupedHighlightedPassword(
+            password = password,
+            extended = extended,
+            groupSize = 0,
+        )
+    }
+}
+
+/**
+ * Highlights letters, digits, and symbols and adds a visual 4-character micro-spacing rhythm
+ * (`4.sp` letter-spacing at every 4th character boundary) without inserting whitespace characters,
+ * preserving verbatim copy/selection text.
+ */
+@Composable
+fun rememberGroupedHighlightedPassword(
+    password: String,
+    groupSize: Int = 4,
+    groupGap: TextUnit = 4.sp,
+): AnnotatedString {
+    val extended = LocalVetraExtendedColors.current
+    return remember(password, extended, groupSize, groupGap) {
+        buildGroupedHighlightedPassword(
+            password = password,
+            extended = extended,
+            groupSize = groupSize,
+            groupGap = groupGap,
+        )
     }
 }

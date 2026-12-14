@@ -2,4 +2,14 @@
 <resources>
     <string name="detail_passkey_storage_vault">密码库通行密钥</string>
     <string name="detail_passkey_prf_supported">支持 PRF</string>
+    <string name="detail_password_index_grid_show">逐字抄录格</string>
+    <string name="detail_password_index_grid_hide">收起逐字抄录格</string>
+    <string name="detail_facet_state_verified">签名已验证</string>
+    <string name="detail_facet_state_mismatch">签名不匹配</string>
+    <string name="detail_facet_state_not_installed">未安装</string>
+    <string name="detail_facet_state_unsigned">仅包名绑定</string>
+    <string name="detail_facet_state_invalid">URI 无效</string>
+    <string name="detail_facet_show_raw_uri">查看原始 URI</string>
+    <string name="detail_facet_hide_raw_uri">收起原始 URI</string>
+    <string name="detail_facet_copy_uri">复制 URI</string>
 </resources>

@@ -30,15 +30,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
+import dev.tedbin.vetra.core.designsystem.VetraDiffKind
+import dev.tedbin.vetra.core.designsystem.VetraDiffRow
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
-import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.HistoryEntryDetail
@@ -85,6 +85,12 @@ internal fun formatHistoryTimelineTimestamp(
 }
 
 enum class HistoryDiffChangeType { ADDED, REMOVED, MODIFIED }
+
+private fun HistoryDiffChangeType.toVetraDiffKind(): VetraDiffKind = when (this) {
+    HistoryDiffChangeType.ADDED -> VetraDiffKind.ADDED
+    HistoryDiffChangeType.REMOVED -> VetraDiffKind.DELETED
+    HistoryDiffChangeType.MODIFIED -> VetraDiffKind.MODIFIED
+}
 
 @Immutable
 data class HistoryFieldDiff(
@@ -257,14 +263,20 @@ internal fun EntryHistoryTimelineSection(
                         Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
                             Text(
                                 text = stringResource(R.string.history_version_badge, versionNumber),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontFeatureSettings = "tnum, zero",
+                                ),
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                         Text(
                             text = formatHistoryTimelineTimestamp(ts),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum, zero",
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -313,8 +325,14 @@ internal fun EntryHistoryTimelineSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                diffs.forEach { diff -> HistoryFieldDiffRow(diff, effectiveReveal) }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                diffs.forEach { diff ->
+                                    HistoryFieldDiffRow(
+                                        diff = diff,
+                                        revealSensitive = effectiveReveal,
+                                        isScreenRecordingActive = isScreenRecordingActive,
+                                    )
+                                }
                             }
                         }
 
@@ -336,13 +354,11 @@ internal fun EntryHistoryTimelineSection(
 }
 
 @Composable
-private fun HistoryFieldDiffRow(diff: HistoryFieldDiff, revealSensitive: Boolean) {
-    val scheme = MaterialTheme.colorScheme
-    val (badgeText, badgeBg, badgeFg) = when (diff.changeType) {
-        HistoryDiffChangeType.ADDED -> Triple(stringResource(R.string.history_diff_added), scheme.primaryContainer, scheme.onPrimaryContainer)
-        HistoryDiffChangeType.REMOVED -> Triple(stringResource(R.string.history_diff_removed), scheme.errorContainer, scheme.onErrorContainer)
-        HistoryDiffChangeType.MODIFIED -> Triple(stringResource(R.string.history_diff_modified), scheme.tertiaryContainer, scheme.onTertiaryContainer)
-    }
+private fun HistoryFieldDiffRow(
+    diff: HistoryFieldDiff,
+    revealSensitive: Boolean,
+    isScreenRecordingActive: Boolean,
+) {
     val localizedLabel = when (diff.fieldKey) {
         "title" -> stringResource(R.string.history_diff_field_title)
         "username" -> stringResource(R.string.history_diff_field_username)
@@ -352,33 +368,17 @@ private fun HistoryFieldDiffRow(diff: HistoryFieldDiff, revealSensitive: Boolean
         "notes" -> stringResource(R.string.history_diff_field_notes)
         else -> diff.label
     }
-    val emptyText = stringResource(R.string.history_diff_empty_value)
-    val displayOld = when {
-        diff.oldValue == null -> emptyText
-        diff.isSensitive && !revealSensitive -> MASKED_SECRET_BULLETS
-        else -> diff.oldValue
-    }
-    val displayNew = when {
-        diff.newValue == null -> emptyText
-        diff.isSensitive && !revealSensitive -> MASKED_SECRET_BULLETS
-        else -> diff.newValue
-    }
-    val valueStyle = if (diff.isSensitive) VetraSecretTypography.passwordMono else MaterialTheme.typography.bodySmall
-
-    Surface(shape = RoundedCornerShape(10.dp), color = scheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(localizedLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                Surface(shape = RoundedCornerShape(6.dp), color = badgeBg) {
-                    Text(badgeText, style = MaterialTheme.typography.labelSmall, color = badgeFg, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                }
-            }
-            if (diff.oldValue != null) {
-                Text("- $displayOld", style = valueStyle.copy(textDecoration = TextDecoration.LineThrough), color = scheme.error)
-            }
-            if (diff.newValue != null) {
-                Text("+ $displayNew", style = valueStyle, color = scheme.primary)
-            }
-        }
-    }
+    VetraDiffRow(
+        fieldLabel = localizedLabel,
+        kind = diff.changeType.toVetraDiffKind(),
+        oldValue = diff.oldValue,
+        newValue = diff.newValue,
+        isSensitive = diff.isSensitive,
+        isScreenRecordingActive = isScreenRecordingActive,
+        initiallyRevealed = revealSensitive,
+        showInlineToggle = false,
+        revealLabel = stringResource(R.string.detail_reveal),
+        hideLabel = stringResource(R.string.detail_hide),
+        maskedPlaceholder = MASKED_SECRET_BULLETS,
+    )
 }

@@ -1,34 +1,11 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
-import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.model.CustomFieldMeta
 import dev.tedbin.vetra.core.model.EntryKind
 
@@ -322,125 +299,4 @@ internal val DetailVisibilityOffIcon: ImageVector by lazy {
             close()
         }
     }.build()
-}
-
-@Composable
-internal fun EntryDetailSpecialBlocksSection(
-    blocks: List<SpecialReadonlyBlock>,
-    revealedProtectedFields: Map<String, String>,
-    isScreenRecordingActive: Boolean,
-    onToggleRevealProtectedField: (String) -> Unit,
-    onQuickCopyProtectedField: (String) -> Unit,
-    onCopyPlain: (label: String, value: String) -> Unit,
-    onShowQr: (DetailQrPayload) -> Unit,
-) {
-    if (blocks.isEmpty()) return
-    var localRevealedKeys by remember(blocks) { mutableStateOf<Set<String>>(emptySet()) }
-
-    blocks.forEach { block ->
-        val headerTitle = when (block.kind) {
-            SpecialReadonlyKind.WIFI -> stringResource(R.string.detail_special_wifi)
-            SpecialReadonlyKind.SSH -> stringResource(R.string.detail_special_ssh)
-            SpecialReadonlyKind.GPG -> stringResource(R.string.detail_special_gpg)
-            SpecialReadonlyKind.AI_KEY -> stringResource(R.string.detail_special_ai_key)
-            SpecialReadonlyKind.BARCODE -> stringResource(R.string.detail_special_barcode)
-            SpecialReadonlyKind.STRUCTURED_JSON -> "${stringResource(R.string.detail_special_structured_json)} · ${block.sourceKey}"
-        }
-        val preferredFormat = if (block.kind == SpecialReadonlyKind.BARCODE) {
-            DetailCodeFormat.Code128
-        } else {
-            DetailCodeFormat.QrCode
-        }
-        VetraConnectedCardGroup(
-            title = headerTitle,
-            headerTrailing = {
-                Text(
-                    text = stringResource(R.string.detail_special_readonly_badge),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-        ) {
-            block.fields.forEachIndexed { index, field ->
-                val protectedKey = field.protectedVaultKey
-                val localKey = "${block.sourceKey}::${field.label}"
-                val isRevealed = when {
-                    isScreenRecordingActive -> false
-                    protectedKey != null -> revealedProtectedFields.containsKey(protectedKey)
-                    field.isSensitive -> localKey in localRevealedKeys
-                    else -> true
-                }
-                val displayValue = when {
-                    !isRevealed -> "••••••••••••"
-                    protectedKey != null -> revealedProtectedFields[protectedKey].orEmpty()
-                    else -> field.value.orEmpty()
-                }
-                VetraConnectedCard(index = index, count = block.fields.size) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = field.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (isRevealed) {
-                                SelectionContainer {
-                                    Text(
-                                        text = displayValue,
-                                        style = if (field.isSensitive) VetraSecretTypography.passwordMono else MaterialTheme.typography.bodyMedium,
-                                    )
-                                }
-                            } else {
-                                Text(text = displayValue, style = VetraSecretTypography.passwordMono)
-                            }
-                        }
-                        if (field.isSensitive) {
-                            FilledTonalIconButton(
-                                enabled = !isScreenRecordingActive,
-                                onClick = {
-                                    if (protectedKey != null) {
-                                        onToggleRevealProtectedField(protectedKey)
-                                    } else {
-                                        localRevealedKeys = if (localKey in localRevealedKeys) {
-                                            localRevealedKeys - localKey
-                                        } else {
-                                            localRevealedKeys + localKey
-                                        }
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = if (isRevealed) DetailVisibilityOffIcon else VetraActionIcons.Visibility,
-                                    contentDescription = stringResource(if (isRevealed) R.string.detail_hide else R.string.detail_reveal),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        if (!isScreenRecordingActive && isRevealed && displayValue.isNotBlank()) {
-                            FilledTonalIconButton(
-                                onClick = { onShowQr(DetailQrPayload(field.label, displayValue, preferredFormat)) },
-                            ) {
-                                Icon(VetraIcons.QrCode, contentDescription = stringResource(R.string.detail_show_qr), modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        FilledTonalIconButton(
-                            onClick = {
-                                if (protectedKey != null) {
-                                    onQuickCopyProtectedField(protectedKey)
-                                } else if (!field.value.isNullOrBlank()) {
-                                    onCopyPlain(field.label, field.value)
-                                }
-                            },
-                        ) {
-                            Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy_field, field.label), modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

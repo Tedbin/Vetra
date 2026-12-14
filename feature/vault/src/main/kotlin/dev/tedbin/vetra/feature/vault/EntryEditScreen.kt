@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +20,6 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -38,6 +38,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
+import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.CustomIconMeta
 import dev.tedbin.vetra.core.model.EntryDetail
@@ -82,12 +85,9 @@ fun EntryEditScreen(
         .equals(VaultTemplateContract.NOTE_FORMAT_MARKDOWN, ignoreCase = true)
     val initialBlockOrder = remember(formKey) { parseEntryBlockOrder(existingDetail?.plainField(VETRA_BLOCK_ORDER_KEY), initialKind) }
 
-    val (initialExtraUrls, initialAndroidApps) = remember(formKey) {
-        extractAndroidAppsAndExtraUrls(existingDetail?.customFields.orEmpty())
-    }
+    val (initialExtraUrls, initialAndroidApps) = remember(formKey) { extractAndroidAppsAndExtraUrls(existingDetail?.customFields.orEmpty()) }
     val mergedInitialUrls = remember(formKey) {
-        (initialUrl.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList() + initialExtraUrls)
-            .distinct().joinToString("\n")
+        (initialUrl.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList() + initialExtraUrls).distinct().joinToString("\n")
     }
     val initialAndroidAppsStr = remember(formKey) { initialAndroidApps.joinToString("\n") }
     val initialCustomExpiry = existingDetail?.summary?.takeIf { it.expires }?.expiryTimeEpochSec
@@ -250,9 +250,7 @@ fun EntryEditScreen(
         val protectedMap = LinkedHashMap<String, CharArray>()
         when {
             selectedKind == EntryKind.BankCard -> {
-                if (cardNumberState.text.isNotEmpty()) {
-                    protectedMap[VaultTemplateContract.CARD_NUMBER] = VaultTemplateContract.normalizeCardNumberDigits(cardNumberState.text).toCharArray()
-                }
+                if (cardNumberState.text.isNotEmpty()) protectedMap[VaultTemplateContract.CARD_NUMBER] = VaultTemplateContract.normalizeCardNumberDigits(cardNumberState.text).toCharArray()
                 if (cardCvvState.text.isNotEmpty()) protectedMap[VaultTemplateContract.CARD_CVV] = cardCvvState.text.toZeroizableCharArray()
                 if (cardPinState.text.isNotEmpty()) protectedMap[VaultTemplateContract.CARD_PIN] = cardPinState.text.toZeroizableCharArray()
             }
@@ -271,39 +269,12 @@ fun EntryEditScreen(
         val urlList = urlsMultiline.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
         val appPkgs = androidAppsMultiline.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
         plainMap.putAll(buildKp2aUrlCustomFields(extraUrls = urlList.drop(1), androidPackages = appPkgs))
-
-        when {
-            selectedKind == EntryKind.BankCard -> {
-                if (cardHolder.isNotBlank()) plainMap[VaultTemplateContract.CARD_HOLDER] = cardHolder.trim()
-                if (cardExpiry.isNotBlank()) plainMap[VaultTemplateContract.CARD_EXPIRY] = cardExpiry.trim()
-                if (cardBrand.isNotBlank()) plainMap[VaultTemplateContract.CARD_BRAND] = cardBrand.trim()
-                if (cardBank.isNotBlank()) plainMap[VaultTemplateContract.CARD_BANK] = cardBank.trim()
-                if (cardBilling.isNotBlank()) plainMap[VaultTemplateContract.CARD_BILLING_ADDRESS] = cardBilling.trim()
-            }
-            selectedKind == EntryKind.IdentityDoc -> {
-                if (docType.isNotBlank()) plainMap[VaultTemplateContract.DOC_TYPE] = docType.trim()
-                if (fullName.isNotBlank()) plainMap[VaultTemplateContract.DOC_FULL_NAME] = fullName.trim()
-                if (issuingCountry.isNotBlank()) plainMap[VaultTemplateContract.DOC_ISSUING_COUNTRY] = issuingCountry.trim()
-                if (issuingAuthority.isNotBlank()) plainMap[VaultTemplateContract.DOC_ISSUING_AUTHORITY] = issuingAuthority.trim()
-                if (issueDate.isNotBlank()) plainMap[VaultTemplateContract.DOC_ISSUE_DATE] = issueDate.trim()
-                if (docExpiryDate.isNotBlank()) plainMap[VaultTemplateContract.DOC_EXPIRY_DATE] = docExpiryDate.trim()
-                if (birthDate.isNotBlank()) plainMap[VaultTemplateContract.DOC_BIRTH_DATE] = birthDate.trim()
-            }
-            selectedKind == EntryKind.SecureNote ->
-                plainMap[VaultTemplateContract.NOTE_FORMAT_KEY] = if (noteMarkdown) VaultTemplateContract.NOTE_FORMAT_MARKDOWN else VaultTemplateContract.NOTE_FORMAT_PLAIN
-            templateSubtype == VaultTemplateContract.TEMPLATE_SSH -> {
-                plainMap[VaultTemplateContract.TEMPLATE_TYPE_KEY] = VaultTemplateContract.TEMPLATE_SSH
-                if (sshHost.isNotBlank()) plainMap[VaultTemplateContract.SSH_HOST] = sshHost.trim()
-                if (sshPort.isNotBlank()) plainMap[VaultTemplateContract.SSH_PORT] = sshPort.trim()
-                if (sshPublicKey.isNotBlank()) plainMap[VaultTemplateContract.SSH_PUBLIC_KEY] = sshPublicKey.trim()
-            }
-            templateSubtype == VaultTemplateContract.TEMPLATE_WIFI -> {
-                plainMap[VaultTemplateContract.TEMPLATE_TYPE_KEY] = VaultTemplateContract.TEMPLATE_WIFI
-                if (wifiSsid.isNotBlank()) plainMap[VaultTemplateContract.WIFI_SSID] = wifiSsid.trim()
-                if (wifiSecurity.isNotBlank()) plainMap[VaultTemplateContract.WIFI_SECURITY] = wifiSecurity.trim()
-                plainMap[VaultTemplateContract.WIFI_HIDDEN] = wifiHidden.toString()
-            }
-        }
+        collectTemplatePlainFields(
+            selectedKind, templateSubtype, noteMarkdown,
+            cardHolder, cardExpiry, cardBrand, cardBank, cardBilling,
+            docType, fullName, issuingCountry, issuingAuthority, issueDate, docExpiryDate, birthDate,
+            sshHost, sshPort, sshPublicKey, wifiSsid, wifiSecurity, wifiHidden, plainMap,
+        )
         val (resolvedExpires, resolvedExpirySec) = resolveEntryExpiry(expiryDaysOption, customExpiryEpochSec)
         onEvent(
             EntryEditEvent.Save(
@@ -323,14 +294,19 @@ fun EntryEditScreen(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            EntryEditTopBar(
-                isEditing = existingEntryUuid != null, isSaving = state.isSaving,
-                isLoadingExisting = isLoadingExisting, onCancel = ::requestCancel, onSave = ::submitSave,
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                EntryEditTopBar(existingEntryUuid != null, state.isSaving, isLoadingExisting, ::requestCancel, ::submitSave)
+                VetraScreenRecordingBanner(isScreenRecordingActive, message = stringResource(R.string.detail_screen_recording_warning))
+            }
+        },
+        bottomBar = {
+            if (!isLoadingExisting) {
+                EntryEditAddContentBar(addableBlocks.isNotEmpty(), !state.isSaving) { showAddContentSheet = true }
+            }
         },
     ) { innerPadding ->
         if (isLoadingExisting) {
-            Box(modifier = Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator()
                     Text(stringResource(R.string.edit_loading_existing), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -344,21 +320,23 @@ fun EntryEditScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             state.errorMessage?.let { err -> VaultBannerCard(err, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer) }
-            VaultSectionCard {
-                EntryEditGroupSelectorRow(availableGroups, selectedGroupUuid) { selectedGroupUuid = it }
-                EntryEditKindChipsRow(
-                    selectedKind = selectedKind, isFavorite = isFavorite,
-                    onSelectKind = { nextKind -> selectedKind = nextKind; if (existingDetail == null) blockOrder = defaultEntryBlockOrder(nextKind) },
-                    onToggleFavorite = { haptics.segmentTick(); isFavorite = !isFavorite },
-                    templateSubtype = templateSubtype, onSelectTemplateSubtype = { templateSubtype = it },
-                )
-                OutlinedTextField(
-                    value = title, onValueChange = { title = it }, label = { Text(stringResource(R.string.edit_title_label)) },
-                    isError = titleErrorText != null, supportingText = titleErrorText?.let { msg -> { Text(msg) } },
-                    singleLine = true, enabled = !state.isSaving, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
-                )
+            VetraConnectedCard(position = ConnectedCardPosition.Single, contentPadding = PaddingValues(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    EntryEditGroupSelectorRow(availableGroups, selectedGroupUuid) { selectedGroupUuid = it }
+                    EntryEditKindChipsRow(
+                        selectedKind = selectedKind, isFavorite = isFavorite,
+                        onSelectKind = { nextKind -> selectedKind = nextKind; if (existingDetail == null) blockOrder = defaultEntryBlockOrder(nextKind) },
+                        onToggleFavorite = { haptics.segmentTick(); isFavorite = !isFavorite },
+                        templateSubtype = templateSubtype, onSelectTemplateSubtype = { templateSubtype = it },
+                    )
+                    OutlinedTextField(
+                        value = title, onValueChange = { title = it }, label = { Text(stringResource(R.string.edit_title_label)) },
+                        isError = titleErrorText != null, supportingText = titleErrorText?.let { msg -> { Text(msg) } },
+                        singleLine = true, enabled = !state.isSaving, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
+                    )
+                }
             }
 
             EntryEditReorderableBlocksList(
@@ -407,12 +385,6 @@ fun EntryEditScreen(
                 }
             }
 
-            if (addableBlocks.isNotEmpty()) {
-                OutlinedButton(enabled = !state.isSaving, onClick = { showAddContentSheet = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.edit_add_content_action))
-                }
-            }
-
             EntryEditMetadataSection(
                 expanded = metadataExpanded, onToggle = { metadataExpanded = !metadataExpanded },
                 tagsCsv = tagsCsv, onTagsChange = { tagsCsv = it }, selectedIconKey = selectedIconKey, onSelectIconKey = { selectedIconKey = it },
@@ -426,14 +398,12 @@ fun EntryEditScreen(
     }
 
     if (showAddContentSheet) {
-        EntryEditAddContentSheet(addableBlocks, { b -> explicitlyShownBlocks = explicitlyShownBlocks + b }, { showAddContentSheet = false })
+        EntryEditAddContentSheet(addableBlocks, { b -> explicitlyShownBlocks = explicitlyShownBlocks + b }, { showAddContentSheet = false }) {
+            metadataExpanded = true; showExpiryPicker = true
+        }
     }
     if (showExpiryPicker) {
-        EntryExpiryPickerDialog(
-            initialExpiryEpochSec = customExpiryEpochSec,
-            onSelectDateEpochSec = { sec -> customExpiryEpochSec = sec; expiryDaysOption = EXPIRY_OPTION_CUSTOM_DATE },
-            onDismiss = { showExpiryPicker = false },
-        )
+        EntryExpiryPickerDialog(customExpiryEpochSec, { sec -> customExpiryEpochSec = sec; expiryDaysOption = EXPIRY_OPTION_CUSTOM_DATE }) { showExpiryPicker = false }
     }
     EntryEditSheets(
         showGeneratorSheet, showTotpQrSheet, passwordState, totpState, isScreenRecordingActive,

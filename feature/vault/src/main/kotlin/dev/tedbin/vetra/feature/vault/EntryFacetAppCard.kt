@@ -25,12 +25,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
+import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
@@ -169,27 +171,27 @@ fun EntryFacetAppCard(
 
     val (badgeText, badgeBg, badgeFg) = when (info.state) {
         FacetAppVerificationState.VERIFIED -> Triple(
-            "签名已验证",
+            stringResource(R.string.detail_facet_state_verified),
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
         )
         FacetAppVerificationState.SIGNATURE_MISMATCH -> Triple(
-            "签名不匹配",
+            stringResource(R.string.detail_facet_state_mismatch),
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer,
         )
         FacetAppVerificationState.NOT_INSTALLED -> Triple(
-            "未安装",
+            stringResource(R.string.detail_facet_state_not_installed),
             MaterialTheme.colorScheme.surfaceVariant,
             MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FacetAppVerificationState.UNSIGNED_PACKAGE_ONLY -> Triple(
-            "仅包名绑定",
+            stringResource(R.string.detail_facet_state_unsigned),
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer,
         )
         FacetAppVerificationState.INVALID_URI -> Triple(
-            "URI 无效",
+            stringResource(R.string.detail_facet_state_invalid),
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer,
         )
@@ -221,13 +223,15 @@ fun EntryFacetAppCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!info.packageName.isNullOrBlank()) {
-                        Text(
-                            text = info.packageName,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        VetraForceLtr {
+                            Text(
+                                text = info.packageName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 VetraStatusPill(text = badgeText, containerColor = badgeBg, contentColor = badgeFg)
@@ -239,10 +243,18 @@ fun EntryFacetAppCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) "收起原始 URI" else "查看原始 URI")
+                    Text(
+                        stringResource(
+                            if (expanded) R.string.detail_facet_hide_raw_uri else R.string.detail_facet_show_raw_uri,
+                        ),
+                    )
                 }
-                IconButton(onClick = { onCopyUri(rawUri) }, modifier = Modifier.size(36.dp)) {
-                    Icon(VetraIcons.Copy, contentDescription = "复制 URI", modifier = Modifier.size(18.dp))
+                IconButton(onClick = { onCopyUri(rawUri) }) {
+                    Icon(
+                        VetraIcons.Copy,
+                        contentDescription = stringResource(R.string.detail_facet_copy_uri),
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
 
@@ -252,12 +264,14 @@ fun EntryFacetAppCard(
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = rawUri,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(10.dp),
-                    )
+                    VetraForceLtr {
+                        Text(
+                            text = rawUri,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
                 }
             }
         }

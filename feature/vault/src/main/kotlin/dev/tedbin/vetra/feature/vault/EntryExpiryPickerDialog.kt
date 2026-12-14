@@ -5,18 +5,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -52,6 +54,7 @@ internal fun EntryExpiryPickerDialog(
     onSelectDateEpochSec: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val haptics = rememberVetraHaptics()
     val defaultMillis = initialExpiryEpochSec?.times(1000L)
         ?: (System.currentTimeMillis() + 30L * 86_400_000L)
     val pickerState = rememberDatePickerState(initialSelectedDateMillis = defaultMillis)
@@ -63,16 +66,21 @@ internal fun EntryExpiryPickerDialog(
                 onClick = {
                     val millis = pickerState.selectedDateMillis
                     if (millis != null) {
+                        haptics.confirm()
                         onSelectDateEpochSec(millis / 1000L)
                     }
                     onDismiss()
                 },
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(stringResource(R.string.edit_expiry_picker_confirm))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(stringResource(R.string.edit_cancel))
             }
         },
@@ -89,16 +97,25 @@ internal fun EntryExpirySelectorRow(
     customExpiryEpochSec: Long? = null,
     onOpenCustomDatePicker: (() -> Unit)? = null,
 ) {
+    val haptics = rememberVetraHaptics()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(stringResource(R.string.edit_expiry_label), style = MaterialTheme.typography.labelMedium)
-        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             listOf(
                 EXPIRY_OPTION_NEVER to R.string.edit_expiry_never,
                 30 to R.string.edit_expiry_30d,
                 90 to R.string.edit_expiry_90d,
                 365 to R.string.edit_expiry_365d,
             ).forEach { (days, resId) ->
-                FilterChip(selected = expiryDaysOption == days, onClick = { onSelectExpiryDays(days) }, label = { Text(stringResource(resId)) })
+                FilterChip(
+                    selected = expiryDaysOption == days,
+                    onClick = { haptics.segmentTick(); onSelectExpiryDays(days) },
+                    label = { Text(stringResource(resId)) },
+                )
             }
             if (onOpenCustomDatePicker != null) {
                 val customLabel = if (expiryDaysOption == EXPIRY_OPTION_CUSTOM_DATE && customExpiryEpochSec != null) {
@@ -108,7 +125,7 @@ internal fun EntryExpirySelectorRow(
                 }
                 FilterChip(
                     selected = expiryDaysOption == EXPIRY_OPTION_CUSTOM_DATE,
-                    onClick = onOpenCustomDatePicker,
+                    onClick = { haptics.segmentTick(); onOpenCustomDatePicker() },
                     label = { Text(customLabel) },
                 )
             }
