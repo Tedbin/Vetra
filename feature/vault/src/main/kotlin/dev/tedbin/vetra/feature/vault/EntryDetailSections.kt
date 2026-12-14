@@ -53,6 +53,7 @@ internal data class PasskeyDetailInfo(
     val createdAtEpochSec: Long,
     val backupEligible: Boolean,
     val backupState: Boolean,
+    val supportsPrf: Boolean = false,
     val advancedFields: List<CustomFieldMeta>,
 )
 
@@ -89,6 +90,11 @@ internal fun extractPasskeyDetailInfo(detail: EntryDetail): PasskeyDetailInfo? {
         firstPlain("KPEX_PASSKEY_FLAG_BS", "MonicaPasskeyFlagBs", "Monica Passkey Flag BS"),
         default = true,
     )
+    val supportsPrf = pkFields.any { f ->
+        f.key.equals("KPEX_PASSKEY_HMAC", true) ||
+            f.key.equals("KPEX_PASSKEY_PRF_SECRET", true) ||
+            (f.key.equals("KPEX_PASSKEY_PRF_ENABLED", true) && parsePasskeyBoolFlag(f.plainValue, false))
+    }
     val advanced = pkFields.filter { f ->
         f.key != "Passkey" && (f.isProtected || !f.plainValue.isNullOrBlank())
     }
@@ -98,6 +104,7 @@ internal fun extractPasskeyDetailInfo(detail: EntryDetail): PasskeyDetailInfo? {
         createdAtEpochSec = detail.createdAtEpochSec,
         backupEligible = be,
         backupState = be && bs,
+        supportsPrf = supportsPrf,
         advancedFields = advanced,
     )
 }

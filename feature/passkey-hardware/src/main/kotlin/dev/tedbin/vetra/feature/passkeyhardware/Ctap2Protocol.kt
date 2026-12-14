@@ -124,6 +124,7 @@ object Ctap2Protocol {
         userVerificationRequired: Boolean = false,
         pinUvAuthParam: ByteArray? = null,
         pinProtocol: Int? = null,
+        enableHmacSecret: Boolean = false,
     ): ByteArray {
         require(clientDataHash.size == 32) { "clientDataHash must be 32 bytes" }
         val rpMap = CborValue.Map(
@@ -172,6 +173,13 @@ object Ctap2Protocol {
             }
             mapEntries.add(CborValue.Unsigned(5) to CborValue.Array(excludeList))
         }
+        if (enableHmacSecret) {
+            mapEntries.add(
+                CborValue.Unsigned(6) to CborValue.Map(
+                    listOf(CborValue.Text("hmac-secret") to CborValue.Bool(true)),
+                ),
+            )
+        }
         val options = mutableListOf<Pair<CborValue, CborValue>>(
             CborValue.Text("rk") to CborValue.Bool(residentKey),
         )
@@ -194,6 +202,7 @@ object Ctap2Protocol {
         userVerificationRequired: Boolean = true,
         pinUvAuthParam: ByteArray? = null,
         pinProtocol: Int? = null,
+        extensions: CborValue.Map? = null,
     ): ByteArray {
         require(clientDataHash.size == 32) { "clientDataHash must be 32 bytes" }
         val mapEntries = mutableListOf<Pair<CborValue, CborValue>>(
@@ -210,6 +219,9 @@ object Ctap2Protocol {
                 )
             }
             mapEntries.add(CborValue.Unsigned(3) to CborValue.Array(allowList))
+        }
+        if (extensions != null) {
+            mapEntries.add(CborValue.Unsigned(4) to extensions)
         }
         if (pinUvAuthParam != null) {
             mapEntries.add(CborValue.Unsigned(6) to CborValue.Bytes(pinUvAuthParam))

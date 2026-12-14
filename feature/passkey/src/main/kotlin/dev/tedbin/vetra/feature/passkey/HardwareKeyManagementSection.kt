@@ -54,6 +54,8 @@ data class HardwareKeyDeviceInfo(
     val supportsResidentKey: Boolean = false,
     val supportsUserVerification: Boolean = false,
     val supportsFido2: Boolean = true,
+    val supportsHmacSecret: Boolean = false,
+    val supportsCredMgmt: Boolean = false,
 )
 
 @Immutable
@@ -249,6 +251,8 @@ private fun HardwareDeviceInfoCard(info: HardwareKeyDeviceInfo) {
                 if (info.hasClientPin) AssistChip(onClick = {}, label = { Text(stringResource(R.string.hw_key_cap_client_pin)) })
                 if (info.supportsResidentKey) AssistChip(onClick = {}, label = { Text(stringResource(R.string.hw_key_cap_rk)) })
                 if (info.supportsUserVerification) AssistChip(onClick = {}, label = { Text(stringResource(R.string.hw_key_cap_uv)) })
+                if (info.supportsHmacSecret) AssistChip(onClick = {}, label = { Text(stringResource(R.string.hw_key_cap_prf)) })
+                if (info.supportsCredMgmt) AssistChip(onClick = {}, label = { Text(stringResource(R.string.hw_key_cap_cred_mgmt)) })
             }
         }
     }

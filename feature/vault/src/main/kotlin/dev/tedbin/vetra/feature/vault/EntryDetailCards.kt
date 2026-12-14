@@ -360,8 +360,10 @@ internal fun EntryDetailPasskeyInfoCard(
                     )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VetraStatusPill(text = stringResource(R.string.detail_passkey_storage_vault))
                     VetraStatusPill(text = stringResource(if (info.backupEligible) R.string.detail_passkey_be_syncable else R.string.detail_passkey_be_device_bound))
                     VetraStatusPill(text = stringResource(if (info.backupState) R.string.detail_passkey_bs_synced else R.string.detail_passkey_bs_not_synced))
+                    if (info.supportsPrf) VetraStatusPill(text = stringResource(R.string.detail_passkey_prf_supported))
                 }
             }
         }

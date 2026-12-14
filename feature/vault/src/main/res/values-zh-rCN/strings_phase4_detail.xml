@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="detail_passkey_storage_vault">密码库通行密钥</string>
+    <string name="detail_passkey_prf_supported">支持 PRF</string>
+</resources>

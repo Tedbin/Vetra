@@ -1,4 +1,5 @@
 mod attachments;
+pub mod cxf_exchange;
 mod health;
 mod import_migration;
 mod migration;
@@ -21,12 +22,13 @@ use keepass::db::{CustomIconId, Entry, EntryId, EntryRef, GroupId, GroupRef, His
 use keepass::{Database, DatabaseKey};
 use uuid::Uuid;
 use vetra_crypto::passkey::{
-    KPEX_PASSKEY_CREDENTIAL_ID, KPEX_PASSKEY_FLAG_BE, KPEX_PASSKEY_FLAG_BS, KPEX_PASSKEY_MARKER,
-    KPEX_PASSKEY_ORIGIN, KPEX_PASSKEY_PRF_ENABLED, KPEX_PASSKEY_PRF_SECRET,
+    KPEX_PASSKEY_CREDENTIAL_ID, KPEX_PASSKEY_FLAG_BE, KPEX_PASSKEY_FLAG_BS, KPEX_PASSKEY_HMAC,
+    KPEX_PASSKEY_MARKER, KPEX_PASSKEY_ORIGIN, KPEX_PASSKEY_PRF_ENABLED, KPEX_PASSKEY_PRF_SECRET,
     KPEX_PASSKEY_PRIVATE_KEY_PEM, KPEX_PASSKEY_RELYING_PARTY, KPEX_PASSKEY_USER_DISPLAY_NAME,
-    KPEX_PASSKEY_USER_HANDLE, KPEX_PASSKEY_USERNAME, generate_p256_passkey,
-    normalize_credential_id_b64url, normalize_passkey_pem_rfc7468, parse_passkey_bool_flag,
-    sign_passkey_assertion_with_flags,
+    KPEX_PASSKEY_USER_HANDLE, KPEX_PASSKEY_USERNAME, PasskeyPrfOutputs,
+    decode_passkey_hmac_secret, evaluate_passkey_prf, generate_p256_passkey,
+    generate_passkey_hmac_secret, normalize_credential_id_b64url, normalize_passkey_pem_rfc7468,
+    parse_passkey_bool_flag, sign_passkey_assertion_with_flags,
 };
 use vetra_crypto::steam::{
     SteamMaSession, compute_steam_confirmation_hash, decode_steam_secret_bytes, export_steam_mafile,
@@ -42,6 +44,7 @@ use vetra_kdbx::{
 };
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+pub use cxf_exchange::CxfImportSummary;
 pub use import_migration::{
     BitwardenImportBundle, parse_bitwarden_json_export, parse_stratum_json_export,
 };
@@ -2105,6 +2108,101 @@ impl VaultHandle {
         Ok(removed)
     }
 
+    /// Enables WebAuthn PRF (`KPEX_PASSKEY_HMAC`, `Protected=True`) on a Passkey entry if absent.
+    pub fn enable_passkey_prf(&self, entry_uuid: String) -> Result<(), VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+        let entry_id = parse_entry_id(&entry_uuid)?;
+        let mut entry = session
+            .db
+            .entry_mut(entry_id)
+            .ok_or(VetraError::EntryNotFound)?;
+        let existing_secret = {
+            let entry_ref = entry.as_ref();
+            entry_ref
+                .get(KPEX_PASSKEY_HMAC)
+                .or_else(|| entry_ref.get(KPEX_PASSKEY_PRF_SECRET))
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
+        match existing_secret {
+            Some(secret) => {
+                entry.set_protected(KPEX_PASSKEY_HMAC, secret);
+            }
+            None => {
+                let generated = generate_passkey_hmac_secret()?;
+                entry.set_protected(KPEX_PASSKEY_HMAC, generated.to_string());
+            }
+        }
+        entry.set_unprotected(KPEX_PASSKEY_PRF_ENABLED, "1");
+        entry.times.last_modification = Some(Times::now());
+        self.bump_dirty();
+        Ok(())
+    }
+
+    /// Evaluates WebAuthn PRF extension outputs for a Passkey entry backed by `KPEX_PASSKEY_HMAC`.
+    pub fn evaluate_passkey_prf_for_entry(
+        &self,
+        entry_uuid: String,
+        salt_first: Vec<u8>,
+        salt_second: Option<Vec<u8>>,
+    ) -> Result<PasskeyPrfOutputs, VetraError> {
+        let guard = self.read_guard()?;
+        let session = guard.as_ref().ok_or(VetraError::VaultLocked)?;
+        let entry_id = parse_entry_id(&entry_uuid)?;
+        let entry = session
+            .db
+            .entry(entry_id)
+            .ok_or(VetraError::EntryNotFound)?;
+        let raw_secret = entry
+            .get(KPEX_PASSKEY_HMAC)
+            .or_else(|| entry.get(KPEX_PASSKEY_PRF_SECRET))
+            .ok_or_else(|| {
+                VetraError::InvalidPasskeyPayload("missing KPEX_PASSKEY_HMAC secret".to_owned())
+            })?;
+        let secret_bytes = decode_passkey_hmac_secret(raw_secret)?;
+        let outputs = evaluate_passkey_prf(
+            secret_bytes.as_slice(),
+            &salt_first,
+            salt_second.as_deref(),
+        )?;
+        Ok(outputs)
+    }
+
+    /// Exports Passkeys and Passwords into an in-memory encrypted FIDO CXF/CXP envelope.
+    pub fn export_cxf_encrypted(
+        &self,
+        passphrase: &[u8],
+        exporter_rp_id: &str,
+    ) -> Result<Vec<u8>, VetraError> {
+        let guard = self.read_guard()?;
+        let session = guard.as_ref().ok_or(VetraError::VaultLocked)?;
+        cxf_exchange::export_database_to_cxf_encrypted(&session.db, passphrase, exporter_rp_id)
+    }
+
+    /// Imports an encrypted FIDO CXF/CXP envelope strictly in memory into the open vault.
+    pub fn import_cxf_encrypted(
+        &self,
+        encrypted_payload: &[u8],
+        passphrase: &[u8],
+    ) -> Result<CxfImportSummary, VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+        let summary = cxf_exchange::import_cxf_encrypted_into_database(
+            &mut session.db,
+            encrypted_payload,
+            passphrase,
+        )?;
+        if summary.imported_passkeys > 0 || summary.imported_passwords > 0 {
+            session.rebuild_search_index();
+            self.bump_dirty();
+        }
+        Ok(summary)
+    }
+
     // --- Steam Guard & .maFile ---
 
     pub fn list_steam_accounts(&self) -> Result<Vec<SteamGuardMetadata>, VetraError> {
@@ -2765,6 +2863,12 @@ fn enforce_passkey_storage_invariants(entry: &mut keepass::db::EntryMut<'_>) {
         let normalized_id = normalize_credential_id_lossy(&raw_cred_id);
         entry.set_protected(KPEX_PASSKEY_CREDENTIAL_ID, normalized_id);
     }
+    if let Some(raw_hmac) = entry.as_ref().get(KPEX_PASSKEY_HMAC).map(str::to_owned) {
+        entry.set_protected(KPEX_PASSKEY_HMAC, raw_hmac);
+    }
+    if let Some(raw_prf) = entry.as_ref().get(KPEX_PASSKEY_PRF_SECRET).map(str::to_owned) {
+        entry.set_protected(KPEX_PASSKEY_PRF_SECRET, raw_prf);
+    }
 }
 
 fn write_passkey_fields(
@@ -2817,6 +2921,7 @@ fn clear_passkey_fields(entry: &mut keepass::db::EntryMut<'_>) {
         KPEX_PASSKEY_MARKER,
         KPEX_PASSKEY_PRF_ENABLED,
         KPEX_PASSKEY_PRF_SECRET,
+        KPEX_PASSKEY_HMAC,
     ] {
         entry.fields.remove(key);
     }

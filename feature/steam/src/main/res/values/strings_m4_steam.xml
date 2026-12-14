@@ -49,4 +49,14 @@
     <string name="steam_sda_offline_badge">100% Offline</string>
     <string name="steam_sda_import_success">Imported Steam .maFile: %1$s</string>
     <string name="steam_sda_import_failed">Failed to decrypt or import Steam .maFile</string>
+
+    <string name="steam_consent_align_title">Sync Time with Steam?</string>
+    <string name="steam_consent_align_body">Vetra will send one on-demand HTTPS request to %1$s to compute your clock offset. No credentials are sent and Vetra never polls in the background.</string>
+    <string name="steam_consent_conf_title">Fetch Steam Confirmations?</string>
+    <string name="steam_consent_conf_body">Vetra will send one on-demand HTTPS request to %1$s using your signed confirmation hash and session token. Vetra never polls in the background.</string>
+    <string name="steam_consent_allow_title">Approve Steam Confirmation?</string>
+    <string name="steam_consent_allow_body">Send one HTTPS approval for "%1$s" to %2$s?</string>
+    <string name="steam_consent_reject_title">Reject Steam Confirmation?</string>
+    <string name="steam_consent_reject_body">Send one HTTPS rejection for "%1$s" to %2$s?</string>
+    <string name="steam_consent_confirm">Continue</string>
 </resources>

@@ -10,6 +10,7 @@ internal data class ParsedWebAuthnGetRequest(
     val challenge: String,
     val allowCredentialIds: List<String>,
     val hasPrfExtension: Boolean = false,
+    val prfRequest: WebAuthnPrfRequest? = null,
 )
 
 internal data class ParsedWebAuthnCreateRequest(
@@ -21,6 +22,7 @@ internal data class ParsedWebAuthnCreateRequest(
     val userDisplayName: String,
     val excludeCredentialIds: List<String> = emptyList(),
     val hasPrfExtension: Boolean = false,
+    val prfRequest: WebAuthnPrfRequest? = null,
 )
 
 /**
@@ -81,6 +83,7 @@ object PasskeyWebAuthnBuilder {
             challenge = challenge,
             allowCredentialIds = allowCreds,
             hasPrfExtension = extensions?.containsKey("prf") == true,
+            prfRequest = PasskeyPrfSupport.parsePrfExtension(extensions),
         )
     }
 
@@ -109,6 +112,7 @@ object PasskeyWebAuthnBuilder {
             userDisplayName = userDisplayName,
             excludeCredentialIds = excludeCreds,
             hasPrfExtension = extensions?.containsKey("prf") == true,
+            prfRequest = PasskeyPrfSupport.parsePrfExtension(extensions),
         )
     }
 
@@ -136,11 +140,13 @@ object PasskeyWebAuthnBuilder {
         credentialIdB64Url: String,
         clientDataJson: ByteArray,
         assertion: PasskeyAssertionResult,
+        prfOutputs: WebAuthnPrfOutputs? = null,
     ): String {
         val clientDataB64 = b64UrlEncoder.encodeToString(clientDataJson)
         val authDataB64 = b64UrlEncoder.encodeToString(assertion.authenticatorData)
         val sigB64 = b64UrlEncoder.encodeToString(assertion.signature)
         val userHandleB64 = b64UrlEncoder.encodeToString(assertion.userHandle)
+        val extJson = buildPrfExtensionResultsJson(prfEnabled = false, prfOutputs = prfOutputs)
         return buildString {
             append('{')
             append("\"id\":\"").append(escapeJson(credentialIdB64Url)).append("\",")
@@ -153,7 +159,7 @@ object PasskeyWebAuthnBuilder {
             append("\"signature\":\"").append(sigB64).append("\",")
             append("\"userHandle\":\"").append(userHandleB64).append('"')
             append("},")
-            append("\"clientExtensionResults\":{}")
+            append("\"clientExtensionResults\":").append(extJson)
             append('}')
         }
     }
@@ -161,10 +167,13 @@ object PasskeyWebAuthnBuilder {
     fun buildCreateRegistrationResponseJson(
         clientDataJson: ByteArray,
         registration: PasskeyRegistrationResult,
+        prfEnabled: Boolean = false,
+        prfOutputs: WebAuthnPrfOutputs? = null,
     ): String {
         val clientDataB64 = b64UrlEncoder.encodeToString(clientDataJson)
         val attestationB64 = b64UrlEncoder.encodeToString(registration.attestationObject)
         val authDataB64 = b64UrlEncoder.encodeToString(registration.authenticatorData)
+        val extJson = buildPrfExtensionResultsJson(prfEnabled = prfEnabled || prfOutputs != null, prfOutputs = prfOutputs)
         return buildString {
             append('{')
             append("\"id\":\"").append(escapeJson(registration.credentialIdB64Url)).append("\",")
@@ -177,8 +186,33 @@ object PasskeyWebAuthnBuilder {
             append("\"authenticatorData\":\"").append(authDataB64).append("\",")
             append("\"transports\":[\"internal\",\"hybrid\"]")
             append("},")
-            append("\"clientExtensionResults\":{}")
+            append("\"clientExtensionResults\":").append(extJson)
             append('}')
+        }
+    }
+
+    private fun buildPrfExtensionResultsJson(
+        prfEnabled: Boolean,
+        prfOutputs: WebAuthnPrfOutputs?,
+    ): String {
+        if (!prfEnabled && prfOutputs == null) return "{}"
+        return buildString {
+            append("{\"prf\":{")
+            var hasField = false
+            if (prfEnabled) {
+                append("\"enabled\":true")
+                hasField = true
+            }
+            if (prfOutputs != null) {
+                if (hasField) append(',')
+                append("\"results\":{\"first\":\"")
+                    .append(b64UrlEncoder.encodeToString(prfOutputs.first)).append('"')
+                if (prfOutputs.second != null) {
+                    append(",\"second\":\"").append(b64UrlEncoder.encodeToString(prfOutputs.second)).append('"')
+                }
+                append('}')
+            }
+            append("}}")
         }
     }
 

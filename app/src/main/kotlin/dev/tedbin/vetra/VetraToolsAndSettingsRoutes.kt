@@ -193,6 +193,9 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onSetHardwarePin = { pinChars -> scope.launch { hwBridge.setPin(pinChars) } },
             onChangeHardwarePin = { cur, next -> scope.launch { hwBridge.changePin(cur, next) } },
             onRefreshResidentCredentials = { scope.launch { hwBridge.refreshResidentCredentials() } },
+            onNfcTagDiscovered = { isoDep -> scope.launch { hwBridge.scanNfcTag(isoDep) } },
+            onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
+            onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
             isScreenRecordingActive = live.isScreenRecordingActive,
         )
     }

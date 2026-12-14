@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="passkey_badge_vault">密码库通行密钥</string>
+    <string name="passkey_badge_prf">PRF</string>
+    <string name="hw_key_cap_prf">PRF (hmac-secret)</string>
+    <string name="hw_key_cap_cred_mgmt">凭证管理</string>
+    <string name="passkey_cxf_button">FIDO CXF/CXP 加密迁移</string>
+    <string name="passkey_cxf_dialog_title">FIDO CXF/CXP 加密凭证迁移</string>
+    <string name="passkey_cxf_dialog_desc">使用 AES-256-GCM + HKDF-SHA256 全程内存加密导出或导入通行密钥与密码，严禁明文落盘。</string>
+    <string name="passkey_cxf_passphrase_label">迁移加密口令</string>
+    <string name="passkey_cxf_export_action">加密导出 CXF</string>
+    <string name="passkey_cxf_import_action">加密导入 CXF</string>
+    <string name="passkey_cxf_passphrase_required">请先输入迁移加密口令。</string>
+    <string name="passkey_cxf_export_success">已安全完成 CXF 加密导出（%1$d 字节）。</string>
+    <string name="passkey_cxf_import_success">已导入 %1$d 条通行密钥与 %2$d 条密码（跳过 %3$d 条重复）。</string>
+</resources>

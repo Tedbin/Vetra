@@ -16,7 +16,7 @@ import androidx.credentials.provider.ProviderGetCredentialRequest
 import dev.tedbin.vetra.core.model.PasskeyAssertionResult
 import dev.tedbin.vetra.core.model.PasskeyRegistrationResult
 import dev.tedbin.vetra.feature.passkeyhardware.Ctap2HardwareClient
-import dev.tedbin.vetra.feature.passkeyhardware.Ctap2Protocol
+import dev.tedbin.vetra.feature.passkeyhardware.Ctap2HmacSecretOutputs
 import dev.tedbin.vetra.feature.passkeyhardware.Ctap2Transport
 import dev.tedbin.vetra.feature.passkeyhardware.NfcIsoDepCtapTransport
 import dev.tedbin.vetra.feature.passkeyhardware.UsbHidCtapTransport
@@ -30,7 +30,7 @@ internal sealed interface HardwareFidoOutcome {
 
 /**
  * Blocking USB HID / NFC ISO-DEP CTAP2 hardware key execution helpers (always call on Dispatchers.IO).
- * Executes real CTAP2 `makeCredential`, `getAssertion`, and PIN Protocol 1 verification.
+ * Executes real CTAP2 `makeCredential`, `getAssertion`, `hmac-secret` (PRF), and PIN Protocol 1 verification.
  */
 internal object HardwareFidoProbe {
 
@@ -115,8 +115,13 @@ internal object HardwareFidoProbe {
                         userDisplayName = parsed.userDisplayName,
                         excludeCredentialIdsB64Url = parsed.excludeCredentialIds,
                         pinChars = pinChars,
+                        enableHmacSecret = parsed.hasPrfExtension,
                     )
-                    PasskeyWebAuthnBuilder.buildCreateRegistrationResponseJson(clientDataJson, reg)
+                    PasskeyWebAuthnBuilder.buildCreateRegistrationResponseJson(
+                        clientDataJson = clientDataJson,
+                        registration = reg,
+                        prfEnabled = parsed.hasPrfExtension,
+                    )
                 }
                 HardwareFidoOutcome.CreateResponse(responseJson)
             }
@@ -131,23 +136,40 @@ internal object HardwareFidoProbe {
                 }
                 val clientDataJson = PasskeyWebAuthnBuilder.buildClientDataJson("webauthn.get", parsed.challenge, resolved.origin)
                 val clientDataHash = option.clientDataHash ?: PasskeyWebAuthnBuilder.sha256(clientDataJson)
+                val candidateCredId = (fallbackCredentialIdB64Url ?: parsed.allowCredentialIds.firstOrNull())
+                    ?.let(SoftwarePasskeyExecutor::normalizeUnpaddedBase64Url)
+                    .orEmpty()
+                val prfInputs = parsed.prfRequest?.resolveForCredential(candidateCredId)
                 val responseJson = onTransport { transport ->
-                    val (credId, assertion) = executeGetAssertion(
+                    val (credId, assertion, hwPrf) = executeGetAssertion(
                         transport = transport,
                         rpId = resolved.normalizedRpId,
                         clientDataHash = clientDataHash,
                         allowCredentialIdsB64Url = parsed.allowCredentialIds,
                         fallbackCredentialIdB64Url = fallbackCredentialIdB64Url,
                         pinChars = pinChars,
+                        prfInputs = prfInputs,
                     )
-                    PasskeyWebAuthnBuilder.buildGetAssertionResponseJson(credId, clientDataJson, assertion)
+                    val webAuthnPrf = hwPrf?.let { WebAuthnPrfOutputs(it.output1.copyOf(), it.output2?.copyOf()) }
+                    try {
+                        PasskeyWebAuthnBuilder.buildGetAssertionResponseJson(
+                            credentialIdB64Url = credId,
+                            clientDataJson = clientDataJson,
+                            assertion = assertion,
+                            prfOutputs = webAuthnPrf,
+                        )
+                    } finally {
+                        hwPrf?.zeroize()
+                        webAuthnPrf?.zeroize()
+                    }
                 }
                 HardwareFidoOutcome.GetResponse(responseJson)
             }
             else -> {
                 val info = onTransport { transport ->
-                    val resp = transport.transceiveCtap2(Ctap2Protocol.buildGetInfoCommand())
-                    "FIDO2 Key ready (status=${resp.status})"
+                    val caps = Ctap2HardwareClient(transport).getDeviceCapabilities()
+                    val prfTag = if (caps.supportsHmacSecret) " · PRF" else ""
+                    "FIDO2 Key ready (${caps.versions.joinToString("/")}$prfTag)"
                 }
                 HardwareFidoOutcome.ProbeInfo(info)
             }
@@ -164,6 +186,7 @@ internal object HardwareFidoProbe {
         userDisplayName: String,
         excludeCredentialIdsB64Url: List<String> = emptyList(),
         pinChars: CharArray?,
+        enableHmacSecret: Boolean = false,
     ): PasskeyRegistrationResult {
         val excludeIds = excludeCredentialIdsB64Url.mapNotNull { encoded ->
             runCatching {
@@ -179,6 +202,7 @@ internal object HardwareFidoProbe {
             userDisplayName = userDisplayName,
             excludeCredentialIds = excludeIds,
             pinChars = pinChars,
+            enableHmacSecret = enableHmacSecret,
         )
         return PasskeyRegistrationResult(
             entryUuid = "",
@@ -196,18 +220,31 @@ internal object HardwareFidoProbe {
         allowCredentialIdsB64Url: List<String>,
         fallbackCredentialIdB64Url: String?,
         pinChars: CharArray?,
-    ): Pair<String, PasskeyAssertionResult> {
+        prfInputs: WebAuthnPrfEvalInputs? = null,
+    ): Triple<String, PasskeyAssertionResult, Ctap2HmacSecretOutputs?> {
         val allowIds = allowCredentialIdsB64Url.mapNotNull { encoded ->
             runCatching {
                 b64UrlDecoder.decode(encoded.trim().replace('+', '-').replace('/', '_').trimEnd('='))
             }.getOrNull()
         }
-        val res = Ctap2HardwareClient(transport).getAssertion(
-            rpId = rpId,
-            clientDataHash = clientDataHash,
-            allowCredentialIds = allowIds,
-            pinChars = pinChars,
-        )
+        val client = Ctap2HardwareClient(transport)
+        val (res, hwPrf) = if (prfInputs != null) {
+            client.getAssertionWithPrf(
+                rpId = rpId,
+                clientDataHash = clientDataHash,
+                prfSalt1 = prfInputs.first,
+                prfSalt2 = prfInputs.second,
+                allowCredentialIds = allowIds,
+                pinChars = pinChars,
+            )
+        } else {
+            client.getAssertion(
+                rpId = rpId,
+                clientDataHash = clientDataHash,
+                allowCredentialIds = allowIds,
+                pinChars = pinChars,
+            ) to null
+        }
         val credIdB64 = res.credentialId?.let { b64UrlEncoder.encodeToString(it) }
             ?: fallbackCredentialIdB64Url
             ?: allowCredentialIdsB64Url.firstOrNull()
@@ -217,6 +254,6 @@ internal object HardwareFidoProbe {
             signature = res.signature,
             userHandle = res.userId,
         )
-        return credIdB64 to assertion
+        return Triple(credIdB64, assertion, hwPrf)
     }
 }

@@ -151,12 +151,27 @@ class Ctap2HardwareClient(
         clientDataHash: ByteArray,
         pinChars: CharArray,
     ): ByteArray {
+        val agreement = negotiateKeyAgreement()
+        try {
+            return obtainPinUvAuthParamWithAgreement(clientDataHash, pinChars, agreement)
+        } finally {
+            agreement.zeroize()
+        }
+    }
+
+    private fun negotiateKeyAgreement(): Ctap2ClientPinCrypto.EphemeralAgreement {
         val kaResp = transport.transceiveCtap2(Ctap2Protocol.buildClientPinGetKeyAgreementCommand())
         require(kaResp.status == Ctap2Status.OK) { "CTAP2 getKeyAgreement failed: ${kaResp.status}" }
         val kaMap = kaResp.payload as? CborValue.Map ?: error("Missing getKeyAgreement CBOR map")
         val authCoseKey = kaMap.findUnsigned(1) as? CborValue.Map ?: error("Missing authenticator COSE key")
+        return Ctap2ClientPinCrypto.computeSharedSecret(authCoseKey)
+    }
 
-        val agreement = Ctap2ClientPinCrypto.computeSharedSecret(authCoseKey)
+    private fun obtainPinUvAuthParamWithAgreement(
+        clientDataHash: ByteArray,
+        pinChars: CharArray,
+        agreement: Ctap2ClientPinCrypto.EphemeralAgreement,
+    ): ByteArray {
         var pinHashEnc: ByteArray? = null
         var pinToken: ByteArray? = null
         try {
@@ -182,7 +197,6 @@ class Ctap2HardwareClient(
             pinToken = Ctap2ClientPinCrypto.decryptPinTokenV1(agreement.sharedSecret, encToken)
             return Ctap2ClientPinCrypto.computePinUvAuthParamV1(pinToken, clientDataHash)
         } finally {
-            agreement.zeroize()
             if (pinHashEnc != null) Arrays.fill(pinHashEnc, 0.toByte())
             if (pinToken != null) Arrays.fill(pinToken, 0.toByte())
         }
@@ -197,6 +211,7 @@ class Ctap2HardwareClient(
         userDisplayName: String,
         excludeCredentialIds: List<ByteArray> = emptyList(),
         pinChars: CharArray? = null,
+        enableHmacSecret: Boolean = false,
     ): Ctap2MakeCredentialResult {
         val pinAuth = if (pinChars != null && pinChars.isNotEmpty()) {
             obtainPinUvAuthParam(clientDataHash, pinChars)
@@ -216,6 +231,7 @@ class Ctap2HardwareClient(
                 userVerificationRequired = pinAuth == null,
                 pinUvAuthParam = pinAuth,
                 pinProtocol = if (pinAuth != null) Ctap2Protocol.PIN_PROTOCOL_V1 else null,
+                enableHmacSecret = enableHmacSecret,
             )
             val resp = transport.transceiveCtap2(cmd)
             return Ctap2Protocol.parseMakeCredentialResponse(resp)
@@ -247,6 +263,57 @@ class Ctap2HardwareClient(
             val resp = transport.transceiveCtap2(cmd)
             return Ctap2Protocol.parseGetAssertionResponse(resp)
         } finally {
+            if (pinAuth != null) Arrays.fill(pinAuth, 0.toByte())
+        }
+    }
+
+    fun getDeviceCapabilities(): Ctap2DeviceCapabilities {
+        val resp = transport.transceiveCtap2(Ctap2Protocol.buildGetInfoCommand())
+        return Ctap2Extensions.parseGetInfoCapabilities(resp)
+    }
+
+    fun getAssertionWithPrf(
+        rpId: String,
+        clientDataHash: ByteArray,
+        prfSalt1: ByteArray,
+        prfSalt2: ByteArray? = null,
+        allowCredentialIds: List<ByteArray> = emptyList(),
+        pinChars: CharArray? = null,
+    ): Pair<Ctap2GetAssertionResult, Ctap2HmacSecretOutputs?> {
+        val agreement = negotiateKeyAgreement()
+        var pinAuth: ByteArray? = null
+        try {
+            if (pinChars != null && pinChars.isNotEmpty()) {
+                pinAuth = obtainPinUvAuthParamWithAgreement(clientDataHash, pinChars, agreement)
+            }
+            val (saltEnc, saltAuth) = Ctap2Extensions.encryptHmacSecretSaltsV1(
+                sharedSecret = agreement.sharedSecret,
+                salt1 = prfSalt1,
+                salt2 = prfSalt2,
+            )
+            val extMap = Ctap2Extensions.buildHmacSecretGetAssertionExtension(
+                platformCoseKey = agreement.platformCoseKey,
+                saltEnc = saltEnc,
+                saltAuth = saltAuth,
+            )
+            val cmd = Ctap2Protocol.buildGetAssertionCommand(
+                rpId = rpId,
+                clientDataHash = clientDataHash,
+                allowCredentialIds = allowCredentialIds,
+                userVerificationRequired = pinAuth == null,
+                pinUvAuthParam = pinAuth,
+                pinProtocol = if (pinAuth != null) Ctap2Protocol.PIN_PROTOCOL_V1 else null,
+                extensions = extMap,
+            )
+            val resp = transport.transceiveCtap2(cmd)
+            val assertion = Ctap2Protocol.parseGetAssertionResponse(resp)
+            val encHmacOut = Ctap2Extensions.extractHmacSecretFromAssertionAuthData(assertion.authenticatorData)
+            val decryptedPrf = encHmacOut?.let {
+                Ctap2Extensions.decryptHmacSecretOutputV1(agreement.sharedSecret, it)
+            }
+            return assertion to decryptedPrf
+        } finally {
+            agreement.zeroize()
             if (pinAuth != null) Arrays.fill(pinAuth, 0.toByte())
         }
     }

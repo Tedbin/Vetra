@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="passkey_badge_vault">Vault Passkey</string>
+    <string name="passkey_badge_prf">PRF</string>
+    <string name="hw_key_cap_prf">PRF (hmac-secret)</string>
+    <string name="hw_key_cap_cred_mgmt">CredMgmt</string>
+    <string name="passkey_cxf_button">FIDO CXF/CXP Encrypted Transfer</string>
+    <string name="passkey_cxf_dialog_title">FIDO CXF/CXP Encrypted Exchange</string>
+    <string name="passkey_cxf_dialog_desc">Export or import Passkeys and Passwords strictly in memory with AES-256-GCM + HKDF-SHA256. No plaintext files are written to disk.</string>
+    <string name="passkey_cxf_passphrase_label">Transfer Passphrase</string>
+    <string name="passkey_cxf_export_action">Export Encrypted CXF</string>
+    <string name="passkey_cxf_import_action">Import Encrypted CXF</string>
+    <string name="passkey_cxf_passphrase_required">Enter a transfer passphrase first.</string>
+    <string name="passkey_cxf_export_success">Encrypted CXF exported safely (%1$d bytes).</string>
+    <string name="passkey_cxf_import_success">Imported %1$d passkeys and %2$d passwords (%3$d duplicates skipped).</string>
+</resources>

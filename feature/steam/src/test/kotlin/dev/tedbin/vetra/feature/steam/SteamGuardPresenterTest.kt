@@ -51,7 +51,7 @@ class SteamGuardPresenterTest {
                 handle = fakeHandle,
                 events = events,
                 timeAligner = SteamTimeAligner(transport, localClockSec = { 1_700_000_000L }),
-                confirmationClient = SteamConfirmationClient(transport),
+                confirmationClient = SteamConfirmationsClient(transport),
                 initialNowEpochSec = 1_700_000_000L,
                 enableTicker = false,
                 ioDispatcher = Dispatchers.Unconfined,
@@ -63,12 +63,20 @@ class SteamGuardPresenterTest {
             }
             assertEquals("2B4C8", state.codeByEntryUuid["s-1"]?.code)
 
-            events.tryEmit(SteamGuardEvent.AlignSteamTime)
+            // Unconsented event must be rejected without touching network
+            events.tryEmit(SteamGuardEvent.AlignSteamTime(userConsented = false))
+            while (state.errorMessage == null) {
+                state = awaitItem()
+            }
+            assertTrue(state.errorMessage!!.contains("api.steampowered.com"))
+            assertEquals(0L, state.timeOffsetSec)
+
+            events.tryEmit(SteamGuardEvent.AlignSteamTime(userConsented = true))
             while (state.timeOffsetSec != 12L) {
                 state = awaitItem()
             }
 
-            events.tryEmit(SteamGuardEvent.RefreshConfirmations)
+            events.tryEmit(SteamGuardEvent.RefreshConfirmations(userConsented = true))
             while (state.confirmations.size != 2) {
                 state = awaitItem()
             }
@@ -77,11 +85,11 @@ class SteamGuardPresenterTest {
 
             val first = state.confirmations[0]
             val second = state.confirmations[1]
-            events.tryEmit(SteamGuardEvent.RespondConfirmation(first, allow = true))
+            events.tryEmit(SteamGuardEvent.RespondConfirmation(first, allow = true, userConsented = true))
             while (state.confirmations.size != 1) {
                 state = awaitItem()
             }
-            events.tryEmit(SteamGuardEvent.RespondConfirmation(second, allow = false))
+            events.tryEmit(SteamGuardEvent.RespondConfirmation(second, allow = false, userConsented = true))
             while (state.confirmations.isNotEmpty()) {
                 state = awaitItem()
             }
@@ -95,14 +103,21 @@ class SteamGuardPresenterTest {
     fun zeroizesRefreshTokenEvenWhenAccessTokenMissing() = runTest {
         val refreshCopy = "secret_refresh_only".encodeToByteArray()
         val fakeHandle = createSteamFakeHandle(null, refreshCopy)
-        val client = SteamConfirmationClient(
+        val client = SteamConfirmationsClient(
             object : SteamNetworkTransport {
                 override suspend fun postQueryTime(): Result<String> = Result.success("{}")
                 override suspend fun getConfirmationList(url: String, cookieHeader: String): Result<String> = Result.success("{}")
                 override suspend fun executeConfirmationOp(url: String, cookieHeader: String): Result<Boolean> = Result.success(true)
             },
         )
-        val result = client.fetchConfirmations(fakeHandle, "s-1", "76561198000000001", "android:dev-1", 1_700_000_000L)
+        val result = client.fetchConfirmations(
+            handle = fakeHandle,
+            entryUuid = "s-1",
+            steamId = "76561198000000001",
+            deviceId = "android:dev-1",
+            alignedTimeSec = 1_700_000_000L,
+            userConsented = true,
+        )
         assertTrue(result.isFailure)
         assertTrue("Refresh token must be zeroed on early return", refreshCopy.all { it == 0.toByte() })
     }
@@ -143,13 +158,11 @@ class SteamGuardPresenterTest {
                 state = awaitItem()
             }
 
-            // 1. Switch bind mode
             events.tryEmit(SteamGuardEvent.SelectBindMethod(SteamBindMethod.CREDENTIALS))
             while (state.activeBindMethod != SteamBindMethod.CREDENTIALS) {
                 state = awaitItem()
             }
 
-            // 2. Offline credentials without Shared Secret or Refresh Token -> rejected & password zeroed
             val pwdMissingSecret = "MyP@ss!".toCharArray()
             events.tryEmit(
                 SteamGuardEvent.BindWithCredentials(
@@ -165,7 +178,6 @@ class SteamGuardPresenterTest {
             assertTrue(state.errorMessage!!.contains("Shared Secret"))
             assertTrue(pwdMissingSecret.all { it == '\u0000' })
 
-            // 3. Offline credentials with refresh-only updates selected account & zeroizes buffers
             val pwdRefreshOnly = "MyP@ss2!".toCharArray()
             val refreshOnly = "  rt_updated_42  ".toCharArray()
             events.tryEmit(
@@ -183,7 +195,6 @@ class SteamGuardPresenterTest {
             assertTrue(pwdRefreshOnly.all { it == '\u0000' })
             assertTrue(refreshOnly.all { it == '\u0000' })
 
-            // 4. Reveal & hide recovery code
             events.tryEmit(SteamGuardEvent.RevealRecoveryCode)
             while (state.recoveryCodeMasked) {
                 state = awaitItem()
@@ -196,7 +207,6 @@ class SteamGuardPresenterTest {
             }
             assertNull(state.revealedRecoveryCode)
 
-            // 5. Bind secret only builds Monica .maFile JSON & zeroizes all secret CharArrays
             val secretChars = "cnOgv/KdpLoP6Nbh0GMkXkPXALQ=".toCharArray()
             val idSecretChars = "aWRlbnRpdHlfMQ==".toCharArray()
             val revChars = "R55555".toCharArray()
@@ -223,7 +233,6 @@ class SteamGuardPresenterTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
-
 
     @Test
     fun importMaFileOfflinePassesManifestAndPassphraseAndZeroizesAllBuffers() = runTest {

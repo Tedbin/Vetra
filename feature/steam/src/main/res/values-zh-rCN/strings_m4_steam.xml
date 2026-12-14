@@ -49,4 +49,14 @@
     <string name="steam_sda_offline_badge">100% 离线</string>
     <string name="steam_sda_import_success">已导入 Steam .maFile：%1$s</string>
     <string name="steam_sda_import_failed">解密或导入 Steam .maFile 失败</string>
+
+    <string name="steam_consent_align_title">确认联网校准 Steam 时间？</string>
+    <string name="steam_consent_align_body">Vetra 将向 %1$s 发送一次按需 HTTPS 请求以计算时钟偏差，不会发送账号凭证，且绝不进行后台轮询。</string>
+    <string name="steam_consent_conf_title">确认拉取 Steam 交易/市场确认？</string>
+    <string name="steam_consent_conf_body">Vetra 将携带签名摘要与会话令牌向 %1$s 发送一次按需 HTTPS 请求，绝不进行后台自动轮询。</string>
+    <string name="steam_consent_allow_title">确认批准此项 Steam 交易？</string>
+    <string name="steam_consent_allow_body">即将向 %2$s 发送一次 HTTPS 批准请求：“%1$s”，是否继续？</string>
+    <string name="steam_consent_reject_title">确认拒绝此项 Steam 交易？</string>
+    <string name="steam_consent_reject_body">即将向 %2$s 发送一次 HTTPS 拒绝请求：“%1$s”，是否继续？</string>
+    <string name="steam_consent_confirm">确认请求</string>
 </resources>

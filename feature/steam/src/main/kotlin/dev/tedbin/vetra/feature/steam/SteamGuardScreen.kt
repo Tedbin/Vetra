@@ -68,6 +68,7 @@ fun SteamGuardScreen(
     var showRecoveryConfirmDialog by remember { mutableStateOf(false) }
     var showQrLoginDialog by remember { mutableStateOf(false) }
     var showTokenDialog by remember { mutableStateOf(false) }
+    var pendingNetworkAction by remember { mutableStateOf<PendingSteamNetworkAction?>(null) }
     var cardTheme by remember { mutableStateOf(SteamCardTheme.CLASSIC) }
 
     Column(
@@ -99,7 +100,7 @@ fun SteamGuardScreen(
             )
             FilledTonalIconButton(
                 enabled = !state.isBusy,
-                onClick = { onEvent(SteamGuardEvent.AlignSteamTime) },
+                onClick = { pendingNetworkAction = PendingSteamNetworkAction.AlignTime },
             ) {
                 Icon(
                     imageVector = VetraActionIcons.Sync,
@@ -108,7 +109,12 @@ fun SteamGuardScreen(
                 )
             }
             Button(onClick = { showBindDialog = true }) {
-                Text(stringResource(R.string.steam_bind_action), maxLines = 1)
+                Text(
+                    text = stringResource(R.string.steam_bind_action),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
 
@@ -169,7 +175,14 @@ fun SteamGuardScreen(
                                     haptics.segmentTick()
                                     onEvent(SteamGuardEvent.SelectAccount(acc.entryUuid))
                                 },
-                                label = { Text(acc.accountName.ifBlank { acc.steamId }) },
+                                label = {
+                                    Text(
+                                        text = acc.accountName.ifBlank { acc.steamId },
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                             )
                         }
                     }
@@ -201,20 +214,50 @@ fun SteamGuardScreen(
                         ) {
                             OutlinedButton(
                                 enabled = !state.isBusy,
-                                onClick = { onEvent(SteamGuardEvent.RefreshConfirmations) },
-                            ) { Text(stringResource(R.string.steam_confirmations)) }
+                                onClick = {
+                                    pendingNetworkAction = PendingSteamNetworkAction.RefreshConfirmations
+                                },
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.steam_confirmations),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             OutlinedButton(
                                 enabled = !state.isBusy,
                                 onClick = { showQrLoginDialog = true },
-                            ) { Text(stringResource(R.string.steam_qr_login)) }
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.steam_qr_login),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             OutlinedButton(
                                 enabled = !state.isBusy,
                                 onClick = { showTokenDialog = true },
-                            ) { Text(stringResource(R.string.steam_tokens)) }
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.steam_tokens),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             OutlinedButton(
                                 enabled = !state.isBusy,
                                 onClick = { onExportMaFileClick(selected.entryUuid) },
-                            ) { Text(stringResource(R.string.steam_export_mafile)) }
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.steam_export_mafile),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
 
@@ -249,11 +292,13 @@ fun SteamGuardScreen(
                         isBusy = state.isBusy,
                         onReject = {
                             haptics.reject()
-                            onEvent(SteamGuardEvent.RespondConfirmation(item, allow = false))
+                            pendingNetworkAction =
+                                PendingSteamNetworkAction.RespondConfirmation(item, allow = false)
                         },
                         onAllow = {
                             haptics.confirm()
-                            onEvent(SteamGuardEvent.RespondConfirmation(item, allow = true))
+                            pendingNetworkAction =
+                                PendingSteamNetworkAction.RespondConfirmation(item, allow = true)
                         },
                     )
                 }
@@ -264,6 +309,27 @@ fun SteamGuardScreen(
             }
         }
     }
+
+    SteamNetworkConsentDialog(
+        action = pendingNetworkAction,
+        onDismiss = { pendingNetworkAction = null },
+        onConfirm = { confirmed ->
+            when (confirmed) {
+                PendingSteamNetworkAction.AlignTime ->
+                    onEvent(SteamGuardEvent.AlignSteamTime(userConsented = true))
+                PendingSteamNetworkAction.RefreshConfirmations ->
+                    onEvent(SteamGuardEvent.RefreshConfirmations(userConsented = true))
+                is PendingSteamNetworkAction.RespondConfirmation ->
+                    onEvent(
+                        SteamGuardEvent.RespondConfirmation(
+                            item = confirmed.item,
+                            allow = confirmed.allow,
+                            userConsented = true,
+                        ),
+                    )
+            }
+        },
+    )
 
     SteamGuardDialogs(
         showBindDialog = showBindDialog,
@@ -316,6 +382,8 @@ private fun SteamConfirmationCard(
                     text = item.headline,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 VetraStatusPill(
@@ -339,12 +407,26 @@ private fun SteamConfirmationCard(
                     enabled = !isBusy,
                     onClick = onReject,
                     modifier = Modifier.weight(1f),
-                ) { Text(stringResource(R.string.steam_reject)) }
+                ) {
+                    Text(
+                        text = stringResource(R.string.steam_reject),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Button(
                     enabled = !isBusy,
                     onClick = onAllow,
                     modifier = Modifier.weight(1f),
-                ) { Text(stringResource(R.string.steam_allow)) }
+                ) {
+                    Text(
+                        text = stringResource(R.string.steam_allow),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

@@ -1,3 +1,5 @@
+use aes_gcm::aead::{Aead, KeyInit as AeadKeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 use ciborium::Value as CborValue;
@@ -7,6 +9,7 @@ use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{DerSignature, SigningKey as P256SigningKey};
 use p256::pkcs8::EncodePrivateKey as P256EncodePrivateKey;
 use p256::pkcs8::LineEnding;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
@@ -24,7 +27,13 @@ pub const KPEX_PASSKEY_FLAG_BE: &str = "KPEX_PASSKEY_FLAG_BE";
 pub const KPEX_PASSKEY_FLAG_BS: &str = "KPEX_PASSKEY_FLAG_BS";
 pub const KPEX_PASSKEY_PRF_ENABLED: &str = "KPEX_PASSKEY_PRF_ENABLED";
 pub const KPEX_PASSKEY_PRF_SECRET: &str = "KPEX_PASSKEY_PRF_SECRET";
+/// Standard KeePassXC / WebAuthn PRF secret field (`Protected=True`, 32-byte random secret).
+pub const KPEX_PASSKEY_HMAC: &str = "KPEX_PASSKEY_HMAC";
 pub const KPEX_PASSKEY_MARKER: &str = "Passkey";
+
+/// FIDO CXF/CXP encrypted credential exchange envelope version and HKDF info label.
+pub const CXF_ENVELOPE_VERSION: u8 = 1;
+pub const CXF_HKDF_INFO: &[u8] = b"Vetra-FIDO-CXF-CXP-v1-AES256GCM";
 
 // WebAuthn authenticatorData flags:
 // UP = 0x01 (User Present), UV = 0x04 (User Verified), BE = 0x08 (Backup Eligible),
@@ -53,6 +62,185 @@ pub struct GeneratedPasskey {
 pub struct PasskeyPrfOutputs {
     pub first: Zeroizing<Vec<u8>>,
     pub second: Option<Zeroizing<Vec<u8>>>,
+}
+
+/// Encrypted FIDO CXF/CXP transfer envelope (in-memory HKDF-SHA256 + AES-256-GCM).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CxfEncryptedEnvelope {
+    pub version: u8,
+    pub kdf: String,
+    pub cipher: String,
+    pub salt_b64url: String,
+    pub nonce_b64url: String,
+    pub ciphertext_b64url: String,
+}
+
+/// Generates a 32-byte OS-CSPRNG secret for `KPEX_PASSKEY_HMAC`, encoded as unpadded Base64URL.
+pub fn generate_passkey_hmac_secret() -> Result<Zeroizing<String>, CryptoError> {
+    let mut raw = Zeroizing::new([0u8; 32]);
+    getrandom::fill(&mut *raw)
+        .map_err(|e| CryptoError::Crypto(format!("random KPEX_PASSKEY_HMAC failed: {e}")))?;
+    Ok(Zeroizing::new(URL_SAFE_NO_PAD.encode(raw.as_slice())))
+}
+
+/// Decodes a `KPEX_PASSKEY_HMAC` / `KPEX_PASSKEY_PRF_SECRET` value encoded as hex,
+/// Base64URL, or standard Base64 into a zeroizing byte buffer (>= 32 bytes).
+pub fn decode_passkey_hmac_secret(raw: &str) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(CryptoError::InvalidPasskey(
+            "empty KPEX_PASSKEY_HMAC secret".to_owned(),
+        ));
+    }
+    if trimmed.len() >= 64
+        && trimmed.len().is_multiple_of(2)
+        && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+        && let Ok(decoded) = hex::decode(trimmed)
+        && decoded.len() >= 32
+    {
+        return Ok(Zeroizing::new(decoded));
+    }
+    let decoded = URL_SAFE_NO_PAD
+        .decode(trimmed)
+        .or_else(|_| URL_SAFE.decode(trimmed))
+        .or_else(|_| STANDARD_NO_PAD.decode(trimmed))
+        .or_else(|_| STANDARD.decode(trimmed))
+        .map_err(|_| {
+            CryptoError::InvalidPasskey("invalid Base64/Hex KPEX_PASSKEY_HMAC secret".to_owned())
+        })?;
+    if decoded.len() < 32 {
+        return Err(CryptoError::InvalidPasskey(
+            "KPEX_PASSKEY_HMAC secret must be at least 32 bytes".to_owned(),
+        ));
+    }
+    Ok(Zeroizing::new(decoded))
+}
+
+fn hkdf_sha256_32(
+    ikm: &[u8],
+    salt: &[u8],
+    info: &[u8],
+) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
+    let mut extract = <Hmac<Sha256> as KeyInit>::new_from_slice(salt)
+        .map_err(|_| CryptoError::Crypto("HKDF extract init failed".to_owned()))?;
+    extract.update(ikm);
+    let prk = Zeroizing::new(extract.finalize().into_bytes());
+
+    let mut expand = <Hmac<Sha256> as KeyInit>::new_from_slice(prk.as_slice())
+        .map_err(|_| CryptoError::Crypto("HKDF expand init failed".to_owned()))?;
+    expand.update(info);
+    expand.update(&[0x01u8]);
+    let okm_bytes = expand.finalize().into_bytes();
+
+    let mut out = Zeroizing::new([0u8; 32]);
+    out.copy_from_slice(okm_bytes.as_slice());
+    Ok(out)
+}
+
+/// Encrypts a FIDO CXF/CXP JSON payload strictly in memory using HKDF-SHA256 + AES-256-GCM.
+pub fn cxf_encrypt_envelope(
+    plaintext: &[u8],
+    passphrase: &[u8],
+    aad: &[u8],
+) -> Result<CxfEncryptedEnvelope, CryptoError> {
+    if passphrase.is_empty() {
+        return Err(CryptoError::InvalidPasskey(
+            "CXF passphrase must be non-empty".to_owned(),
+        ));
+    }
+    let mut salt = [0u8; 16];
+    let mut nonce_bytes = [0u8; 12];
+    getrandom::fill(&mut salt)
+        .map_err(|e| CryptoError::Crypto(format!("random CXF salt failed: {e}")))?;
+    getrandom::fill(&mut nonce_bytes)
+        .map_err(|e| CryptoError::Crypto(format!("random CXF nonce failed: {e}")))?;
+
+    let key = hkdf_sha256_32(passphrase, &salt, CXF_HKDF_INFO)?;
+    let cipher = Aes256Gcm::new_from_slice(key.as_slice())
+        .map_err(|_| CryptoError::Crypto("CXF AES-256-GCM init failed".to_owned()))?;
+    let nonce = Nonce::try_from(nonce_bytes.as_slice())
+        .map_err(|_| CryptoError::Crypto("invalid CXF GCM nonce".to_owned()))?;
+    let ciphertext = cipher
+        .encrypt(
+            &nonce,
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
+        .map_err(|_| CryptoError::Crypto("CXF AES-256-GCM encryption failed".to_owned()))?;
+
+    Ok(CxfEncryptedEnvelope {
+        version: CXF_ENVELOPE_VERSION,
+        kdf: "HKDF-SHA256".to_owned(),
+        cipher: "AES-256-GCM".to_owned(),
+        salt_b64url: URL_SAFE_NO_PAD.encode(salt),
+        nonce_b64url: URL_SAFE_NO_PAD.encode(nonce_bytes),
+        ciphertext_b64url: URL_SAFE_NO_PAD.encode(ciphertext),
+    })
+}
+
+/// Decrypts an encrypted FIDO CXF/CXP envelope strictly in memory and returns zeroizing plaintext.
+pub fn cxf_decrypt_envelope(
+    envelope: &CxfEncryptedEnvelope,
+    passphrase: &[u8],
+    aad: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+    if envelope.version != CXF_ENVELOPE_VERSION {
+        return Err(CryptoError::InvalidPasskey(format!(
+            "unsupported CXF envelope version: {}",
+            envelope.version
+        )));
+    }
+    if !envelope.cipher.eq_ignore_ascii_case("AES-256-GCM") {
+        return Err(CryptoError::InvalidPasskey(format!(
+            "unsupported CXF cipher: {}",
+            envelope.cipher
+        )));
+    }
+    if passphrase.is_empty() {
+        return Err(CryptoError::InvalidPasskey(
+            "CXF passphrase must be non-empty".to_owned(),
+        ));
+    }
+    let salt = URL_SAFE_NO_PAD
+        .decode(envelope.salt_b64url.trim())
+        .or_else(|_| URL_SAFE.decode(envelope.salt_b64url.trim()))
+        .map_err(|_| CryptoError::InvalidPasskey("invalid CXF salt encoding".to_owned()))?;
+    let nonce_bytes = URL_SAFE_NO_PAD
+        .decode(envelope.nonce_b64url.trim())
+        .or_else(|_| URL_SAFE.decode(envelope.nonce_b64url.trim()))
+        .map_err(|_| CryptoError::InvalidPasskey("invalid CXF nonce encoding".to_owned()))?;
+    let ciphertext = URL_SAFE_NO_PAD
+        .decode(envelope.ciphertext_b64url.trim())
+        .or_else(|_| URL_SAFE.decode(envelope.ciphertext_b64url.trim()))
+        .map_err(|_| CryptoError::InvalidPasskey("invalid CXF ciphertext encoding".to_owned()))?;
+    if salt.len() < 16 || nonce_bytes.len() != 12 {
+        return Err(CryptoError::InvalidPasskey(
+            "invalid CXF salt or nonce length".to_owned(),
+        ));
+    }
+
+    let key = hkdf_sha256_32(passphrase, &salt, CXF_HKDF_INFO)?;
+    let cipher = Aes256Gcm::new_from_slice(key.as_slice())
+        .map_err(|_| CryptoError::Crypto("CXF AES-256-GCM init failed".to_owned()))?;
+    let nonce = Nonce::try_from(nonce_bytes.as_slice())
+        .map_err(|_| CryptoError::InvalidPasskey("invalid CXF GCM nonce".to_owned()))?;
+    let plaintext = cipher
+        .decrypt(
+            &nonce,
+            Payload {
+                msg: ciphertext.as_slice(),
+                aad,
+            },
+        )
+        .map_err(|_| {
+            CryptoError::InvalidPasskey(
+                "CXF authentication failed (wrong passphrase or corrupted payload)".to_owned(),
+            )
+        })?;
+    Ok(Zeroizing::new(plaintext))
 }
 
 /// Parses cross-client `KPEX_PASSKEY_FLAG_BE` / `KPEX_PASSKEY_FLAG_BS` values.
@@ -192,7 +380,7 @@ pub fn evaluate_passkey_prf(
     Ok(PasskeyPrfOutputs { first, second })
 }
 
-/// Generates a new ES256 (P-256) Passkey credential with `signCount = 0` and no PRF extension.
+/// Generates a new ES256 (P-256) Passkey credential with `signCount = 0`.
 pub fn generate_p256_passkey(
     rp_id: &str,
     user_verified: bool,
@@ -432,6 +620,46 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e}"));
         mac.update(&h.finalize());
         assert_eq!(outputs.first.as_slice(), mac.finalize().into_bytes().as_slice());
+    }
+
+    #[test]
+    fn hmac_secret_generation_and_decoding_supports_hex_and_b64url() {
+        let generated = generate_passkey_hmac_secret()
+            .unwrap_or_else(|e| panic!("generate hmac failed: {e}"));
+        let decoded = decode_passkey_hmac_secret(&generated)
+            .unwrap_or_else(|e| panic!("decode b64url hmac failed: {e}"));
+        assert_eq!(decoded.len(), 32);
+
+        let hex_secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let decoded_hex = decode_passkey_hmac_secret(hex_secret)
+            .unwrap_or_else(|e| panic!("decode hex hmac failed: {e}"));
+        assert_eq!(decoded_hex.len(), 32);
+        assert!(decode_passkey_hmac_secret("short").is_err());
+    }
+
+    #[test]
+    fn cxf_encrypted_envelope_roundtrip_and_tamper_rejection() {
+        let plaintext = br#"{"version":{"major":0,"minor":1},"accounts":[]}"#;
+        let passphrase = b"correct-horse-battery-staple";
+        let aad = b"fido-cxf-v1";
+        let env = cxf_encrypt_envelope(plaintext, passphrase, aad)
+            .unwrap_or_else(|e| panic!("encrypt failed: {e}"));
+        assert_eq!(env.version, CXF_ENVELOPE_VERSION);
+        assert_eq!(env.kdf, "HKDF-SHA256");
+        assert_eq!(env.cipher, "AES-256-GCM");
+
+        let decrypted = cxf_decrypt_envelope(&env, passphrase, aad)
+            .unwrap_or_else(|e| panic!("decrypt failed: {e}"));
+        assert_eq!(decrypted.as_slice(), plaintext);
+
+        // Wrong passphrase must fail
+        assert!(cxf_decrypt_envelope(&env, b"wrong-passphrase", aad).is_err());
+        // Wrong AAD must fail
+        assert!(cxf_decrypt_envelope(&env, passphrase, b"other-aad").is_err());
+        // Tampered ciphertext must fail
+        let mut tampered = env.clone();
+        tampered.ciphertext_b64url.push('A');
+        assert!(cxf_decrypt_envelope(&tampered, passphrase, aad).is_err());
     }
 
     #[test]

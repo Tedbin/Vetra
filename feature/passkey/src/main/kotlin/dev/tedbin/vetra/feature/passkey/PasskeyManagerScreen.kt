@@ -1,5 +1,9 @@
 package dev.tedbin.vetra.feature.passkey
 
+import android.nfc.NfcAdapter
+import android.nfc.tech.IsoDep
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,15 +14,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -35,24 +44,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraDialog
-import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.PasskeyMatch
+import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.feature.passkeyhardware.HardwareTransportType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
-import java.util.Date
+import java.util.Arrays
+
+private enum class PasskeyManagerTab { VAULT_PASSKEYS, HARDWARE_KEYS }
 
 /**
- * Vault-wide Passkey Manager listing all `KPEX_PASSKEY_*` (and legacy Monica Passkey)
- * credentials in the active KDBX vault. Hardware CTAP2 parameters are preserved for Phase 4.
+ * Unified Passkey Manager distinguishing Vault Passkeys (`KPEX_PASSKEY_*`, FIDO CXF/CXP)
+ * from USB-C/NFC CTAP2 Physical Hardware Security Keys.
  */
 @Composable
-@Suppress("UNUSED_PARAMETER")
 fun PasskeyManagerScreen(
     handle: VaultHandle,
     persistMutation: suspend () -> Unit,
@@ -63,18 +72,129 @@ fun PasskeyManagerScreen(
     onSetHardwarePin: (CharArray) -> Unit = {},
     onChangeHardwarePin: (currentPin: CharArray, newPin: CharArray) -> Unit = { _, _ -> },
     onRefreshResidentCredentials: () -> Unit = {},
+    onNfcTagDiscovered: (IsoDep) -> Unit = {},
+    onBeforeLaunchExternalPicker: () -> Unit = {},
+    onExternalPickerLaunchFailed: () -> Unit = {},
     isScreenRecordingActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var activeTab by remember { mutableStateOf(PasskeyManagerTab.VAULT_PASSKEYS) }
     var passkeys by remember(handle) { mutableStateOf<List<PasskeyMatch>>(emptyList()) }
     var reloadTick by remember(handle) { mutableIntStateOf(0) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<PasskeyMatch?>(null) }
+    var showCxfDialog by remember { mutableStateOf(false) }
     var isBusy by remember { mutableStateOf(false) }
+    val cxfPassphraseState = remember { TextFieldState() }
     val isReadOnly = remember(handle) { runCatching { handle.isReadOnlyLegacyKdbx3() }.getOrDefault(false) }
     val deletedLabel = stringResource(R.string.passkey_manager_deleted)
+    val cxfPassRequiredMsg = stringResource(R.string.passkey_cxf_passphrase_required)
+
+    DisposableEffect(Unit) {
+        onDispose { cxfPassphraseState.clearText() }
+    }
+
+    val isNfcListening = activeTab == PasskeyManagerTab.HARDWARE_KEYS &&
+        hardwareKeyState.isScanning &&
+        hardwareKeyState.activeTransport == HardwareTransportType.NFC
+    DisposableEffect(context, isNfcListening) {
+        val activity = context.findHostActivity()
+        val adapter = activity?.let { NfcAdapter.getDefaultAdapter(it) }
+        if (isNfcListening && activity != null && adapter != null && adapter.isEnabled) {
+            val flags = NfcAdapter.FLAG_READER_NFC_A or
+                NfcAdapter.FLAG_READER_NFC_B or
+                NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
+            adapter.enableReaderMode(
+                activity,
+                { tag -> IsoDep.get(tag)?.let(onNfcTagDiscovered) },
+                flags,
+                null,
+            )
+        }
+        onDispose {
+            if (activity != null && adapter != null) {
+                runCatching { adapter.disableReaderMode(activity) }
+            }
+        }
+    }
+
+    val cxfExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val passChars = cxfPassphraseState.text.toZeroizableCharArray()
+        if (passChars.isEmpty()) {
+            errorMsg = cxfPassRequiredMsg
+            return@rememberLauncherForActivityResult
+        }
+        isBusy = true
+        scope.launch {
+            try {
+                val encrypted = withContext(Dispatchers.IO) {
+                    CxfCredentialExchangeManager.exportVaultToEncryptedCxfBytes(handle, passChars)
+                }
+                withContext(Dispatchers.IO) {
+                    val out = runCatching { context.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+                        ?: context.contentResolver.openOutputStream(uri)
+                        ?: error("Unable to open CXF export destination")
+                    out.use { it.write(encrypted) }
+                }
+                statusMsg = context.getString(R.string.passkey_cxf_export_success, encrypted.size)
+                errorMsg = null
+                showCxfDialog = false
+            } catch (e: Exception) {
+                errorMsg = e.message
+            } finally {
+                Arrays.fill(passChars, '\u0000')
+                cxfPassphraseState.clearText()
+                isBusy = false
+            }
+        }
+    }
+
+    val cxfImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val passChars = cxfPassphraseState.text.toZeroizableCharArray()
+        if (passChars.isEmpty()) {
+            errorMsg = cxfPassRequiredMsg
+            return@rememberLauncherForActivityResult
+        }
+        isBusy = true
+        scope.launch {
+            try {
+                val payload = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { readBoundedCxfBytes(it) }
+                        ?: error("Unable to read CXF file")
+                }
+                val summary = withContext(Dispatchers.IO) {
+                    CxfCredentialExchangeManager.importEncryptedCxfBytesIntoVault(handle, payload, passChars)
+                }
+                if (summary.importedPasskeys > 0 || summary.importedPasswords > 0) {
+                    persistMutation()
+                    reloadTick += 1
+                }
+                statusMsg = context.getString(
+                    R.string.passkey_cxf_import_success,
+                    summary.importedPasskeys,
+                    summary.importedPasswords,
+                    summary.skippedDuplicates,
+                )
+                errorMsg = null
+                showCxfDialog = false
+            } catch (e: Exception) {
+                errorMsg = e.message
+            } finally {
+                Arrays.fill(passChars, '\u0000')
+                cxfPassphraseState.clearText()
+                isBusy = false
+            }
+        }
+    }
 
     LaunchedEffect(handle, reloadTick) {
         if (handle.isLocked()) {
@@ -108,47 +228,114 @@ fun PasskeyManagerScreen(
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
         }
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VetraStatusPill(text = stringResource(R.string.passkey_manager_count, passkeys.size))
-            }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = activeTab == PasskeyManagerTab.VAULT_PASSKEYS,
+                onClick = { activeTab = PasskeyManagerTab.VAULT_PASSKEYS },
+                label = { Text(stringResource(R.string.passkey_tab_vault)) },
+            )
+            FilterChip(
+                selected = activeTab == PasskeyManagerTab.HARDWARE_KEYS,
+                onClick = { activeTab = PasskeyManagerTab.HARDWARE_KEYS },
+                label = { Text(stringResource(R.string.passkey_tab_hardware)) },
+            )
         }
 
         statusMsg?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
-        if (passkeys.isEmpty()) {
-            Text(
-                text = stringResource(R.string.passkey_manager_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(passkeys, key = { "${it.entryUuid}:${it.credentialIdB64Url}" }) { item ->
-                    VaultPasskeyCard(
-                        item = item,
-                        isReadOnly = isReadOnly,
-                        isBusy = isBusy,
-                        onOpenEntry = { onOpenEntry(item.entryUuid) },
-                        onRequestDelete = { pendingDelete = item },
+        if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) {
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    HardwareKeyManagementSection(
+                        state = hardwareKeyState,
+                        isScreenRecordingActive = isScreenRecordingActive,
+                        onScanHardwareKey = onScanHardwareKey,
+                        onSetPin = onSetHardwarePin,
+                        onChangePin = onChangeHardwarePin,
+                        onRefreshResidentCredentials = onRefreshResidentCredentials,
                     )
                 }
                 item { Spacer(modifier = Modifier.height(24.dp)) }
             }
+        } else {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VetraStatusPill(text = stringResource(R.string.passkey_manager_count, passkeys.size))
+                    FilledTonalButton(enabled = !isBusy, onClick = { showCxfDialog = true }) {
+                        Text(stringResource(R.string.passkey_cxf_button))
+                    }
+                }
+            }
+
+            if (passkeys.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.passkey_manager_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(passkeys, key = { "${it.entryUuid}:${it.credentialIdB64Url}" }) { item ->
+                        VaultPasskeyCard(
+                            item = item,
+                            isReadOnly = isReadOnly,
+                            isBusy = isBusy,
+                            onOpenEntry = { onOpenEntry(item.entryUuid) },
+                            onRequestDelete = { pendingDelete = item },
+                        )
+                    }
+                    item { Spacer(modifier = Modifier.height(24.dp)) }
+                }
+            }
         }
+    }
+
+    if (showCxfDialog) {
+        CxfExchangeDialog(
+            passphraseState = cxfPassphraseState,
+            isReadOnly = isReadOnly,
+            isBusy = isBusy,
+            isScreenRecordingActive = isScreenRecordingActive,
+            onExportClick = {
+                if (cxfPassphraseState.text.isEmpty()) {
+                    errorMsg = cxfPassRequiredMsg
+                    return@CxfExchangeDialog
+                }
+                onBeforeLaunchExternalPicker()
+                runCatching { cxfExportLauncher.launch("vetra_exchange.cxf.json") }
+                    .onFailure { err ->
+                        onExternalPickerLaunchFailed()
+                        errorMsg = err.message
+                    }
+            },
+            onImportClick = {
+                if (cxfPassphraseState.text.isEmpty()) {
+                    errorMsg = cxfPassRequiredMsg
+                    return@CxfExchangeDialog
+                }
+                onBeforeLaunchExternalPicker()
+                runCatching { cxfImportLauncher.launch(arrayOf("application/json", "*/*")) }
+                    .onFailure { err ->
+                        onExternalPickerLaunchFailed()
+                        errorMsg = err.message
+                    }
+            },
+            onDismiss = {
+                if (!isBusy) {
+                    cxfPassphraseState.clearText()
+                    showCxfDialog = false
+                }
+            },
+        )
     }
 
     pendingDelete?.let { target ->
@@ -175,10 +362,7 @@ fun PasskeyManagerScreen(
                         }
                     },
                 ) {
-                    Text(
-                        text = stringResource(R.string.passkey_manager_confirm_delete),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    Text(stringResource(R.string.passkey_manager_confirm_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -187,75 +371,7 @@ fun PasskeyManagerScreen(
                 }
             },
         ) {
-            Text(
-                stringResource(
-                    R.string.passkey_manager_delete_body,
-                    target.rpId,
-                    target.userName.ifBlank { target.entryTitle },
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun VaultPasskeyCard(
-    item: PasskeyMatch,
-    isReadOnly: Boolean,
-    isBusy: Boolean,
-    onOpenEntry: () -> Unit,
-    onRequestDelete: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                VetraEntryAvatar(
-                    title = item.entryTitle.ifBlank { item.rpId },
-                    urls = listOf("https://${item.rpId}"),
-                    fallbackIcon = VetraIcons.Key,
-                    size = 42.dp,
-                    cornerRadius = 12.dp,
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = item.entryTitle.ifBlank { item.rpId },
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${item.rpId} · ${item.userName.ifBlank { item.userDisplayName }}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (item.createdAtEpochSec > 0L) {
-                        val formatted = remember(item.createdAtEpochSec) {
-                            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                                .format(Date(item.createdAtEpochSec * 1000L))
-                        }
-                        Text(
-                            text = stringResource(R.string.passkey_manager_created, formatted),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpenEntry) {
-                    Text(stringResource(R.string.passkey_manager_open_entry))
-                }
-                if (!isReadOnly) {
-                    TextButton(enabled = !isBusy, onClick = onRequestDelete) {
-                        Text(text = stringResource(R.string.passkey_manager_delete), color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
+            Text(stringResource(R.string.passkey_manager_delete_body, target.rpId, target.userName.ifBlank { target.entryTitle }))
         }
     }
 }

@@ -41,9 +41,13 @@ sealed interface SteamGuardEvent {
     data class SelectAccount(val entryUuid: String) : SteamGuardEvent
     data class SelectBindMethod(val method: SteamBindMethod) : SteamGuardEvent
     data class TickOtp(val nowEpochSec: Long) : SteamGuardEvent
-    data object AlignSteamTime : SteamGuardEvent
-    data object RefreshConfirmations : SteamGuardEvent
-    data class RespondConfirmation(val item: SteamConfirmationItem, val allow: Boolean) : SteamGuardEvent
+    data class AlignSteamTime(val userConsented: Boolean = false) : SteamGuardEvent
+    data class RefreshConfirmations(val userConsented: Boolean = false) : SteamGuardEvent
+    data class RespondConfirmation(
+        val item: SteamConfirmationItem,
+        val allow: Boolean,
+        val userConsented: Boolean = false,
+    ) : SteamGuardEvent
     data class SignQrLoginChallenge(val challengeChars: CharArray) : SteamGuardEvent
     data class UpdateSessionTokens(
         val accessTokenChars: CharArray?,
@@ -81,7 +85,7 @@ fun SteamGuardPresenter(
     events: Flow<SteamGuardEvent>,
     onPersistMutation: suspend () -> Unit = {},
     timeAligner: SteamTimeAligner = remember { SteamTimeAligner() },
-    confirmationClient: SteamConfirmationClient = remember { SteamConfirmationClient() },
+    confirmationClient: SteamConfirmationsClient = remember { SteamConfirmationsClient() },
     initialNowEpochSec: Long = System.currentTimeMillis() / 1000L,
     enableTicker: Boolean = true,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -127,7 +131,7 @@ fun SteamGuardPresenter(
             }
             errorMessage = null
         }.onFailure { err ->
-            errorMessage = err.message ?: "Unable to load Steam accounts"
+            errorMessage = SteamSecretSanitizer.sanitizeThrowable(err, "Unable to load Steam accounts")
         }
     }
 
@@ -160,20 +164,20 @@ fun SteamGuardPresenter(
                 }
                 is SteamGuardEvent.SelectBindMethod -> activeBindMethod = event.method
                 is SteamGuardEvent.TickOtp -> nowEpochSec = event.nowEpochSec
-                SteamGuardEvent.AlignSteamTime -> {
+                is SteamGuardEvent.AlignSteamTime -> {
                     isBusy = true
-                    timeAligner.fetchOffsetSeconds()
+                    timeAligner.fetchOffsetSeconds(userConsented = event.userConsented)
                         .onSuccess { offset ->
                             timeOffsetSec = offset
                             statusMessage = "Steam clock offset: ${offset}s"
                             errorMessage = null
                         }
                         .onFailure { err ->
-                            errorMessage = err.message ?: "Time alignment failed"
+                            errorMessage = SteamSecretSanitizer.sanitizeThrowable(err, "Time alignment failed")
                         }
                     isBusy = false
                 }
-                SteamGuardEvent.RefreshConfirmations -> {
+                is SteamGuardEvent.RefreshConfirmations -> {
                     val account = accounts.firstOrNull { it.entryUuid == selectedUuid } ?: return@collect
                     isBusy = true
                     val aligned = timeAligner.alignedNowEpochSec(timeOffsetSec)
@@ -183,12 +187,13 @@ fun SteamGuardPresenter(
                         steamId = account.steamId,
                         deviceId = account.deviceId,
                         alignedTimeSec = aligned,
+                        userConsented = event.userConsented,
                     ).onSuccess { list ->
                         confirmations = list
                         statusMessage = "${list.size} pending confirmation(s)"
                         errorMessage = null
                     }.onFailure { err ->
-                        errorMessage = err.message ?: "Failed to load confirmations"
+                        errorMessage = SteamSecretSanitizer.sanitizeThrowable(err, "Failed to load confirmations")
                     }
                     isBusy = false
                 }
@@ -204,6 +209,7 @@ fun SteamGuardPresenter(
                         confirmation = event.item,
                         allow = event.allow,
                         alignedTimeSec = aligned,
+                        userConsented = event.userConsented,
                     ).onSuccess { ok ->
                         if (ok) {
                             confirmations = confirmations.filterNot { it.id == event.item.id }
@@ -212,7 +218,7 @@ fun SteamGuardPresenter(
                             errorMessage = "Steam rejected confirmation operation"
                         }
                     }.onFailure { err ->
-                        errorMessage = err.message ?: "Confirmation request failed"
+                        errorMessage = SteamSecretSanitizer.sanitizeThrowable(err, "Confirmation request failed")
                     }
                     isBusy = false
                 }
@@ -225,13 +231,11 @@ fun SteamGuardPresenter(
                         if (account == null) return@collect
                         payloadBytes = event.challengeChars.toZeroizableUtf8Bytes()
                         val bytes = payloadBytes
-                        sigBytes = withContext(ioDispatcher) {
-                            handle.signSteamLoginApproval(account.entryUuid, bytes)
-                        }
+                        sigBytes = withContext(ioDispatcher) { handle.signSteamLoginApproval(account.entryUuid, bytes) }
                         statusMessage = "Signed Steam QR login challenge (${sigBytes.size} bytes)"
                         errorMessage = null
                     } catch (t: Throwable) {
-                        errorMessage = t.message ?: "Failed to sign Steam QR login challenge"
+                        errorMessage = SteamSecretSanitizer.sanitizeThrowable(t, "Failed to sign Steam QR login challenge")
                     } finally {
                         event.challengeChars.fill('\u0000')
                         payloadBytes?.fill(0)
@@ -251,17 +255,13 @@ fun SteamGuardPresenter(
                         val aPatch = accessBytes?.let { SteamTokenPatch.Set(it) } ?: SteamTokenPatch.Keep
                         val rPatch = refreshBytes?.let { SteamTokenPatch.Set(it) } ?: SteamTokenPatch.Keep
                         withContext(ioDispatcher) {
-                            handle.updateSteamSessionTokens(
-                                entryUuid = account.entryUuid,
-                                accessToken = aPatch,
-                                refreshToken = rPatch,
-                            )
+                            handle.updateSteamSessionTokens(account.entryUuid, aPatch, rPatch)
                         }
                         onPersistMutation()
                         statusMessage = "Steam session tokens updated"
                         errorMessage = null
                     } catch (t: Throwable) {
-                        errorMessage = t.message ?: "Failed to update Steam session tokens"
+                        errorMessage = SteamSecretSanitizer.sanitizeThrowable(t, "Failed to update Steam session tokens")
                     } finally {
                         event.accessTokenChars?.fill('\u0000')
                         event.refreshTokenChars?.fill('\u0000')
@@ -285,9 +285,7 @@ fun SteamGuardPresenter(
                                 steamIdRaw = event.steamIdRaw,
                                 revocationCodeChars = event.revocationCodeChars,
                             )
-                            val newUuid = withContext(ioDispatcher) {
-                                handle.importSteamMafile(payloadUtf8 = payloadBytes)
-                            }
+                            val newUuid = withContext(ioDispatcher) { handle.importSteamMafile(payloadUtf8 = payloadBytes) }
                             onPersistMutation()
                             selectedUuid = newUuid
                             recoveryCodeMasked = true
@@ -297,7 +295,7 @@ fun SteamGuardPresenter(
                             errorMessage = null
                         }
                     } catch (t: Throwable) {
-                        errorMessage = t.message ?: "Failed to bind Steam Guard secret"
+                        errorMessage = SteamSecretSanitizer.sanitizeThrowable(t, "Failed to bind Steam Guard secret")
                     } finally {
                         event.sharedSecretChars.fill('\u0000')
                         event.identitySecretChars?.fill('\u0000')
@@ -324,9 +322,7 @@ fun SteamGuardPresenter(
                                 steamIdRaw = event.steamIdRaw,
                                 refreshTokenChars = event.refreshTokenChars,
                             )
-                            val newUuid = withContext(ioDispatcher) {
-                                handle.importSteamMafile(payloadUtf8 = payloadBytes)
-                            }
+                            val newUuid = withContext(ioDispatcher) { handle.importSteamMafile(payloadUtf8 = payloadBytes) }
                             onPersistMutation()
                             selectedUuid = newUuid
                             recoveryCodeMasked = true
@@ -342,11 +338,7 @@ fun SteamGuardPresenter(
                                 refreshBytes = SteamIdFormatter.toTrimmedZeroizableUtf8Bytes(event.refreshTokenChars)
                                 val patch = refreshBytes?.let { SteamTokenPatch.Set(it) } ?: SteamTokenPatch.Keep
                                 withContext(ioDispatcher) {
-                                    handle.updateSteamSessionTokens(
-                                        entryUuid = target.entryUuid,
-                                        accessToken = SteamTokenPatch.Keep,
-                                        refreshToken = patch,
-                                    )
+                                    handle.updateSteamSessionTokens(target.entryUuid, SteamTokenPatch.Keep, patch)
                                 }
                                 onPersistMutation()
                                 statusMessage = "Updated Steam session token for ${target.accountName}"
@@ -356,7 +348,7 @@ fun SteamGuardPresenter(
                             errorMessage = "Offline credential binding requires a Shared Secret or Refresh Token"
                         }
                     } catch (t: Throwable) {
-                        errorMessage = t.message ?: "Failed to bind Steam Guard credentials"
+                        errorMessage = SteamSecretSanitizer.sanitizeThrowable(t, "Failed to bind Steam Guard credentials")
                     } finally {
                         event.passwordChars.fill('\u0000')
                         event.sharedSecretChars?.fill('\u0000')
@@ -389,7 +381,7 @@ fun SteamGuardPresenter(
                             errorMessage = null
                         }
                     } catch (t: Throwable) {
-                        errorMessage = t.message ?: "Failed to read revocation code"
+                        errorMessage = SteamSecretSanitizer.sanitizeThrowable(t, "Failed to read revocation code")
                     } finally {
                         secretBytes?.fill(0)
                         isBusy = false
@@ -415,7 +407,10 @@ fun SteamGuardPresenter(
                         statusMessage = event.successMessage ?: event.fileName
                         errorMessage = null
                     } catch (t: Throwable) {
-                        errorMessage = t.message ?: event.defaultErrorMessage ?: event.fileName
+                        errorMessage = SteamSecretSanitizer.sanitizeThrowable(
+                            t,
+                            event.defaultErrorMessage ?: event.fileName,
+                        )
                     } finally {
                         event.payloadBytes.fill(0)
                         event.passphraseChars?.fill('\u0000')

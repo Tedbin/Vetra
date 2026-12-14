@@ -12,7 +12,10 @@ import dev.tedbin.vetra.feature.passkey.HardwareResidentCredentialSummary
 import dev.tedbin.vetra.feature.passkeyhardware.CborCodec
 import dev.tedbin.vetra.feature.passkeyhardware.CborValue
 import dev.tedbin.vetra.feature.passkeyhardware.Ctap2ClientPinCrypto
+import android.nfc.tech.IsoDep
+import dev.tedbin.vetra.feature.passkeyhardware.Ctap2Extensions
 import dev.tedbin.vetra.feature.passkeyhardware.Ctap2Protocol
+import dev.tedbin.vetra.feature.passkeyhardware.NfcIsoDepCtapTransport
 import dev.tedbin.vetra.feature.passkeyhardware.Ctap2Status
 import dev.tedbin.vetra.feature.passkeyhardware.Ctap2Transport
 import dev.tedbin.vetra.feature.passkeyhardware.HardwareTransportType
@@ -49,17 +52,29 @@ class HardwareKeyManagementBridge(private val appContext: Context) {
                 statusMessage = null,
             )
         }
+        if (transport == HardwareTransportType.NFC) {
+            val adapter = NfcAdapter.getDefaultAdapter(appContext)
+            when {
+                adapter == null -> _state.update {
+                    it.copy(isScanning = false, errorMessage = "NFC hardware is not available on this device")
+                }
+                !adapter.isEnabled -> _state.update {
+                    it.copy(isScanning = false, errorMessage = "Enable NFC in system settings and hold your security key near the device")
+                }
+                else -> _state.update {
+                    it.copy(
+                        isScanning = true,
+                        activeTransport = HardwareTransportType.NFC,
+                        statusMessage = "Hold your FIDO2 NFC security key to the back of the device to scan",
+                        errorMessage = null,
+                    )
+                }
+            }
+            return
+        }
         val result = withContext(Dispatchers.IO) {
-            when (transport) {
-                HardwareTransportType.USB_HID -> runCatching {
-                    withUsbCtapTransport { tx -> inspectDevice(tx) }
-                }
-                HardwareTransportType.NFC -> runCatching {
-                    val adapter = NfcAdapter.getDefaultAdapter(appContext)
-                    if (adapter == null) error("NFC hardware is not available on this device")
-                    if (!adapter.isEnabled) error("Enable NFC in system settings and hold your security key near the device")
-                    error("Hold your FIDO2 NFC security key to the back of the device to scan")
-                }
+            runCatching {
+                withUsbCtapTransport { tx -> inspectDevice(tx) }
             }
         }
         result.onSuccess { info ->
@@ -78,6 +93,23 @@ class HardwareKeyManagementBridge(private val appContext: Context) {
                     errorMessage = err.message ?: "Unable to connect to hardware key",
                 )
             }
+        }
+    }
+
+    suspend fun scanNfcTag(isoDep: IsoDep) {
+        _state.update { it.copy(isScanning = true, activeTransport = HardwareTransportType.NFC, errorMessage = null, statusMessage = null) }
+        val res = withContext(Dispatchers.IO) {
+            runCatching {
+                NfcIsoDepCtapTransport(isoDep).use { tx ->
+                    tx.connectAndSelectFido2()
+                    inspectDevice(tx)
+                }
+            }
+        }
+        res.onSuccess { info ->
+            _state.update { it.copy(isScanning = false, deviceInfo = info, statusMessage = "NFC hardware security key detected", errorMessage = null) }
+        }.onFailure { err ->
+            _state.update { it.copy(isScanning = false, errorMessage = err.message ?: "NFC hardware key scan failed") }
         }
     }
 
@@ -163,27 +195,30 @@ class HardwareKeyManagementBridge(private val appContext: Context) {
                     if (!info.supportsResidentKey) {
                         error("Connected security key does not advertise resident key support")
                     }
-                    // Read-only credentialManagement (0x0A) metadata probe
-                    val cmd = byteArrayOf(0x0A) + CborCodec.encode(
-                        CborValue.Map(listOf(CborValue.Unsigned(1) to CborValue.Unsigned(1))),
+                    val cmd = Ctap2Extensions.buildCredentialManagementCommand(
+                        subCommand = Ctap2Extensions.SUBCMD_GET_CREDS_METADATA,
                     )
                     val resp = tx.transceiveCtap2(cmd)
                     when (resp.status) {
-                        Ctap2Status.OK -> info to parseResidentSummaries(resp.payload)
+                        Ctap2Status.OK -> {
+                            val meta = Ctap2Extensions.parseCredMgmtMetadata(resp)
+                            val summaries = parseResidentSummaries(resp.payload)
+                            Triple(info, summaries, "Refreshed (${meta.existingResidentCredentialsCount} resident / ${meta.maxPossibleRemainingResidentCredentialsCount} remaining)")
+                        }
                         Ctap2Status.PIN_REQUIRED, Ctap2Status.PIN_AUTH_INVALID ->
                             error("Authenticator requires PIN verification before listing resident credentials")
-                        else -> info to emptyList()
+                        else -> Triple(info, emptyList(), "Refreshed (0 resident credentials)")
                     }
                 }
             }
         }
-        res.onSuccess { (info, creds) ->
+        res.onSuccess { (info, creds, msg) ->
             _state.update {
                 it.copy(
                     isBusy = false,
                     deviceInfo = info,
                     residentCredentials = creds,
-                    statusMessage = "Refreshed (${creds.size} resident credentials)",
+                    statusMessage = msg,
                 )
             }
         }.onFailure { err ->
@@ -235,6 +270,7 @@ class HardwareKeyManagementBridge(private val appContext: Context) {
         val fw = (map.findUnsignedKey(14) as? CborValue.Unsigned)?.value?.toString() ?: "—"
         val hasPin = (options?.findTextKey("clientPin") as? CborValue.Bool)?.value ?: false
         val retries = if (hasPin) queryPinRetries(tx) else null
+        val caps = Ctap2Extensions.parseGetInfoCapabilities(resp)
         return HardwareKeyDeviceInfo(
             transport = tx.transportType,
             aaguidHex = aaguid,
@@ -246,6 +282,8 @@ class HardwareKeyManagementBridge(private val appContext: Context) {
             supportsResidentKey = (options?.findTextKey("rk") as? CborValue.Bool)?.value ?: false,
             supportsUserVerification = (options?.findTextKey("uv") as? CborValue.Bool)?.value ?: false,
             supportsFido2 = versions.any { it.startsWith("FIDO_2_") },
+            supportsHmacSecret = caps.supportsHmacSecret,
+            supportsCredMgmt = caps.supportsCredMgmt,
         )
     }
 
