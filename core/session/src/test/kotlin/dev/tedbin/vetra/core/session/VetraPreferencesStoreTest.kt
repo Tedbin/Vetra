@@ -19,6 +19,8 @@ class VetraPreferencesStoreTest {
         assertEquals(VetraSecurityPreferences.DEFAULT_VAULT_GROUP_MODE, snapshot.vaultGroupMode)
         assertEquals(VetraSecurityPreferences.DEFAULT_VAULT_LIST_DENSITY, snapshot.vaultListDensity)
         assertEquals(VetraSecurityPreferences.DEFAULT_DOCK_TAB_IDS, snapshot.dockTabIds)
+        assertEquals(listOf("VAULT", "AUTHENTICATOR", "TOOLS", "SETTINGS"), snapshot.dockTabIds)
+        assertFalse(snapshot.solidHighContrastMode)
         assertFalse(snapshot.onboardingCompleted)
         assertEquals(VetraSecurityPreferences.DEFAULT_LAYOUT_PRESET, snapshot.layoutPreset)
         assertEquals(30, snapshot.recycleBinRetentionDays)
@@ -64,6 +66,7 @@ class VetraPreferencesStoreTest {
             catppuccinFlavorName = "MOCHA",
             seedColorName = "SAPPHIRE",
             appLocaleTag = "zh-CN",
+            solidHighContrastMode = true,
         )
 
         val coldStartStore = VetraPreferencesStore(backing)
@@ -73,6 +76,7 @@ class VetraPreferencesStoreTest {
         assertEquals("CATEGORY", restored.vaultGroupMode)
         assertEquals("COMPACT", restored.vaultListDensity)
         assertEquals(listOf("VAULT", "WALLET", "NOTES", "STEAM", "SETTINGS"), restored.dockTabIds)
+        assertTrue(restored.solidHighContrastMode)
         assertTrue(restored.onboardingCompleted)
         assertEquals("WALLET_NOTES", restored.layoutPreset)
         assertEquals(45, restored.recycleBinRetentionDays)
@@ -90,14 +94,39 @@ class VetraPreferencesStoreTest {
     }
 
     @Test
-    fun dockTabSanitization_alwaysPreservesVaultAndSettingsAndDeduplicates() {
+    fun dockTabSanitization_enforcesThreeToFiveBoundsAndPreservesRequired() {
         val backing = InMemorySharedPreferences()
         val store = VetraPreferencesStore(backing)
 
         store.updateDockTabIds(listOf("steam", "UNKNOWN", "STEAM", "wallet"))
-        val restored = VetraPreferencesStore(backing).read()
+        assertEquals(listOf("VAULT", "STEAM", "WALLET", "SETTINGS"), VetraPreferencesStore(backing).read().dockTabIds)
 
-        assertEquals(listOf("VAULT", "STEAM", "WALLET", "SETTINGS"), restored.dockTabIds)
+        store.updateDockTabIds(listOf("VAULT", "SETTINGS"))
+        val padded = VetraPreferencesStore(backing).read().dockTabIds
+        assertEquals(3, padded.size)
+        assertEquals(listOf("VAULT", "AUTHENTICATOR", "SETTINGS"), padded)
+
+        store.updateDockTabIds(listOf("VAULT", "AUTHENTICATOR", "STEAM", "WALLET", "NOTES", "PASSKEY", "SETTINGS"))
+        val clamped = VetraPreferencesStore(backing).read().dockTabIds
+        assertEquals(5, clamped.size)
+        assertTrue("VAULT" in clamped && "SETTINGS" in clamped)
+
+        assertFalse(VetraSecurityPreferences.isValidDockTabCount(2))
+        assertTrue(VetraSecurityPreferences.isValidDockTabCount(3))
+        assertTrue(VetraSecurityPreferences.isValidDockTabCount(5))
+        assertFalse(VetraSecurityPreferences.isValidDockTabCount(6))
+    }
+
+    @Test
+    fun solidHighContrastMode_persistsViaAppearanceAndDedicatedUpdater() {
+        val backing = InMemorySharedPreferences()
+        val store = VetraPreferencesStore(backing)
+
+        store.updateSolidHighContrastMode(true)
+        assertTrue(VetraPreferencesStore(backing).read().solidHighContrastMode)
+
+        store.updateAppearance(solidHighContrastMode = false)
+        assertFalse(VetraPreferencesStore(backing).read().solidHighContrastMode)
     }
 
     @Test

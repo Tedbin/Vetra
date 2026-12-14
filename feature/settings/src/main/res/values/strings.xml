@@ -125,4 +125,17 @@
     <string name="settings_csv_import_title">Import from CSV</string>
     <string name="settings_csv_import_sheet_desc">Import passwords from Bitwarden, 1Password, Chrome or KeePass</string>
     <string name="settings_master_key_sheet_desc">Update master password, keyfile &amp; Argon2id KDF parameters</string>
+    <string name="settings_solid_high_contrast">Solid High-Contrast Mode</string>
+    <string name="settings_solid_high_contrast_desc">Disable translucency and blur for sharper text and >= 3:1 icon contrast</string>
+    <string name="settings_saf_primary_storage">Internal Storage</string>
+    <string name="settings_saf_downloads_storage">Downloads</string>
+
+    <!-- Argon2id Benchmark & XML v2 .keyx -->
+    <string name="settings_argon2_benchmark_action">1s Unlock Benchmark</string>
+    <string name="settings_argon2_benchmark_running">Benchmarking…</string>
+    <string name="settings_argon2_benchmark_result">%1$d MiB · %2$d iter · ~%3$dms</string>
+    <string name="settings_argon2_preset_balanced_desc">Argon2id · 64 MiB · 3 iter · 2 lanes</string>
+    <string name="settings_argon2_preset_high_desc">Argon2id · 128 MiB · 4 iter · 4 lanes</string>
+    <string name="settings_argon2_preset_compat_desc">Argon2d (KeePass 2.x) · 64 MiB · 3 iter · 2 lanes</string>
+    <string name="settings_generate_keyx_action">Generate XML v2 .keyx</string>
 </resources>

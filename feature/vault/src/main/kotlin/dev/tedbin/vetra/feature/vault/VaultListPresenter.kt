@@ -59,6 +59,7 @@ sealed interface VaultListEvent {
     data class RefreshOtps(val nowEpochSec: Long, val steamOffsetSec: Long = 0L) : VaultListEvent
     data class CreateGroup(val name: String, val parentUuid: String? = null, val iconKey: String? = null) : VaultListEvent
     data class RenameGroup(val groupUuid: String, val newName: String, val iconKey: String? = null) : VaultListEvent
+    data class UpdateGroupPolicy(val groupUuid: String, val enableSearching: Boolean, val enableAutoType: Boolean, val excludeFromSecurityAudit: Boolean) : VaultListEvent
     data class MoveGroup(val groupUuid: String, val newParentUuid: String) : VaultListEvent
     data class DeleteGroup(val groupUuid: String) : VaultListEvent
     data object EmptyRecycleBin : VaultListEvent
@@ -155,10 +156,17 @@ fun VaultListPresenter(
                     runCatching {
                         withContext(ioDispatcher) { handle.updateGroup(event.groupUuid, trimmed, event.iconKey) }
                         onPersistMutation()
-                        statusMessage = "Group renamed"
-                        errorMessage = null
-                        refreshTick += 1
+                        statusMessage = "Group renamed"; errorMessage = null; refreshTick += 1
                     }.onFailure { err -> errorMessage = err.message ?: "Failed to rename group" }
+                    isBusy = false
+                }
+                is VaultListEvent.UpdateGroupPolicy -> {
+                    if (handle.isLocked()) return@collect
+                    isBusy = true
+                    runCatching {
+                        withContext(ioDispatcher) { handle.updateGroupPolicy(event.groupUuid, event.enableSearching, event.enableAutoType, event.excludeFromSecurityAudit) }
+                        onPersistMutation(); errorMessage = null; refreshTick += 1
+                    }.onFailure { err -> errorMessage = err.message ?: "Failed to update group policy" }
                     isBusy = false
                 }
                 is VaultListEvent.MoveGroup -> {
@@ -167,9 +175,7 @@ fun VaultListPresenter(
                     runCatching {
                         withContext(ioDispatcher) { handle.moveGroup(event.groupUuid, event.newParentUuid) }
                         onPersistMutation()
-                        statusMessage = "Group moved"
-                        errorMessage = null
-                        refreshTick += 1
+                        statusMessage = "Group moved"; errorMessage = null; refreshTick += 1
                     }.onFailure { err -> errorMessage = err.message ?: "Failed to move group" }
                     isBusy = false
                 }
@@ -180,9 +186,7 @@ fun VaultListPresenter(
                         withContext(ioDispatcher) { handle.deleteGroup(event.groupUuid) }
                         onPersistMutation()
                         if (selectedGroupUuid == event.groupUuid) selectedGroupUuid = null
-                        statusMessage = "Group deleted"
-                        errorMessage = null
-                        refreshTick += 1
+                        statusMessage = "Group deleted"; errorMessage = null; refreshTick += 1
                     }.onFailure { err -> errorMessage = err.message ?: "Failed to delete group" }
                     isBusy = false
                 }
@@ -192,9 +196,7 @@ fun VaultListPresenter(
                     runCatching {
                         withContext(ioDispatcher) { handle.emptyRecycleBin() }
                         onPersistMutation()
-                        statusMessage = "Recycle Bin emptied"
-                        errorMessage = null
-                        refreshTick += 1
+                        statusMessage = "Recycle Bin emptied"; errorMessage = null; refreshTick += 1
                     }.onFailure { err -> errorMessage = err.message ?: "Failed to empty Recycle Bin" }
                     isBusy = false
                 }
@@ -205,9 +207,7 @@ fun VaultListPresenter(
                         withContext(ioDispatcher) { handle.restoreEntry(event.entryUuid) }
                         onPersistMutation()
                         if (pendingUndoTrash?.entryUuid == event.entryUuid) pendingUndoTrash = null
-                        statusMessage = "Entry restored"
-                        errorMessage = null
-                        refreshTick += 1
+                        statusMessage = "Entry restored"; errorMessage = null; refreshTick += 1
                     }.onFailure { err -> errorMessage = err.message ?: "Failed to restore entry" }
                     isBusy = false
                 }
@@ -234,9 +234,7 @@ fun VaultListPresenter(
                     runCatching {
                         withContext(ioDispatcher) { handle.deleteEntry(event.entryUuid, true) }
                         onPersistMutation()
-                        statusMessage = "Entry permanently deleted"
-                        errorMessage = null
-                        refreshTick += 1
+                        statusMessage = "Entry permanently deleted"; errorMessage = null; refreshTick += 1
                     }.onFailure { err -> errorMessage = err.message ?: "Failed to permanently delete entry" }
                     isBusy = false
                 }
@@ -358,12 +356,13 @@ fun VaultListPresenter(
                 val g = handle.listGroups()
                 val includeRecycleBin = selectedGroupUuid != null &&
                     g.any { it.uuid == selectedGroupUuid && it.isRecycleBin }
+                val queryKindFilter = if (selectedKind == EntryKind.Passkey) null else selectedKind
                 val base = handle.listEntries(
                     groupUuid = selectedGroupUuid,
-                    kindFilter = selectedKind,
+                    kindFilter = queryKindFilter,
                     query = searchQuery.takeIf { it.isNotBlank() },
                     includeRecycleBin = includeRecycleBin,
-                )
+                ).filter { matchesVaultKindFilter(it, selectedKind) }
                 val tags = base.flatMap { it.tags }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
                 val filtered = base.filter { entry ->
                     (!favoritesOnly || entry.isFavorite) &&
@@ -435,3 +434,10 @@ fun VaultListPresenter(
         batchDeleteCompletedToken = batchDeleteCompletedToken,
     )
 }
+
+internal fun matchesVaultKindFilter(entry: EntrySummary, selectedKind: EntryKind?): Boolean =
+    when (selectedKind) {
+        null -> true
+        EntryKind.Passkey -> entry.kind == EntryKind.Passkey || entry.hasPasskey
+        else -> entry.kind == selectedKind
+    }

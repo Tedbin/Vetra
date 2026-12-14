@@ -30,4 +30,13 @@
     <string name="detail_special_barcode">条码数据</string>
     <string name="detail_special_structured_json">结构化数据</string>
     <string name="detail_special_readonly_badge">只读</string>
+    <string name="detail_section_passkey">通行密钥</string>
+    <string name="detail_passkey_rp_id">依赖方域名 (RP)</string>
+    <string name="detail_passkey_username">用户名</string>
+    <string name="detail_passkey_created_at">创建时间</string>
+    <string name="detail_passkey_be_syncable">BE：可同步</string>
+    <string name="detail_passkey_be_device_bound">BE：仅限本机</string>
+    <string name="detail_passkey_bs_synced">BS：已同步</string>
+    <string name="detail_passkey_bs_not_synced">BS：未同步</string>
+    <string name="detail_passkey_advanced_properties">高级属性 (%1$d)</string>
 </resources>

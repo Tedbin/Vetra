@@ -6,6 +6,7 @@ import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,6 +16,7 @@ class EntryDetailM3eTest {
     private fun sampleDetail(
         kind: EntryKind,
         customFields: List<CustomFieldMeta>,
+        hasPasskey: Boolean = false,
     ): EntryDetail = EntryDetail(
         summary = EntrySummary(
             uuid = "u-1",
@@ -26,7 +28,7 @@ class EntryDetailM3eTest {
             tags = emptyList(),
             isFavorite = false,
             hasTotp = false,
-            hasPasskey = false,
+            hasPasskey = hasPasskey,
             hasAttachments = false,
             iconKey = null,
             updatedAtEpochSec = 1_700_000_000L,
@@ -93,6 +95,41 @@ class EntryDetailM3eTest {
 
         val bankVisible = filterVisibleDetailCustomFields(sampleDetail(EntryKind.BankCard, fields)).map { it.key }
         assertEquals(listOf("DocType", "CustomNote"), bankVisible)
+    }
+
+    @Test
+    fun passkeyUnderlyingFieldsAreHiddenFromCustomFieldsAndExtractedToPasskeyInfoCard() {
+        val fields = listOf(
+            CustomFieldMeta("KPEX_PASSKEY_CREDENTIAL_ID", null, true),
+            CustomFieldMeta("KPEX_PASSKEY_PRIVATE_KEY_PEM", null, true),
+            CustomFieldMeta("KPEX_PASSKEY_RELYING_PARTY", "github.com", false),
+            CustomFieldMeta("KPEX_PASSKEY_USERNAME", "octocat", false),
+            CustomFieldMeta("KPEX_PASSKEY_USER_HANDLE", null, true),
+            CustomFieldMeta("KPEX_PASSKEY_USER_DISPLAY_NAME", "Octo Cat", false),
+            CustomFieldMeta("KPEX_PASSKEY_ORIGIN", "https://github.com", false),
+            CustomFieldMeta("KPEX_PASSKEY_FLAG_BE", "0", false),
+            CustomFieldMeta("KPEX_PASSKEY_FLAG_BS", "1", false),
+            CustomFieldMeta("Passkey", "", false),
+            CustomFieldMeta("Monica Passkey Data", """{"legacy":true}""", false),
+            CustomFieldMeta("UserCustomTag", "visible", false),
+        )
+        val detail = sampleDetail(EntryKind.Passkey, fields, hasPasskey = true)
+        val visible = filterVisibleDetailCustomFields(detail).map { it.key }
+        assertEquals(listOf("UserCustomTag"), visible)
+
+        val (specialBlocks, consumed) = extractSpecialReadonlyBlocks(fields, reservedCustomFieldKeysFor(EntryKind.Passkey))
+        assertTrue(specialBlocks.isEmpty())
+        assertTrue(consumed.isEmpty())
+
+        val info = extractPasskeyDetailInfo(detail)
+        assertNotNull(info)
+        val nonNull = info!!
+        assertEquals("github.com", nonNull.rpId)
+        assertEquals("octocat", nonNull.username)
+        assertEquals(1_700_000_000L, nonNull.createdAtEpochSec)
+        assertFalse(nonNull.backupEligible)
+        assertFalse(nonNull.backupState)
+        assertTrue(nonNull.advancedFields.any { it.key == "KPEX_PASSKEY_CREDENTIAL_ID" && it.isProtected })
     }
 
     @Test

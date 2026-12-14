@@ -17,7 +17,7 @@
 
     <!-- Dock customization sheet -->
     <string name="m5_t4_dock_sheet_title">Customize bottom dock</string>
-    <string name="m5_t4_dock_sheet_subtitle">Toggle and reorder navigation modules. Vault and Settings stay pinned.</string>
+    <string name="m5_t4_dock_sheet_subtitle">Keep 3–5 navigation modules. Vault and Settings stay pinned.</string>
     <string name="m5_t4_dock_preview_label">Live dock preview (%1$d)</string>
     <string name="m5_t4_dock_required_badge">Required</string>
     <string name="m5_t4_dock_move_up">Move up</string>
@@ -36,7 +36,7 @@
     <string name="m5_t4_dock_mod_notes_desc">Encrypted Markdown notes and recovery keys</string>
     <string name="m5_t4_dock_mod_passkey">Passkeys</string>
     <string name="m5_t4_dock_mod_passkey_desc">WebAuthn passkeys and hardware keys</string>
-    <string name="m5_t4_dock_mod_tools">Tools</string>
+    <string name="m5_t4_dock_mod_tools">Security</string>
     <string name="m5_t4_dock_mod_tools_desc">Generator, security audit, dedup, and recovery</string>
     <string name="m5_t4_dock_mod_settings">Settings</string>
     <string name="m5_t4_dock_mod_settings_desc">Vault preferences, security, and diagnostics</string>
@@ -135,4 +135,6 @@
     <string name="m5_t4_perm_usb_unavail">USB Host mode not reported by device</string>
     <string name="m5_t4_perm_open_settings">Open Settings</string>
     <string name="m5_t4_perm_rebind_saf">Bind Vault</string>
+    <string name="m5_t4_dock_error_too_few">Select at least %1$d tabs (allowed range: %1$d–%2$d).</string>
+    <string name="m5_t4_dock_error_too_many">Select at most %2$d tabs (allowed range: %1$d–%2$d).</string>
 </resources>

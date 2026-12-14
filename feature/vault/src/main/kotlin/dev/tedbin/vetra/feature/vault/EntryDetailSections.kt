@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,10 +37,75 @@ import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.HistoryEntryDetail
 
+internal fun isPasskeyUnderlyingFieldKey(key: String): Boolean {
+    if (key.startsWith("KPEX_PASSKEY_") || key == "Passkey") return true
+    val low = key.lowercase()
+    return low.startsWith("monicapasskey") ||
+        low.startsWith("monica_passkey") ||
+        low.startsWith("monica.passkey") ||
+        low.startsWith("monica passkey")
+}
+
+@Immutable
+internal data class PasskeyDetailInfo(
+    val rpId: String,
+    val username: String,
+    val createdAtEpochSec: Long,
+    val backupEligible: Boolean,
+    val backupState: Boolean,
+    val advancedFields: List<CustomFieldMeta>,
+)
+
+internal fun parsePasskeyBoolFlag(raw: String?, default: Boolean): Boolean = when (raw?.trim()?.lowercase()) {
+    "0", "false" -> false
+    "1", "true" -> true
+    else -> default
+}
+
+internal fun extractPasskeyDetailInfo(detail: EntryDetail): PasskeyDetailInfo? {
+    val pkFields = detail.customFields.filter { isPasskeyUnderlyingFieldKey(it.key) }
+    if (!detail.summary.hasPasskey && pkFields.isEmpty()) return null
+    fun firstPlain(vararg keys: String): String? = keys.firstNotNullOfOrNull { k ->
+        pkFields.firstOrNull { it.key == k }?.plainValue?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    val rpId = firstPlain(
+        "KPEX_PASSKEY_RELYING_PARTY",
+        "MonicaPasskeyRpId",
+        "MonicaPasskeyRelyingParty",
+        "Monica Passkey RP ID",
+        "Monica Passkey Relying Party",
+    ).orEmpty()
+    val username = firstPlain(
+        "KPEX_PASSKEY_USERNAME",
+        "MonicaPasskeyUsername",
+        "MonicaPasskeyUserName",
+        "Monica Passkey Username",
+    ).orEmpty().ifBlank { detail.username }
+    val be = parsePasskeyBoolFlag(
+        firstPlain("KPEX_PASSKEY_FLAG_BE", "MonicaPasskeyFlagBe", "Monica Passkey Flag BE"),
+        default = true,
+    )
+    val bs = parsePasskeyBoolFlag(
+        firstPlain("KPEX_PASSKEY_FLAG_BS", "MonicaPasskeyFlagBs", "Monica Passkey Flag BS"),
+        default = true,
+    )
+    val advanced = pkFields.filter { f ->
+        f.key != "Passkey" && (f.isProtected || !f.plainValue.isNullOrBlank())
+    }
+    return PasskeyDetailInfo(
+        rpId = rpId.ifBlank { detail.summary.title },
+        username = username,
+        createdAtEpochSec = detail.createdAtEpochSec,
+        backupEligible = be,
+        backupState = be && bs,
+        advancedFields = advanced,
+    )
+}
+
 /**
  * Filters custom fields for detail display using the entry-kind-specific reserved key set
- * (never hiding BankCard/IdentityDoc keys on Login entries), plus `VETRA_BLOCK_ORDER`
- * and any keys already rendered in special read-only blocks.
+ * (never hiding BankCard/IdentityDoc keys on Login entries), plus `VETRA_BLOCK_ORDER`,
+ * underlying Passkey fields (rendered in [EntryDetailPasskeyInfoCard]), and special blocks.
  */
 internal fun filterVisibleDetailCustomFields(
     detail: EntryDetail,
@@ -50,6 +116,7 @@ internal fun filterVisibleDetailCustomFields(
         field.key != BLOCK_ORDER_FIELD_KEY &&
             field.key !in reservedKeys &&
             field.key !in excludedKeys &&
+            !isPasskeyUnderlyingFieldKey(field.key) &&
             (field.isProtected || !field.plainValue.isNullOrBlank())
     }
 }
@@ -64,6 +131,21 @@ internal fun EntryDetailCustomFieldsCard(
     onCopyWithFeedback: (label: String, secret: String) -> Unit,
     onShowQr: (DetailQrPayload) -> Unit,
 ) {
+    val passkeyInfo = remember(detail) { extractPasskeyDetailInfo(detail) }
+    if (passkeyInfo != null) {
+        EntryDetailPasskeyInfoCard(
+            entryUuid = detail.summary.uuid,
+            info = passkeyInfo,
+            revealedProtectedFields = revealedProtectedFields,
+            isScreenRecordingActive = isScreenRecordingActive,
+            onToggleRevealProtectedField = { onEvent(EntryDetailEvent.ToggleRevealProtectedField(it)) },
+            onQuickCopyProtectedField = { key ->
+                onEvent(EntryDetailEvent.QuickCopyProtectedField(key, onCopyWithFeedback))
+            },
+            onCopyWithFeedback = onCopyWithFeedback,
+        )
+    }
+
     val extraFields = remember(detail, excludedKeys) {
         filterVisibleDetailCustomFields(detail, excludedKeys)
     }
@@ -188,16 +270,11 @@ internal fun EntryDetailAttachmentsCard(
         title = "${stringResource(R.string.detail_section_attachments)} (${detail.attachments.size})",
         headerTrailing = if (!isReadOnly) {
             {
-                TextButton(
-                    enabled = !isBusy,
-                    onClick = { onAddAttachment(detail.summary.uuid) },
-                ) {
+                TextButton(enabled = !isBusy, onClick = { onAddAttachment(detail.summary.uuid) }) {
                     Text(stringResource(R.string.detail_add_attachment))
                 }
             }
-        } else {
-            null
-        },
+        } else null,
     ) {
         if (detail.attachments.isEmpty()) return@VetraConnectedCardGroup
         detail.attachments.forEachIndexed { index, att ->
@@ -221,10 +298,7 @@ internal fun EntryDetailAttachmentsCard(
                         )
                     }
                     if (!isReadOnly) {
-                        FilledTonalIconButton(
-                            enabled = !isBusy,
-                            onClick = { onDeleteAttachment(att.name) },
-                        ) {
+                        FilledTonalIconButton(enabled = !isBusy, onClick = { onDeleteAttachment(att.name) }) {
                             Icon(VetraActionIcons.Delete, contentDescription = stringResource(R.string.detail_delete), modifier = Modifier.size(18.dp))
                         }
                     }
@@ -244,7 +318,6 @@ internal fun EntryDetailHistorySection(
 ) {
     if (detail.historyTimestampsEpochSec.isEmpty()) return
     var expanded by remember(detail.summary.uuid) { mutableStateOf(false) }
-
     VetraConnectedCardGroup(
         title = "${stringResource(R.string.detail_section_history)} (${detail.historyTimestampsEpochSec.size})",
         headerTrailing = {
@@ -265,21 +338,15 @@ internal fun EntryDetailHistorySection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = formatEpochTimestamp(ts),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Text(text = formatEpochTimestamp(ts), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(
-                            enabled = !isBusy,
-                            onClick = { onPreviewHistory(ts) },
-                        ) { Text(stringResource(R.string.detail_preview_diff)) }
+                        TextButton(enabled = !isBusy, onClick = { onPreviewHistory(ts) }) {
+                            Text(stringResource(R.string.detail_preview_diff))
+                        }
                         if (!isReadOnly) {
-                            TextButton(
-                                enabled = !isBusy,
-                                onClick = { onRestoreHistory(ts) },
-                            ) { Text(stringResource(R.string.detail_restore_version)) }
+                            TextButton(enabled = !isBusy, onClick = { onRestoreHistory(ts) }) {
+                                Text(stringResource(R.string.detail_restore_version))
+                            }
                         }
                     }
                 }
@@ -313,17 +380,12 @@ internal fun EntryDetailDialogs(
             icon = VetraExtraIcons.History,
             confirmButton = {
                 if (!isReadOnly) {
-                    Button(
-                        onClick = {
-                            onRestoreHistory(hist.timestampEpochSec)
-                            onDismissHistory()
-                        },
-                    ) { Text(stringResource(R.string.detail_restore_version)) }
+                    Button(onClick = { onRestoreHistory(hist.timestampEpochSec); onDismissHistory() }) {
+                        Text(stringResource(R.string.detail_restore_version))
+                    }
                 }
             },
-            dismissButton = {
-                TextButton(onClick = onDismissHistory) { Text(stringResource(R.string.edit_cancel)) }
-            },
+            dismissButton = { TextButton(onClick = onDismissHistory) { Text(stringResource(R.string.edit_cancel)) } },
         ) {
             Text(stringResource(R.string.history_title_field, hist.title), style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(R.string.history_username_field, hist.username), style = MaterialTheme.typography.bodySmall)
@@ -334,48 +396,34 @@ internal fun EntryDetailDialogs(
             Text(stringResource(R.string.history_has_password_field, hist.hasPassword.toString()), style = MaterialTheme.typography.labelSmall)
         }
     }
-
     if (showMoveGroupDialog) {
         VetraDialog(
             onDismissRequest = onDismissMoveGroup,
             title = stringResource(R.string.detail_move_group),
             icon = VetraExtraIcons.MoveFolder,
-            confirmButton = {
-                TextButton(onClick = onDismissMoveGroup) { Text(stringResource(R.string.edit_cancel)) }
-            },
+            confirmButton = { TextButton(onClick = onDismissMoveGroup) { Text(stringResource(R.string.edit_cancel)) } },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 groups.filter { !it.isRecycleBin }.forEach { group ->
                     OutlinedButton(
-                        onClick = {
-                            onMoveToGroup(group.uuid)
-                            onDismissMoveGroup()
-                        },
+                        onClick = { onMoveToGroup(group.uuid); onDismissMoveGroup() },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(group.name) }
                 }
             }
         }
     }
-
     if (showPermanentDeleteDialog) {
         PermanentDeleteEntryDialog(
             entryTitle = entryTitle,
-            onConfirm = {
-                onDismissPermanentDelete()
-                onConfirmPermanentDelete()
-            },
+            onConfirm = { onDismissPermanentDelete(); onConfirmPermanentDelete() },
             onDismiss = onDismissPermanentDelete,
         )
     }
-
     pendingDeleteAttachmentName?.let { attName ->
         DeleteAttachmentDialog(
             attachmentName = attName,
-            onConfirm = {
-                onDismissDeleteAttachment()
-                onConfirmDeleteAttachment(attName)
-            },
+            onConfirm = { onDismissDeleteAttachment(); onConfirmDeleteAttachment(attName) },
             onDismiss = onDismissDeleteAttachment,
         )
     }

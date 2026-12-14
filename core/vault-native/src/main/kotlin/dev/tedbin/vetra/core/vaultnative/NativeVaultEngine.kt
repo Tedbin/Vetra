@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.core.vaultnative
 
+import dev.tedbin.vetra.core.model.Argon2BenchmarkReport
 import dev.tedbin.vetra.core.model.AttachmentMeta
 import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.CsvImportReport
@@ -45,12 +46,35 @@ import uniffi.vetra_core.inspectKdbxHeader as nativeInspectHeader
 import uniffi.vetra_core.openKdbxFromPath as nativeOpenKdbx
 import uniffi.vetra_core.openKdbxWithCompositeKeyFromPath as nativeOpenWithCompositeKey
 import uniffi.vetra_core.parseOtpauthMigrationUri as nativeParseOtpauthMigrationUri
+import uniffi.vetra_core.benchmarkArgon2idOneSecond as nativeBenchmarkArgon2idOneSecond
+import uniffi.vetra_core.generateXmlV2Keyx as nativeGenerateXmlV2Keyx
 import uniffi.vetra_core.verifyKdbxPasswordFromPath as nativeVerifyPassword
 
 @Inject
 class NativeVaultEngine : VaultEngine {
 
     override fun newCancelToken(): VaultCancelToken = NativeVaultCancelToken(NativeCancelToken())
+
+    override fun benchmarkArgon2idOneSecond(
+        memoryBytes: Long,
+        parallelism: Int,
+        targetMs: Long,
+    ): Argon2BenchmarkReport = mapErrors {
+        val r = nativeBenchmarkArgon2idOneSecond(
+            memoryBytes = memoryBytes.coerceAtLeast(16L * 1024L * 1024L).toULong(),
+            parallelism = parallelism.coerceAtLeast(1).toUInt(),
+            targetMs = targetMs.coerceAtLeast(250L).toULong(),
+        )
+        Argon2BenchmarkReport(
+            memoryBytes = r.memoryBytes.toLong(),
+            parallelism = r.parallelism.toInt(),
+            measuredMsPerIteration = r.measuredMsPerIteration.toLong(),
+            recommendedIterations = r.recommendedIterations.toLong(),
+            estimatedUnlockMs = r.estimatedUnlockMs.toLong(),
+        )
+    }
+
+    override fun generateXmlV2Keyx(): ByteArray = mapErrors { nativeGenerateXmlV2Keyx() }
 
     override fun inspectKdbxHeader(ciphertextKdbxPath: String): KdbxHeaderInfo = mapErrors {
         val info = nativeInspectHeader(ciphertextKdbxPath)
@@ -276,6 +300,9 @@ private class NativeVaultHandleAdapter(
                 iconKey = g.iconKey,
                 isRecycleBin = g.isRecycleBin,
                 entryCount = g.entryCount.toInt(),
+                enableSearching = g.enableSearching,
+                enableAutoType = g.enableAutoType,
+                excludeFromSecurityAudit = g.excludeFromSecurityAudit,
             )
         }
     }
@@ -286,6 +313,15 @@ private class NativeVaultHandleAdapter(
 
     override fun updateGroup(groupUuid: String, name: String, iconKey: String?) = mapErrors {
         native.updateGroup(groupUuid, name, iconKey)
+    }
+
+    override fun updateGroupPolicy(
+        groupUuid: String,
+        enableSearching: Boolean,
+        enableAutoType: Boolean,
+        excludeFromSecurityAudit: Boolean,
+    ) = mapErrors {
+        native.updateGroupPolicy(groupUuid, enableSearching, enableAutoType, excludeFromSecurityAudit)
     }
 
     override fun moveGroup(groupUuid: String, newParentUuid: String) = mapErrors {

@@ -79,6 +79,8 @@ fun AppearanceSettingsSheet(
     onHapticsLevelChanged: (VetraHapticsLevel) -> Unit = {},
     reduceMotion: Boolean = false,
     onReduceMotionChanged: (Boolean) -> Unit = {},
+    solidHighContrastMode: Boolean = false,
+    onSolidHighContrastModeChanged: (Boolean) -> Unit = {},
 ) {
     VetraSheet(onDismissRequest = onDismiss) {
         Column(
@@ -98,6 +100,7 @@ fun AppearanceSettingsSheet(
                 amoledBlack = amoledBlack,
                 colorPalette = colorPalette,
                 glassEffectEnabled = glassEffectEnabled,
+                solidHighContrastMode = solidHighContrastMode,
                 languageTag = languageTag,
                 faviconFetchEnabled = faviconFetchEnabled,
                 seedColor = seedColor,
@@ -114,6 +117,7 @@ fun AppearanceSettingsSheet(
                 onHapticsLevelChanged = onHapticsLevelChanged,
                 onReduceMotionChanged = onReduceMotionChanged,
                 onGlassEffectChanged = onGlassEffectChanged,
+                onSolidHighContrastModeChanged = onSolidHighContrastModeChanged,
                 onLanguageTagChanged = onLanguageTagChanged,
                 onFaviconFetchChanged = onFaviconFetchChanged,
             )

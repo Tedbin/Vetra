@@ -16,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Arrays
 
 /**
@@ -220,4 +222,74 @@ internal suspend fun VetraVaultController.applyMergedConflictResolutionsImpl(
         persistActiveVault()
     }
     commitResult.isSuccess
+}
+
+/**
+ * Standard KeePass 2.x XML v2.0 `.keyx` generator & validator:
+ * strictly 32 raw bytes (64 uppercase hex chars) protected by SHA-256 first-4-byte `<Data Hash>`.
+ */
+object XmlV2KeyxCodec {
+    const val KEYFILE_V2_KEY_BYTES: Int = 32
+    private val VERSION_REGEX = Regex("<Version>\\s*2\\.00?\\s*</Version>")
+    private val DATA_REGEX = Regex("<Data\\s+Hash=\"([0-9A-Fa-f]{8})\">([\\s\\S]*?)</Data>")
+
+    fun generateXmlV2KeyxBytes(random: SecureRandom = SecureRandom()): ByteArray {
+        val raw = ByteArray(KEYFILE_V2_KEY_BYTES)
+        return try {
+            random.nextBytes(raw)
+            formatXmlV2KeyxBytes(raw)
+        } finally {
+            Arrays.fill(raw, 0.toByte())
+        }
+    }
+
+    fun formatXmlV2KeyxBytes(rawKey: ByteArray): ByteArray {
+        require(rawKey.size == KEYFILE_V2_KEY_BYTES) {
+            "XML v2 .keyx requires exactly $KEYFILE_V2_KEY_BYTES raw bytes"
+        }
+        val hashHex = sha256Prefix4Hex(rawKey)
+        val hex = rawKey.joinToString("") { "%02X".format(it) }
+        val line1 = "${hex.substring(0, 8)} ${hex.substring(8, 16)} ${hex.substring(16, 24)} ${hex.substring(24, 32)}"
+        val line2 = "${hex.substring(32, 40)} ${hex.substring(40, 48)} ${hex.substring(48, 56)} ${hex.substring(56, 64)}"
+        val xml = buildString {
+            append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+            append("<KeyFile>\n")
+            append("\t<Meta>\n")
+            append("\t\t<Version>2.0</Version>\n")
+            append("\t</Meta>\n")
+            append("\t<Key>\n")
+            append("\t\t<Data Hash=\"").append(hashHex).append("\">\n")
+            append("\t\t\t").append(line1).append('\n')
+            append("\t\t\t").append(line2).append('\n')
+            append("\t\t</Data>\n")
+            append("\t</Key>\n")
+            append("</KeyFile>\n")
+        }
+        return xml.toByteArray(StandardCharsets.UTF_8)
+    }
+
+    fun verifyXmlV2KeyxBytes(xmlBytes: ByteArray): ByteArray {
+        val xml = String(xmlBytes, StandardCharsets.UTF_8)
+        require(VERSION_REGEX.containsMatchIn(xml)) { "Keyfile is not KeePass XML v2.00" }
+        val match = DATA_REGEX.find(xml) ?: throw IllegalArgumentException("Missing <Data Hash=...> element")
+        val declaredHash = match.groupValues[1].uppercase()
+        val hexPayload = match.groupValues[2].filter { !it.isWhitespace() }
+        require(hexPayload.length == KEYFILE_V2_KEY_BYTES * 2 && hexPayload.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            "XML v2 .keyx payload must be exactly 64 hex characters (32 bytes)"
+        }
+        val raw = ByteArray(KEYFILE_V2_KEY_BYTES) { i ->
+            hexPayload.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
+        val expectedHash = sha256Prefix4Hex(raw)
+        if (!MessageDigest.isEqual(declaredHash.toByteArray(StandardCharsets.US_ASCII), expectedHash.toByteArray(StandardCharsets.US_ASCII))) {
+            Arrays.fill(raw, 0.toByte())
+            throw IllegalArgumentException("XML v2 .keyx <Data Hash> integrity check failed")
+        }
+        return raw
+    }
+
+    private fun sha256Prefix4Hex(rawKey: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(rawKey)
+        return (0 until 4).joinToString("") { "%02X".format(digest[it]) }
+    }
 }

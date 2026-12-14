@@ -104,6 +104,8 @@ fun performVetraHaptic(
 
 val LocalVetraReduceMotion = staticCompositionLocalOf { false }
 
+val LocalVetraSolidHighContrast = staticCompositionLocalOf { false }
+
 fun resolveEffectiveReduceMotion(
     systemAnimatorDurationScale: Float,
     appReduceMotion: Boolean,
@@ -134,6 +136,7 @@ fun VetraTheme(
     amoledBlack: Boolean = false,
     colorPalette: VetraColorPalette = VetraColorPalette.DYNAMIC_MONET,
     glassEnabled: Boolean = true,
+    solidHighContrastMode: Boolean = false,
     darkTheme: Boolean? = null,
     dynamicColor: Boolean? = null,
     visualPolicyOverride: VetraVisualPolicy? = null,
@@ -168,8 +171,9 @@ fun VetraTheme(
     val effectiveReduceMotion = resolveEffectiveReduceMotion(systemAnimatorScale, reduceMotion)
 
     val basePolicy = rememberLiveVetraVisualPolicy(
-        userGlassEnabled = glassEnabled,
+        userGlassEnabled = glassEnabled && !solidHighContrastMode,
         isOledPureBlack = effectiveOledPureBlack,
+        isSolidHighContrastMode = solidHighContrastMode,
         visualPolicyOverride = visualPolicyOverride,
     )
     val policy = if (effectiveReduceMotion && !basePolicy.isReducedMotionEnabled) {
@@ -227,6 +231,7 @@ fun VetraTheme(
         LocalVetraExtendedColors provides extendedColors,
         LocalVetraHapticsLevel provides hapticsLevel,
         LocalVetraReduceMotion provides effectiveReduceMotion,
+        LocalVetraSolidHighContrast provides policy.isSolidSurfaceForced,
     ) {
         MaterialTheme(
             colorScheme = finalScheme,

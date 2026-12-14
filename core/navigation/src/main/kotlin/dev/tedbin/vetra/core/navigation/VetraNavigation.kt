@@ -14,6 +14,9 @@ import com.slack.circuit.overlay.Overlay
 import com.slack.circuit.overlay.OverlayHost
 import kotlinx.serialization.Serializable
 
+const val VETRA_MIN_DOCK_TABS: Int = 3
+const val VETRA_MAX_DOCK_TABS: Int = 5
+
 /**
  * 4-Tab golden top-level navigation model (Blueprint Section 3.1).
  */
@@ -23,6 +26,10 @@ enum class VetraTopLevelTab(val rootRoute: VetraRoute) {
     SECURITY(SecurityCenterKey),
     SETTINGS(SettingsKey),
 }
+
+val VETRA_DEFAULT_DOCK_ROUTES: List<VetraRoute> = VetraTopLevelTab.entries.map { it.rootRoute }
+
+fun isValidDockDestinationCount(count: Int): Boolean = count in VETRA_MIN_DOCK_TABS..VETRA_MAX_DOCK_TABS
 
 /**
  * Type-safe Nav3 routes for Vetra.

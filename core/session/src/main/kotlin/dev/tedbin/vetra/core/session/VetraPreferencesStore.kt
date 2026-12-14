@@ -27,6 +27,7 @@ data class VetraSecurityPreferences(
     val amoledBlack: Boolean = false,
     val colorPalette: String = "DYNAMIC_MONET",
     val glassEffectEnabled: Boolean = true,
+    val solidHighContrastMode: Boolean = false,
     val languageTag: String = "",
     val faviconFetchEnabled: Boolean = false,
     val autoPromptBiometricOnLaunch: Boolean = true,
@@ -61,6 +62,8 @@ data class VetraSecurityPreferences(
         const val MAX_RECYCLE_BIN_RETENTION_DAYS = 90
         const val DEFAULT_UI_SCALE_PERCENT = 100
         const val DEFAULT_HAPTICS_LEVEL = "LIGHT"
+        const val MIN_DOCK_TABS = 3
+        const val MAX_DOCK_TABS = 5
 
         const val DOCK_VAULT = "VAULT"
         const val DOCK_AUTHENTICATOR = "AUTHENTICATOR"
@@ -87,10 +90,11 @@ data class VetraSecurityPreferences(
         val DEFAULT_DOCK_TAB_IDS: List<String> = listOf(
             DOCK_VAULT,
             DOCK_AUTHENTICATOR,
-            DOCK_STEAM,
             DOCK_TOOLS,
             DOCK_SETTINGS,
         )
+
+        fun isValidDockTabCount(count: Int): Boolean = count in MIN_DOCK_TABS..MAX_DOCK_TABS
 
         fun sanitizeDockTabIds(raw: List<String>): List<String> {
             val cleaned = LinkedHashSet<String>()
@@ -106,6 +110,18 @@ data class VetraSecurityPreferences(
             }
             if (DOCK_SETTINGS !in result) {
                 result.add(DOCK_SETTINGS)
+            }
+            while (result.size > MAX_DOCK_TABS) {
+                val removableIdx = result.indexOfLast { it !in REQUIRED_DOCK_TAB_IDS }
+                if (removableIdx < 0) break
+                result.removeAt(removableIdx)
+            }
+            for (fallback in DEFAULT_DOCK_TAB_IDS) {
+                if (result.size >= MIN_DOCK_TABS) break
+                if (fallback !in result) {
+                    val settingsIdx = result.indexOf(DOCK_SETTINGS)
+                    if (settingsIdx >= 0) result.add(settingsIdx, fallback) else result.add(fallback)
+                }
             }
             return result.toList()
         }
@@ -161,6 +177,7 @@ class VetraPreferencesStore internal constructor(
             amoledBlack = prefs.getBoolean(KEY_AMOLED_BLACK, false),
             colorPalette = prefs.getString(KEY_COLOR_PALETTE, "DYNAMIC_MONET") ?: "DYNAMIC_MONET",
             glassEffectEnabled = prefs.getBoolean(KEY_GLASS_ENABLED, true),
+            solidHighContrastMode = prefs.getBoolean(KEY_SOLID_HIGH_CONTRAST_MODE, false),
             languageTag = rawLocale,
             faviconFetchEnabled = prefs.getBoolean(KEY_FAVICON_ENABLED, false),
             autoPromptBiometricOnLaunch = prefs.getBoolean(KEY_AUTO_BIOMETRIC, true),
@@ -243,15 +260,21 @@ class VetraPreferencesStore internal constructor(
         colorPalette: String? = null,
         glassEffectEnabled: Boolean? = null,
         languageTag: String? = null,
+        solidHighContrastMode: Boolean? = null,
     ) = commitAndRefresh {
         if (themeMode != null) putString(KEY_THEME_MODE, themeMode)
         if (amoledBlack != null) putBoolean(KEY_AMOLED_BLACK, amoledBlack)
         if (colorPalette != null) putString(KEY_COLOR_PALETTE, colorPalette)
         if (glassEffectEnabled != null) putBoolean(KEY_GLASS_ENABLED, glassEffectEnabled)
+        if (solidHighContrastMode != null) putBoolean(KEY_SOLID_HIGH_CONTRAST_MODE, solidHighContrastMode)
         if (languageTag != null) {
             putString(KEY_LANGUAGE_TAG, languageTag)
             putString(KEY_APP_LOCALE_TAG, languageTag)
         }
+    }
+
+    fun updateSolidHighContrastMode(enabled: Boolean) = commitAndRefresh {
+        putBoolean(KEY_SOLID_HIGH_CONTRAST_MODE, enabled)
     }
 
     fun updateFaviconFetchEnabled(enabled: Boolean) = commitAndRefresh {
@@ -324,6 +347,7 @@ class VetraPreferencesStore internal constructor(
         seedColorName: String? = null,
         clearSeedColor: Boolean = false,
         appLocaleTag: String? = null,
+        solidHighContrastMode: Boolean? = null,
     ) = commitAndRefresh {
         if (uiScalePercent != null) {
             putInt(KEY_UI_SCALE_PERCENT, VetraSecurityPreferences.normalizeUiScalePercent(uiScalePercent))
@@ -332,6 +356,7 @@ class VetraPreferencesStore internal constructor(
             putString(KEY_HAPTICS_LEVEL_NAME, VetraSecurityPreferences.normalizeHapticsLevel(hapticsLevelName))
         }
         if (reduceMotionEnabled != null) putBoolean(KEY_REDUCE_MOTION_ENABLED, reduceMotionEnabled)
+        if (solidHighContrastMode != null) putBoolean(KEY_SOLID_HIGH_CONTRAST_MODE, solidHighContrastMode)
         if (clearCatppuccinFlavor) {
             remove(KEY_CATPPUCCIN_FLAVOR_NAME)
         } else if (catppuccinFlavorName != null) {
@@ -362,6 +387,7 @@ class VetraPreferencesStore internal constructor(
         private const val KEY_AMOLED_BLACK = "amoled_black"
         private const val KEY_COLOR_PALETTE = "color_palette"
         private const val KEY_GLASS_ENABLED = "glass_effect_enabled"
+        private const val KEY_SOLID_HIGH_CONTRAST_MODE = "solid_high_contrast_mode"
         private const val KEY_LANGUAGE_TAG = "language_tag"
         private const val KEY_FAVICON_ENABLED = "favicon_fetch_enabled"
         private const val KEY_AUTO_BIOMETRIC = "auto_prompt_biometric"

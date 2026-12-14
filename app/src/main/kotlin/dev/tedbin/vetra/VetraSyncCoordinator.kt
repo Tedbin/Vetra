@@ -126,13 +126,7 @@ class VetraSyncCoordinator(
                         val pulled = safGateway.copyRemoteToLocal(boundSafUri, tmpFile.absolutePath)
                         replaceFileAtomically(tmpFile, localFile)
                         safStorageEngine.setActiveBaseline(
-                            VaultBaseline(
-                                vaultId = vaultId,
-                                targetSafUri = boundSafUri,
-                                baseSha256 = pulled.sha256Hex,
-                                etag = pulled.etag,
-                                lastModifiedEpochMs = pulled.lastModifiedEpochMs,
-                            ),
+                            VaultBaseline(vaultId, boundSafUri, pulled.sha256Hex, pulled.etag, pulled.lastModifiedEpochMs),
                         )
                     }.onFailure {
                         tmpFile.delete()
@@ -174,13 +168,7 @@ class VetraSyncCoordinator(
                 throw t
             }
             safStorageEngine.setActiveBaseline(
-                VaultBaseline(
-                    vaultId = vaultId,
-                    targetSafUri = uri.toString(),
-                    baseSha256 = remoteMeta.sha256Hex,
-                    etag = remoteMeta.etag,
-                    lastModifiedEpochMs = remoteMeta.lastModifiedEpochMs,
-                ),
+                VaultBaseline(vaultId, uri.toString(), remoteMeta.sha256Hex, remoteMeta.etag, remoteMeta.lastModifiedEpochMs),
             )
             prefsStore.bindVault(vaultId = vaultId, safUri = uri.toString(), displayName = displayName)
             _activeConflict.value = null
@@ -314,13 +302,7 @@ class VetraSyncCoordinator(
                                 val meta = safGateway.copyRemoteToLocal(boundSaf, remoteTmp.absolutePath)
                                 replaceFileAtomically(remoteTmp, localFile)
                                 safStorageEngine.setActiveBaseline(
-                                    VaultBaseline(
-                                        vaultId = prefs.activeVaultId,
-                                        targetSafUri = boundSaf,
-                                        baseSha256 = meta.sha256Hex,
-                                        etag = meta.etag,
-                                        lastModifiedEpochMs = meta.lastModifiedEpochMs,
-                                    ),
+                                    VaultBaseline(prefs.activeVaultId, boundSaf, meta.sha256Hex, meta.etag, meta.lastModifiedEpochMs),
                                 )
                                 safStorageEngine.clearWal(prefs.activeVaultId)
                                 safStorageEngine.clearVaultSnapshots(prefs.activeVaultId, keepPaths = emptySet())
@@ -332,6 +314,54 @@ class VetraSyncCoordinator(
                         onRequireRelock()
                         diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Replaced local snapshot with remote SAF file")
                         "Local snapshot replaced by remote; please unlock again"
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Pull-before-Push 3-way conflict merge: inspects remote SAF metadata before uploading.
+     * If remote drifted from baseline, blocks direct overwrite, pulls the remote KDBX,
+     * runs KeePass 2.x standard 3-way merge (preserving overwritten versions in `<History>`
+     * and honoring `DeletedObjects`), verifies KDBX 4.1 output, and commits atomically.
+     */
+    suspend fun pullBeforePushThreeWayMerge(
+        handle: VaultHandle,
+        localFile: File,
+    ): Result<MergeReport> = withContext(Dispatchers.IO) {
+        val prefs = prefsStore.read()
+        val boundSaf = prefs.boundSafUri
+            ?: return@withContext Result.failure(IllegalStateException("No SAF vault bound"))
+        runCatching {
+            require(!handle.isLocked()) { "Vault is locked" }
+            SafSyncRuntime.withSafSyncLock {
+                writeCoordinator.withLocalWriteLock {
+                    val baseline = safStorageEngine.readActiveBaseline()?.takeIf { it.vaultId == prefs.activeVaultId }
+                    val remoteMeta = runCatching { safGateway.inspectRemote(boundSaf) }.getOrNull()
+                    val drifted = baseline != null && remoteMeta != null &&
+                        isRemoteDrifted(baseline, remoteMeta.sha256Hex, remoteMeta.etag, remoteMeta.lastModifiedEpochMs)
+                    val remoteTmp = File(localFile.parentFile, "${localFile.name}.pull_merge.tmp")
+                    val candidateTmp = File(localFile.parentFile, "${localFile.name}.push_merge.tmp")
+                    try {
+                        val report = vaultEngine.newCancelToken().use { token ->
+                            val r = if (drifted) {
+                                safGateway.copyRemoteToLocal(boundSaf, remoteTmp.absolutePath)
+                                handle.mergeKdbxFromPath(remoteTmp.absolutePath, token)
+                            } else {
+                                MergeReport(0, 0, 0, 0)
+                            }
+                            handle.encodeKdbxToPath(candidateTmp.absolutePath, token)
+                            SafAtomicWriter.fsyncFile(candidateTmp)
+                            handle.verifyEncodedKdbxFile(candidateTmp.absolutePath, token)
+                            r
+                        }
+                        uploadVerifiedAndCommitBaseline(prefs.activeVaultId, boundSaf, candidateTmp, localFile)
+                        _activeConflict.value = null
+                        report
+                    } finally {
+                        remoteTmp.delete()
+                        candidateTmp.delete()
                     }
                 }
             }
@@ -355,13 +385,7 @@ class VetraSyncCoordinator(
         }
         replaceFileAtomically(candidateFile, localFile)
         safStorageEngine.setActiveBaseline(
-            VaultBaseline(
-                vaultId = vaultId,
-                targetSafUri = boundSaf,
-                baseSha256 = written.sha256Hex,
-                etag = written.etag,
-                lastModifiedEpochMs = written.lastModifiedEpochMs,
-            ),
+            VaultBaseline(vaultId, boundSaf, written.sha256Hex, written.etag, written.lastModifiedEpochMs),
         )
         safStorageEngine.clearWal(vaultId)
         safStorageEngine.clearVaultSnapshots(vaultId, keepPaths = emptySet())

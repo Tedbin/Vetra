@@ -41,6 +41,27 @@ import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.GroupSummary
 import java.net.URI
 
+enum class VaultWalletSubFilter {
+    ALL_WALLET,
+    BANK_CARD,
+    IDENTITY_DOC,
+}
+
+fun filterVaultEntriesForWallet(
+    entries: List<EntrySummary>,
+    walletFilterActive: Boolean,
+    walletSubFilter: VaultWalletSubFilter,
+): List<EntrySummary> {
+    if (!walletFilterActive) return entries
+    return when (walletSubFilter) {
+        VaultWalletSubFilter.ALL_WALLET -> entries.filter {
+            it.kind == EntryKind.BankCard || it.kind == EntryKind.IdentityDoc
+        }
+        VaultWalletSubFilter.BANK_CARD -> entries.filter { it.kind == EntryKind.BankCard }
+        VaultWalletSubFilter.IDENTITY_DOC -> entries.filter { it.kind == EntryKind.IdentityDoc }
+    }
+}
+
 @Composable
 internal fun VaultBatchDialogs(
     showBatchMoveDialog: Boolean,
@@ -288,6 +309,10 @@ internal fun extractEntryDomain(entry: EntrySummary): String {
 @Composable
 internal fun VaultFilterChipsSection(
     state: VaultListUiState,
+    walletFilterActive: Boolean = false,
+    walletSubFilter: VaultWalletSubFilter = VaultWalletSubFilter.ALL_WALLET,
+    onWalletFilterChanged: (Boolean) -> Unit = {},
+    onWalletSubFilterChanged: (VaultWalletSubFilter) -> Unit = {},
     onEvent: (VaultListEvent) -> Unit,
 ) {
     val haptics = rememberVetraHaptics()
@@ -296,29 +321,100 @@ internal fun VaultFilterChipsSection(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         FilterChip(
+            selected = !state.favoritesOnly && state.selectedKind == null && !walletFilterActive,
+            onClick = {
+                haptics.segmentTick()
+                onWalletFilterChanged(false)
+                if (state.favoritesOnly) onEvent(VaultListEvent.ToggleFavoritesOnly(false))
+                if (state.selectedKind != null) onEvent(VaultListEvent.SelectKind(null))
+            },
+            label = { Text(stringResource(R.string.vault_filter_all), maxLines = 1, softWrap = false) },
+        )
+        FilterChip(
             selected = state.favoritesOnly,
             onClick = {
                 haptics.segmentTick()
                 onEvent(VaultListEvent.ToggleFavoritesOnly(!state.favoritesOnly))
             },
-            label = { Text(stringResource(R.string.vault_filter_favorites)) },
+            label = { Text(stringResource(R.string.vault_filter_favorites), maxLines = 1, softWrap = false) },
         )
-        listOf(
-            null to R.string.vault_filter_all,
-            EntryKind.Login to R.string.vault_kind_login,
-            EntryKind.BankCard to R.string.vault_kind_card,
-            EntryKind.IdentityDoc to R.string.vault_kind_identity,
-            EntryKind.SecureNote to R.string.vault_kind_note,
-            EntryKind.TotpOnly to R.string.vault_kind_totp,
-            EntryKind.SteamGuard to R.string.vault_kind_steam,
-        ).forEach { (kind, resId) ->
+        FilterChip(
+            selected = !walletFilterActive && state.selectedKind == EntryKind.Login,
+            onClick = {
+                haptics.segmentTick()
+                onWalletFilterChanged(false)
+                val next = if (state.selectedKind == EntryKind.Login) null else EntryKind.Login
+                onEvent(VaultListEvent.SelectKind(next))
+            },
+            label = { Text(stringResource(R.string.vault_kind_login), maxLines = 1, softWrap = false) },
+        )
+        FilterChip(
+            selected = walletFilterActive,
+            onClick = {
+                haptics.segmentTick()
+                val nextWallet = !walletFilterActive
+                onWalletFilterChanged(nextWallet)
+                if (nextWallet) {
+                    onWalletSubFilterChanged(VaultWalletSubFilter.ALL_WALLET)
+                    onEvent(VaultListEvent.SelectKind(null))
+                }
+            },
+            label = { Text(stringResource(R.string.vault_filter_wallet), maxLines = 1, softWrap = false) },
+        )
+        FilterChip(
+            selected = !walletFilterActive && state.selectedKind == EntryKind.SecureNote,
+            onClick = {
+                haptics.segmentTick()
+                onWalletFilterChanged(false)
+                val next = if (state.selectedKind == EntryKind.SecureNote) null else EntryKind.SecureNote
+                onEvent(VaultListEvent.SelectKind(next))
+            },
+            label = { Text(stringResource(R.string.vault_kind_note), maxLines = 1, softWrap = false) },
+        )
+        FilterChip(
+            selected = !walletFilterActive && state.selectedKind == EntryKind.Passkey,
+            onClick = {
+                haptics.segmentTick()
+                onWalletFilterChanged(false)
+                val next = if (state.selectedKind == EntryKind.Passkey) null else EntryKind.Passkey
+                onEvent(VaultListEvent.SelectKind(next))
+            },
+            label = { Text(stringResource(R.string.vault_kind_passkey), maxLines = 1, softWrap = false) },
+        )
+    }
+
+    if (walletFilterActive) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             FilterChip(
-                selected = state.selectedKind == kind,
+                selected = walletSubFilter == VaultWalletSubFilter.BANK_CARD,
                 onClick = {
                     haptics.segmentTick()
-                    onEvent(VaultListEvent.SelectKind(kind))
+                    onWalletSubFilterChanged(
+                        if (walletSubFilter == VaultWalletSubFilter.BANK_CARD) {
+                            VaultWalletSubFilter.ALL_WALLET
+                        } else {
+                            VaultWalletSubFilter.BANK_CARD
+                        },
+                    )
                 },
-                label = { Text(stringResource(resId)) },
+                label = { Text(stringResource(R.string.vault_kind_card), maxLines = 1, softWrap = false) },
+            )
+            FilterChip(
+                selected = walletSubFilter == VaultWalletSubFilter.IDENTITY_DOC,
+                onClick = {
+                    haptics.segmentTick()
+                    onWalletSubFilterChanged(
+                        if (walletSubFilter == VaultWalletSubFilter.IDENTITY_DOC) {
+                            VaultWalletSubFilter.ALL_WALLET
+                        } else {
+                            VaultWalletSubFilter.IDENTITY_DOC
+                        },
+                    )
+                },
+                label = { Text(stringResource(R.string.vault_kind_identity), maxLines = 1, softWrap = false) },
             )
         }
     }

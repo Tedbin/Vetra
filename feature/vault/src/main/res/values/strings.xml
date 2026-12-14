@@ -230,4 +230,11 @@
     <string name="detail_attachments_title">Attachments</string>
     <string name="vault_tag_all">All Tags</string>
     <string name="group_done">Done</string>
+    <string name="vault_filter_wallet">Wallet</string>
+
+    <!-- Group Policies -->
+    <string name="group_policies">Group Policies</string>
+    <string name="group_policy_exclude_search">Exclude from Search</string>
+    <string name="group_policy_exclude_autofill">Exclude from Autofill</string>
+    <string name="group_policy_exclude_security_audit">Exclude from Security Center Audit</string>
 </resources>

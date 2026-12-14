@@ -230,4 +230,11 @@
     <string name="detail_attachments_title">附件</string>
     <string name="vault_tag_all">全部标签</string>
     <string name="group_done">完成</string>
+    <string name="vault_filter_wallet">卡包</string>
+
+    <!-- 分组策略 -->
+    <string name="group_policies">分组策略</string>
+    <string name="group_policy_exclude_search">排除搜索</string>
+    <string name="group_policy_exclude_autofill">排除自动填充</string>
+    <string name="group_policy_exclude_security_audit">排除安全中心审计</string>
 </resources>

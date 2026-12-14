@@ -3,6 +3,7 @@ package dev.tedbin.vetra
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import dev.tedbin.vetra.core.model.Argon2BenchmarkReport
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.BiometricCompositeKeyStore
 import dev.tedbin.vetra.core.session.DiagnosticCategory
@@ -232,15 +233,48 @@ class VetraVaultController(
                     throw t
                 }
             }
-            // P0-1: Invoke immediate SAF flush strictly AFTER releasing localWriteLock.
+            // P0-1 & Phase 2 P1-1: Invoke immediate SAF flush strictly AFTER releasing localWriteLock;
+            // on remote drift (ConflictPendingUnlock), automatically run Pull-before-Push 3-way merge.
             if (!prefs.boundSafUri.isNullOrBlank()) {
-                syncCoordinator.flushImmediateIfEnabled(prefs.activeVaultId)
+                val flushRes = syncCoordinator.flushImmediateIfEnabled(prefs.activeVaultId)
+                if (flushRes is SafSyncResult.ConflictPendingUnlock) {
+                    syncCoordinator.pullBeforePushThreeWayMerge(handle, localFile)
+                }
             }
             diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Vault persisted via write-through")
         }
     }
 
-    suspend fun retrySafSync(): SafSyncResult = syncCoordinator.retrySafSync()
+    suspend fun retrySafSync(): SafSyncResult {
+        val res = syncCoordinator.retrySafSync()
+        val handle = sessionController.session.value?.vaultHandle
+        if (res is SafSyncResult.ConflictPendingUnlock && handle != null && !handle.isLocked()) {
+            val merged = syncCoordinator.pullBeforePushThreeWayMerge(handle, activeVaultFile())
+            if (merged.isSuccess) return SafSyncResult.Synced(newRemoteSha256 = "pull_before_push", committedTxCount = 1)
+        }
+        return res
+    }
+
+    suspend fun benchmarkArgon2idOneSecond(
+        memoryMiB: Int = 64,
+        parallelism: Int = 2,
+        targetMs: Long = 1000L,
+    ): Argon2BenchmarkReport = withContext(Dispatchers.Default) {
+        vaultEngine.benchmarkArgon2idOneSecond(memoryMiB.toLong() * 1024L * 1024L, parallelism, targetMs)
+    }
+
+    suspend fun generateAndSaveXmlV2Keyx(): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val xmlBytes = runCatching { vaultEngine.generateXmlV2Keyx() }
+                .getOrElse { XmlV2KeyxCodec.generateXmlV2KeyxBytes() }
+            XmlV2KeyxCodec.verifyXmlV2KeyxBytes(xmlBytes)
+            val dir = File(appContext.filesDir, "keyfiles").apply { mkdirs() }
+            val out = File(dir, "vetra_key_${System.currentTimeMillis()}.keyx")
+            out.writeBytes(xmlBytes)
+            diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Generated XML v2 .keyx: ${out.name}")
+            out
+        }
+    }
 
     suspend fun readWalStatus(vaultId: String = prefsStore.read().activeVaultId): WalRecord? =
         syncCoordinator.readWalStatus(vaultId)

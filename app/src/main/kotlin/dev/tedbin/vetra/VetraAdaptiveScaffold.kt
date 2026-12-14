@@ -42,10 +42,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
 import dev.tedbin.vetra.core.designsystem.VetraGlassBottomBar
+import dev.tedbin.vetra.core.designsystem.VetraGlassContrastPolicy
 import dev.tedbin.vetra.core.designsystem.VetraGlassFab
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
@@ -59,7 +63,8 @@ import dev.tedbin.vetra.core.navigation.VetraRoute
  * 3-tier adaptive edge-to-edge navigation scaffold driven dynamically by [dockDestinations]:
  * - Always paints [MaterialTheme.colorScheme.background] edge-to-edge behind status bar,
  *   display cutout, and navigation bar.
- * - Renders customizable 2–5 destinations in compact BottomBar and tablet NavigationRail.
+ * - Renders customizable 3–5 destinations in compact BottomBar and tablet NavigationRail
+ *   with single-line non-wrapping labels.
  * - Keeps [content] in a single stable composition slot across chrome visibility changes.
  */
 @Composable
@@ -83,6 +88,14 @@ internal fun VetraAdaptiveScaffold(
     val haptics = rememberVetraHaptics()
     val reducedMotion = isVetraReducedMotionEnabled
     val microDur = if (reducedMotion) 0 else VetraMotionTokens.FAST_MICRO_MS
+    val visualPolicy = LocalVetraVisualPolicy.current
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val overlayScrimColor = Color.Black.copy(
+        alpha = VetraGlassContrastPolicy.sheetScrimAlpha(
+            isDark = isDark,
+            isSolidHighContrast = visualPolicy.isSolidSurfaceForced,
+        ) * 0.65f,
+    )
 
     BoxWithConstraints(
         modifier = Modifier
@@ -125,7 +138,7 @@ internal fun VetraAdaptiveScaffold(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.28f))
+                            .background(overlayScrimColor)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -181,7 +194,7 @@ internal fun VetraAdaptiveScaffold(
                             )
                             val indicatorColor by animateColorAsState(
                                 targetValue = if (selected) {
-                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.88f)
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f)
                                 } else {
                                     MaterialTheme.colorScheme.surface.copy(alpha = 0f)
                                 },
@@ -222,6 +235,7 @@ internal fun VetraAdaptiveScaffold(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = tint,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
@@ -268,7 +282,14 @@ internal fun VetraAdaptiveScaffold(
                                         onSelectRoute(dest.route)
                                     },
                                     icon = { Icon(dest.icon, contentDescription = label) },
-                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
                                 )
                             }
                             Spacer(modifier = Modifier.weight(1f))
@@ -310,7 +331,7 @@ internal fun VetraAdaptiveScaffold(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.28f))
+                                .background(overlayScrimColor)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,

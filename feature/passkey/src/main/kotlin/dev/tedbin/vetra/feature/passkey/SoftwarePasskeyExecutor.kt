@@ -13,6 +13,9 @@ import dev.tedbin.vetra.core.vaultapi.VaultHandle
  */
 internal object SoftwarePasskeyExecutor {
 
+    internal fun normalizeUnpaddedBase64Url(raw: String): String =
+        raw.trim().replace('+', '-').replace('/', '_').trimEnd('=')
+
     suspend fun executeAssertion(
         handle: VaultHandle,
         targetEntryUuid: String,
@@ -25,7 +28,9 @@ internal object SoftwarePasskeyExecutor {
     ): String {
         val parsed = PasskeyWebAuthnBuilder.parseGetRequest(option.requestJson)
             ?: error("Malformed WebAuthn assertion request")
-        if (parsed.allowCredentialIds.isNotEmpty() && credentialIdB64Url !in parsed.allowCredentialIds) {
+        val normalizedCredId = normalizeUnpaddedBase64Url(credentialIdB64Url)
+        val normalizedAllowed = parsed.allowCredentialIds.map(::normalizeUnpaddedBase64Url)
+        if (normalizedAllowed.isNotEmpty() && normalizedCredId !in normalizedAllowed) {
             error("Selected credential is not permitted by allowCredentials")
         }
         if (expectedRpId != null && !parsed.rpId.equals(expectedRpId, ignoreCase = true)) {
@@ -38,7 +43,7 @@ internal object SoftwarePasskeyExecutor {
         val clientDataJson = PasskeyWebAuthnBuilder.buildClientDataJson("webauthn.get", parsed.challenge, resolved.origin)
         val clientDataHash = option.clientDataHash ?: PasskeyWebAuthnBuilder.sha256(clientDataJson)
         val assertion = handle.signPasskeyAssertion(targetEntryUuid, clientDataHash, userVerified = userVerified)
-        return PasskeyWebAuthnBuilder.buildGetAssertionResponseJson(credentialIdB64Url, clientDataJson, assertion)
+        return PasskeyWebAuthnBuilder.buildGetAssertionResponseJson(normalizedCredId, clientDataJson, assertion)
     }
 
     suspend fun executeRegistration(

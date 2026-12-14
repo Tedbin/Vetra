@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.core.vaultapi
 
+import dev.tedbin.vetra.core.model.Argon2BenchmarkReport
 import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.CsvImportReport
 import dev.tedbin.vetra.core.model.CustomIconMeta
@@ -58,6 +59,14 @@ interface VaultHandle : AutoCloseable {
     fun createGroup(parentUuid: String?, name: String, iconKey: String? = null): String
     fun updateGroup(groupUuid: String, name: String, iconKey: String? = null) {
         throw UnsupportedOperationException("updateGroup not implemented")
+    }
+    fun updateGroupPolicy(
+        groupUuid: String,
+        enableSearching: Boolean,
+        enableAutoType: Boolean,
+        excludeFromSecurityAudit: Boolean,
+    ) {
+        throw UnsupportedOperationException("updateGroupPolicy not implemented")
     }
     fun moveGroup(groupUuid: String, newParentUuid: String) {
         throw UnsupportedOperationException("moveGroup not implemented")
@@ -231,4 +240,16 @@ interface VaultEngine {
         cancelToken: VaultCancelToken,
         keyfileBytes: ByteArray? = null,
     ): Boolean
+
+    fun benchmarkArgon2idOneSecond(
+        memoryBytes: Long = 64L * 1024L * 1024L,
+        parallelism: Int = 2,
+        targetMs: Long = 1000L,
+    ): Argon2BenchmarkReport {
+        throw UnsupportedOperationException("benchmarkArgon2idOneSecond not implemented")
+    }
+
+    fun generateXmlV2Keyx(): ByteArray {
+        throw UnsupportedOperationException("generateXmlV2Keyx not implemented")
+    }
 }

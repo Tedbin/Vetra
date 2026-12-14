@@ -23,8 +23,8 @@ import androidx.compose.ui.window.DialogProperties
 
 /**
  * Unified glass/tonal Material 3 Expressive dialog replacing raw [AlertDialog] across Vetra.
- * Renders a crisp `28.dp` rounded surface container with subtle specular highlight stroke,
- * optional leading icon badge, consistent typography, and aligned action row.
+ * Renders a crisp `28.dp` rounded surface container with specular highlight stroke or solid
+ * high-contrast border, optional leading icon badge, consistent typography, and aligned actions.
  */
 @Composable
 fun VetraDialog(
@@ -39,16 +39,17 @@ fun VetraDialog(
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
-    val glassAllowed = LocalVetraVisualPolicy.current.isGlassAllowed
+    val policy = LocalVetraVisualPolicy.current
+    val glassAllowed = policy.isGlassAllowed
     val containerColor = if (glassAllowed) {
-        scheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.94f else 0.97f)
+        scheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.96f else 0.98f)
     } else {
         scheme.surfaceContainerHigh
     }
-    val borderColor = if (glassAllowed) {
-        if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.65f)
-    } else {
-        scheme.outlineVariant
+    val borderColor = when {
+        policy.isSolidSurfaceForced -> scheme.outline
+        glassAllowed -> if (isDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.65f)
+        else -> scheme.outlineVariant
     }
 
     Dialog(
@@ -60,7 +61,7 @@ fun VetraDialog(
             shape = RoundedCornerShape(28.dp),
             color = containerColor,
             contentColor = scheme.onSurface,
-            tonalElevation = 6.dp,
+            tonalElevation = if (policy.isSolidSurfaceForced) 0.dp else 6.dp,
             shadowElevation = 12.dp,
             border = BorderStroke(if (glassAllowed) 0.75.dp else 1.dp, borderColor),
         ) {
@@ -82,8 +83,10 @@ fun VetraDialog(
                             iconSize = 20.dp,
                             containerColor = if (isDestructive) {
                                 scheme.errorContainer
+                            } else if (policy.isSolidSurfaceForced) {
+                                scheme.primaryContainer
                             } else {
-                                scheme.primaryContainer.copy(alpha = 0.8f)
+                                scheme.primaryContainer.copy(alpha = 0.88f)
                             },
                             contentColor = if (isDestructive) {
                                 scheme.onErrorContainer

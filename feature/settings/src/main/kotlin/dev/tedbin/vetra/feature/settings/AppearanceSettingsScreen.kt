@@ -72,6 +72,8 @@ fun AppearanceSettingsScreen(
     onHapticsLevelChanged: (VetraHapticsLevel) -> Unit = {},
     reduceMotion: Boolean = false,
     onReduceMotionChanged: (Boolean) -> Unit = {},
+    solidHighContrastMode: Boolean = false,
+    onSolidHighContrastModeChanged: (Boolean) -> Unit = {},
     glassState: VetraGlassState = rememberVetraGlassState(),
 ) {
     VetraAmbientBackdrop(modifier = modifier.fillMaxSize()) {
@@ -106,6 +108,7 @@ fun AppearanceSettingsScreen(
                     amoledBlack = amoledBlack,
                     colorPalette = colorPalette,
                     glassEffectEnabled = glassEffectEnabled,
+                    solidHighContrastMode = solidHighContrastMode,
                     languageTag = languageTag,
                     faviconFetchEnabled = faviconFetchEnabled,
                     seedColor = seedColor,
@@ -122,6 +125,7 @@ fun AppearanceSettingsScreen(
                     onHapticsLevelChanged = onHapticsLevelChanged,
                     onReduceMotionChanged = onReduceMotionChanged,
                     onGlassEffectChanged = onGlassEffectChanged,
+                    onSolidHighContrastModeChanged = onSolidHighContrastModeChanged,
                     onLanguageTagChanged = onLanguageTagChanged,
                     onFaviconFetchChanged = onFaviconFetchChanged,
                 )
@@ -138,6 +142,7 @@ internal fun AppearanceSettingsContent(
     amoledBlack: Boolean,
     colorPalette: VetraColorPalette,
     glassEffectEnabled: Boolean,
+    solidHighContrastMode: Boolean = false,
     languageTag: String,
     faviconFetchEnabled: Boolean,
     seedColor: VetraSeedColor?,
@@ -154,6 +159,7 @@ internal fun AppearanceSettingsContent(
     onHapticsLevelChanged: (VetraHapticsLevel) -> Unit,
     onReduceMotionChanged: (Boolean) -> Unit,
     onGlassEffectChanged: (Boolean) -> Unit,
+    onSolidHighContrastModeChanged: (Boolean) -> Unit = {},
     onLanguageTagChanged: (String) -> Unit,
     onFaviconFetchChanged: (Boolean) -> Unit,
 ) {
@@ -274,9 +280,17 @@ internal fun AppearanceSettingsContent(
     )
 
     AppearanceToggleRow(
+        title = stringResource(R.string.settings_solid_high_contrast),
+        subtitle = stringResource(R.string.settings_solid_high_contrast_desc),
+        checked = solidHighContrastMode,
+        onCheckedChange = onSolidHighContrastModeChanged,
+    )
+
+    AppearanceToggleRow(
         title = stringResource(R.string.settings_glass_effect),
         subtitle = stringResource(R.string.settings_glass_effect_desc),
-        checked = glassEffectEnabled,
+        checked = glassEffectEnabled && !solidHighContrastMode,
+        enabled = !solidHighContrastMode,
         onCheckedChange = onGlassEffectChanged,
     )
 
@@ -319,6 +333,7 @@ internal fun AppearanceToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -334,6 +349,6 @@ internal fun AppearanceToggleRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }

@@ -3,6 +3,7 @@ package dev.tedbin.vetra
 import dev.tedbin.vetra.core.navigation.AuthenticatorKey
 import dev.tedbin.vetra.core.navigation.PasskeyManagerKey
 import dev.tedbin.vetra.core.navigation.SecureNotesKey
+import dev.tedbin.vetra.core.navigation.SecurityCenterKey
 import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.SteamKey
 import dev.tedbin.vetra.core.navigation.VaultListKey
@@ -17,6 +18,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VetraM5WiringTest {
+
+    @Test
+    fun resolveDockDestinationsDefaultsToFourTabsAndEnforcesThreeToFiveBounds() {
+        val defaults = resolveDockDestinations(VetraSecurityPreferences.DEFAULT_DOCK_TAB_IDS)
+        assertEquals(
+            listOf(VaultListKey, AuthenticatorKey, SecurityCenterKey, SettingsKey),
+            defaults.map { it.route },
+        )
+
+        val padded = resolveDockDestinations(listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_SETTINGS))
+        assertEquals(3, padded.size)
+        assertTrue(VaultListKey in padded.map { it.route } && SettingsKey in padded.map { it.route })
+
+        val clamped = resolveDockDestinations(VetraSecurityPreferences.SUPPORTED_DOCK_TAB_IDS)
+        assertEquals(5, clamped.size)
+        assertTrue(VaultListKey in clamped.map { it.route } && SettingsKey in clamped.map { it.route })
+    }
 
     @Test
     fun resolveDockDestinationsMapsAndSanitizesCustomTabs() {
@@ -61,5 +79,35 @@ class VetraM5WiringTest {
 
         assertEquals(VaultListDensity.COMPACT, resolveVaultListDensity("COMPACT"))
         assertEquals(VaultListDensity.COMFORTABLE, resolveVaultListDensity("other"))
+    }
+
+    @Test
+    fun m5CallbacksForwardSolidHighContrastModeUpdates() {
+        var latestSolidMode: Boolean? = null
+        val callbacks = VetraM5Callbacks(
+            onThemeModeChanged = {},
+            onAmoledBlackChanged = {},
+            onColorPaletteChanged = {},
+            onGlassEffectChanged = {},
+            onLanguageTagChanged = {},
+            onFaviconFetchChanged = {},
+            onSeedColorChanged = {},
+            onCatppuccinFlavorChanged = {},
+            onUiScaleChanged = {},
+            onHapticsLevelChanged = {},
+            onReduceMotionChanged = {},
+            onSolidHighContrastModeChanged = { latestSolidMode = it },
+            onDockTabIdsChanged = {},
+            onVaultListPrefsChanged = { _, _, _ -> },
+            onRecycleBinRetentionDaysChanged = {},
+            onImmediateFlushChanged = {},
+            onAuthenticatorTwoColumnChanged = {},
+            onAuthenticatorLiveNotificationChanged = {},
+            onCompleteOnboarding = {},
+        )
+        callbacks.onSolidHighContrastModeChanged(true)
+        assertEquals(true, latestSolidMode)
+        callbacks.onSolidHighContrastModeChanged(false)
+        assertEquals(false, latestSolidMode)
     }
 }

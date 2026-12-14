@@ -128,6 +128,18 @@ pub struct GroupSummary {
     pub icon_key: Option<String>,
     pub is_recycle_bin: bool,
     pub entry_count: u32,
+    pub enable_searching: bool,
+    pub enable_auto_type: bool,
+    pub exclude_from_security_audit: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Argon2BenchmarkReport {
+    pub memory_bytes: u64,
+    pub parallelism: u32,
+    pub measured_ms_per_iteration: u64,
+    pub recommended_iterations: u64,
+    pub estimated_unlock_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

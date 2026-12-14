@@ -104,6 +104,7 @@ class MainActivity(
                 uiScale = VetraUiScale.fromStored("${prefs.uiScalePercent}%"),
                 hapticsLevel = VetraHapticsLevel.fromStored(prefs.hapticsLevelName),
                 reduceMotion = prefs.reduceMotionEnabled,
+                solidHighContrastMode = prefs.solidHighContrastMode,
             ) {
                 VetraNavHost(
                     controller = controller,

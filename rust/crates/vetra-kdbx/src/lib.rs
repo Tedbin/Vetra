@@ -1,3 +1,10 @@
+pub mod merge_and_keyx;
+pub use merge_and_keyx::{
+    Argon2BenchmarkResult, KEYFILE_V2_HEX_LEN, KEYFILE_V2_KEY_BYTES,
+    benchmark_argon2id_one_second, format_xml_v2_keyx, generate_xml_v2_keyx,
+    is_legacy_or_v40_format, three_way_merge_databases, verify_xml_v2_keyx,
+};
+
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Cursor, Read};

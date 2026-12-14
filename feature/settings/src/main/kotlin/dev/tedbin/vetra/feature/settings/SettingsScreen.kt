@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import java.net.URLDecoder
 import java.util.Locale
 
 const val DIAGNOSTIC_LOG_CAPACITY_BYTES: Int = 524_288
@@ -51,6 +52,64 @@ fun formatDiagnosticSizeSummary(
     usedBytes: Int,
     capacityBytes: Int = DIAGNOSTIC_LOG_CAPACITY_BYTES,
 ): String = "${formatDiagnosticByteSize(usedBytes)} / ${formatDiagnosticByteSize(capacityBytes)}"
+
+/**
+ * Decodes an Android SAF `content://` URI and formats it into a human-readable directory
+ * hierarchy such as `主存储 / Documents / vault.kdbx`.
+ */
+fun formatReadableSafUri(
+    rawUri: String?,
+    primaryStorageLabel: String = "主存储",
+    downloadsLabel: String = "下载",
+): String? {
+    val trimmed = rawUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val decoded = runCatching {
+        URLDecoder.decode(trimmed.replace("+", "%2B"), Charsets.UTF_8.name())
+    }.getOrDefault(trimmed)
+
+    if (!decoded.startsWith("content://", ignoreCase = true)) {
+        val parts = decoded.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+        return if (parts.size > 1) parts.joinToString(" / ") else decoded
+    }
+
+    val withoutScheme = decoded.substringAfter("://")
+    val authority = withoutScheme.substringBefore('/', "")
+    val path = withoutScheme.substringAfter('/', "")
+    val docPayload = when {
+        "/document/" in "/$path" -> "/$path".substringAfterLast("/document/")
+        "/tree/" in "/$path" -> "/$path".substringAfterLast("/tree/")
+        else -> path
+    }.trim('/')
+
+    if (docPayload.isEmpty()) return authority.ifBlank { decoded }
+
+    if (docPayload.startsWith("raw:", ignoreCase = true)) {
+        val rawPath = docPayload.substringAfter(':')
+            .removePrefix("/storage/emulated/0")
+            .removePrefix("/sdcard")
+        val segments = rawPath.split('/').filter { it.isNotBlank() }
+        return (listOf(primaryStorageLabel) + segments).joinToString(" / ")
+    }
+
+    if (':' in docPayload) {
+        val volume = docPayload.substringBefore(':').trim()
+        val relPath = docPayload.substringAfter(':').trim('/')
+        val relSegments = relPath.split('/').filter { it.isNotBlank() }
+        val prefix = when {
+            volume.equals("primary", ignoreCase = true) -> listOf(primaryStorageLabel)
+            volume.equals("home", ignoreCase = true) -> listOf(primaryStorageLabel, "Documents")
+            authority.contains("downloads", ignoreCase = true) -> listOf(downloadsLabel)
+            volume.isNotEmpty() -> listOf(volume)
+            else -> emptyList()
+        }
+        val combined = prefix + relSegments
+        if (combined.isNotEmpty()) return combined.joinToString(" / ")
+    }
+
+    val fallbackSegments = docPayload.split('/').filter { it.isNotBlank() }
+    val providerPrefix = if (authority.contains("downloads", ignoreCase = true)) listOf(downloadsLabel) else emptyList()
+    return (providerPrefix + fallbackSegments).joinToString(" / ").ifBlank { decoded }
+}
 
 @Immutable
 data class SettingsRecentVaultItem(
@@ -91,6 +150,8 @@ fun SettingsRecentVaultsCard(
     modifier: Modifier = Modifier,
 ) {
     val ordered = remember(recentVaults) { SettingsRecentVaultPolicy.orderedRecentVaults(recentVaults) }
+    val primaryStorageLabel = stringResource(R.string.settings_saf_primary_storage)
+    val downloadsStorageLabel = stringResource(R.string.settings_saf_downloads_storage)
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -112,6 +173,13 @@ fun SettingsRecentVaultsCard(
                     if (idx > 0) HorizontalDivider()
                     val isActive = item.vaultId == activeVaultId
                     val canSwitch = SettingsRecentVaultPolicy.canSwitchTo(activeVaultId, item.vaultId, isSwitchingVault)
+                    val readableSource = remember(item.sourceSummary, primaryStorageLabel, downloadsStorageLabel) {
+                        if (item.sourceSummary.startsWith("content://", ignoreCase = true)) {
+                            formatReadableSafUri(item.sourceSummary, primaryStorageLabel, downloadsStorageLabel).orEmpty()
+                        } else {
+                            item.sourceSummary
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -126,7 +194,7 @@ fun SettingsRecentVaultsCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = item.sourceSummary.ifBlank {
+                                text = readableSource.ifBlank {
                                     stringResource(
                                         if (item.isSafBacked) R.string.settings_recent_vault_saf else R.string.settings_recent_vault_local,
                                     )
@@ -178,7 +246,7 @@ fun SettingsVaultSwitchOverlayHost(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.42f))
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.56f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

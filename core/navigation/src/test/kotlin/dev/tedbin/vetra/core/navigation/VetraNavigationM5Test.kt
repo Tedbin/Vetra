@@ -26,6 +26,19 @@ class VetraNavigationM5Test {
     }
 
     @Test
+    fun defaultDockRoutesAndThreeToFiveBoundsAreEnforced() {
+        assertEquals(
+            listOf(VaultListKey, AuthenticatorKey, SecurityCenterKey, SettingsKey),
+            VETRA_DEFAULT_DOCK_ROUTES,
+        )
+        assertFalse(isValidDockDestinationCount(2))
+        assertTrue(isValidDockDestinationCount(3))
+        assertTrue(isValidDockDestinationCount(4))
+        assertTrue(isValidDockDestinationCount(5))
+        assertFalse(isValidDockDestinationCount(6))
+    }
+
+    @Test
     fun newM5RoutesRoundTripThroughEncodeAndDecode() {
         val routes = listOf(
             AuthenticatorKey,

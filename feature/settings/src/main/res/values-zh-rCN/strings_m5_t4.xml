@@ -17,7 +17,7 @@
 
     <!-- 底栏定制面板 -->
     <string name="m5_t4_dock_sheet_title">自定义底栏</string>
-    <string name="m5_t4_dock_sheet_subtitle">自由开关并排序底部导航模块，密码库与设置默认常驻防迷失。</string>
+    <string name="m5_t4_dock_sheet_subtitle">底栏支持保留 3–5 个模块，密码库与设置默认常驻防迷失。</string>
     <string name="m5_t4_dock_preview_label">当前底栏预览（%1$d 项）</string>
     <string name="m5_t4_dock_required_badge">必选常驻</string>
     <string name="m5_t4_dock_move_up">上移</string>
@@ -36,7 +36,7 @@
     <string name="m5_t4_dock_mod_notes_desc">加密 Markdown 笔记与恢复码</string>
     <string name="m5_t4_dock_mod_passkey">通行密钥</string>
     <string name="m5_t4_dock_mod_passkey_desc">WebAuthn 通行密钥与硬件安全密钥</string>
-    <string name="m5_t4_dock_mod_tools">工具箱</string>
+    <string name="m5_t4_dock_mod_tools">安全</string>
     <string name="m5_t4_dock_mod_tools_desc">生成器、安全体检、去重与灾难恢复</string>
     <string name="m5_t4_dock_mod_settings">设置</string>
     <string name="m5_t4_dock_mod_settings_desc">外观、安全守卫、同步与诊断</string>
@@ -135,4 +135,6 @@
     <string name="m5_t4_perm_usb_unavail">设备未声明 USB Host 能力</string>
     <string name="m5_t4_perm_open_settings">前往设置</string>
     <string name="m5_t4_perm_rebind_saf">绑定密码库</string>
+    <string name="m5_t4_dock_error_too_few">底栏至少保留 %1$d 项（允许范围 %1$d–%2$d 项），请先开启更多模块。</string>
+    <string name="m5_t4_dock_error_too_many">底栏最多保留 %2$d 项（允许范围 %1$d–%2$d 项），请先关闭多余模块。</string>
 </resources>

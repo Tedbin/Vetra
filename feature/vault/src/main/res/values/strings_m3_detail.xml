@@ -30,4 +30,13 @@
     <string name="detail_special_barcode">Barcode</string>
     <string name="detail_special_structured_json">Structured Data</string>
     <string name="detail_special_readonly_badge">Read-only</string>
+    <string name="detail_section_passkey">Passkey</string>
+    <string name="detail_passkey_rp_id">Relying Party (RP)</string>
+    <string name="detail_passkey_username">Account</string>
+    <string name="detail_passkey_created_at">Created</string>
+    <string name="detail_passkey_be_syncable">BE: Backup Eligible</string>
+    <string name="detail_passkey_be_device_bound">BE: Device-Bound</string>
+    <string name="detail_passkey_bs_synced">BS: Synced</string>
+    <string name="detail_passkey_bs_not_synced">BS: Not Synced</string>
+    <string name="detail_passkey_advanced_properties">Advanced Properties (%1$d)</string>
 </resources>

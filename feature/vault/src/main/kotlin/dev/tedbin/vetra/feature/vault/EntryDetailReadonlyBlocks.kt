@@ -247,7 +247,7 @@ internal fun extractSpecialReadonlyBlocks(
     val consumedKeys = mutableSetOf<String>()
 
     customFields.forEach { field ->
-        if (field.key == BLOCK_ORDER_FIELD_KEY || field.key in reservedKeys) return@forEach
+        if (field.key == BLOCK_ORDER_FIELD_KEY || field.key in reservedKeys || isPasskeyUnderlyingFieldKey(field.key)) return@forEach
         val kind = classifySpecialKey(field.key, field.plainValue) ?: return@forEach
 
         val parsedFields = mutableListOf<SpecialReadonlyField>()

@@ -5,6 +5,8 @@ import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,7 +23,7 @@ class SettingsM5T4Test {
             hapticsLevel = VetraHapticsLevel.STRONG,
             reduceMotionEnabled = true,
         )
-        assertEquals(listOf("VAULT", "SETTINGS"), minimal.dockTabIds)
+        assertEquals(listOf("VAULT", "AUTHENTICATOR", "SETTINGS"), minimal.dockTabIds)
         assertEquals("COMPACT", minimal.vaultListDensity)
         assertEquals("ALL", minimal.vaultGroupMode)
         assertEquals(VetraThemeMode.DARK, minimal.themeMode)
@@ -40,23 +42,66 @@ class SettingsM5T4Test {
     }
 
     @Test
-    fun dockCustomizationRules_enforcesRequiredTabsAndReordering() {
+    fun dockCustomizationRules_enforcesRequiredTabsThreeToFiveLimitAndReordering() {
         val defaults = DockCustomizationRules.resetToDefault()
         assertEquals(VetraSecurityPreferences.DEFAULT_DOCK_TAB_IDS, defaults)
+        assertEquals(4, defaults.size)
+        assertEquals(DockValidationState.VALID, DockCustomizationRules.validate(defaults))
+        assertTrue(DockCustomizationRules.canSave(defaults))
 
         val afterDisableVault = DockCustomizationRules.toggleModule(defaults, "VAULT", enabled = false)
         assertTrue("VAULT" in afterDisableVault)
         val afterDisableSettings = DockCustomizationRules.toggleModule(defaults, "SETTINGS", enabled = false)
         assertTrue("SETTINGS" in afterDisableSettings)
 
+        val tooFew = DockCustomizationRules.toggleModule(
+            DockCustomizationRules.toggleModule(defaults, "AUTHENTICATOR", enabled = false),
+            "TOOLS",
+            enabled = false,
+        )
+        assertEquals(2, tooFew.size)
+        assertEquals(DockValidationState.TOO_FEW, DockCustomizationRules.validate(tooFew))
+        assertFalse(DockCustomizationRules.canSave(tooFew))
+
         val withWallet = DockCustomizationRules.toggleModule(defaults, "WALLET", enabled = true)
-        assertTrue("WALLET" in withWallet)
+        assertEquals(5, withWallet.size)
+        assertEquals(DockValidationState.VALID, DockCustomizationRules.validate(withWallet))
         val movedUp = DockCustomizationRules.moveModule(withWallet, "WALLET", delta = -1)
         assertEquals(withWallet.indexOf("WALLET") - 1, movedUp.indexOf("WALLET"))
 
-        val withoutSteam = DockCustomizationRules.toggleModule(movedUp, "STEAM", enabled = false)
-        assertTrue("STEAM" !in withoutSteam)
-        assertTrue("VAULT" in withoutSteam && "SETTINGS" in withoutSteam)
+        val tooMany = DockCustomizationRules.toggleModule(movedUp, "NOTES", enabled = true)
+        assertEquals(6, tooMany.size)
+        assertEquals(DockValidationState.TOO_MANY, DockCustomizationRules.validate(tooMany))
+        assertFalse(DockCustomizationRules.canSave(tooMany))
+    }
+
+    @Test
+    fun formatReadableSafUri_decodesPercentEncodingAndBuildsHierarchy() {
+        assertNull(formatReadableSafUri(null))
+        assertNull(formatReadableSafUri("   "))
+
+        assertEquals(
+            "主存储 / Documents / vault.kdbx",
+            formatReadableSafUri("content://com.android.externalstorage.documents/document/primary%3ADocuments%2Fvault.kdbx"),
+        )
+        assertEquals(
+            "主存储 / Documents / Vetra / my vault+2026.kdbx",
+            formatReadableSafUri(
+                "content://com.android.externalstorage.documents/tree/primary%3ADocuments/document/primary%3ADocuments%2FVetra%2Fmy%20vault+2026.kdbx",
+            ),
+        )
+        assertEquals(
+            "主存储 / Download / backup.kdbx",
+            formatReadableSafUri("content://com.android.providers.downloads.documents/document/raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2Fbackup.kdbx"),
+        )
+        assertEquals(
+            "主存储 / Documents / Work / team.kdbx",
+            formatReadableSafUri("content://com.android.externalstorage.documents/document/home%3AWork%2Fteam.kdbx"),
+        )
+        assertEquals(
+            "1234-5678 / Backups / vault.kdbx",
+            formatReadableSafUri("content://com.android.externalstorage.documents/document/1234-5678%3ABackups%2Fvault.kdbx"),
+        )
     }
 
     @Test
@@ -65,7 +110,7 @@ class SettingsM5T4Test {
             SettingsSearchEntry(
                 id = "dock",
                 title = "自定义底栏模块",
-                subtitle = "已启用 5 个标签",
+                subtitle = "已启用 4 个标签",
                 keywords = listOf("dock", "bottom", "底栏"),
             ),
             SettingsSearchEntry(

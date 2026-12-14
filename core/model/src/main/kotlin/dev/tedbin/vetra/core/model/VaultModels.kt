@@ -47,6 +47,17 @@ data class GroupSummary(
     val iconKey: String?,
     val isRecycleBin: Boolean,
     val entryCount: Int,
+    val enableSearching: Boolean = true,
+    val enableAutoType: Boolean = true,
+    val excludeFromSecurityAudit: Boolean = false,
+)
+
+data class Argon2BenchmarkReport(
+    val memoryBytes: Long,
+    val parallelism: Int,
+    val measuredMsPerIteration: Long,
+    val recommendedIterations: Long,
+    val estimatedUnlockMs: Long,
 )
 
 data class CustomIconMeta(

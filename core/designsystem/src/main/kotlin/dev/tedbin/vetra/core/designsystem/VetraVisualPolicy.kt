@@ -32,7 +32,8 @@ enum class VetraGlassSurfaceRole {
 }
 
 /**
- * Runtime environment policy governing LiquidGlass / Haze degradation and OLED pure black state.
+ * Runtime environment policy governing LiquidGlass / Haze degradation, OLED pure black,
+ * and solid high-contrast surface enforcement.
  */
 @Immutable
 data class VetraVisualPolicy(
@@ -42,9 +43,14 @@ data class VetraVisualPolicy(
     val isReducedMotionEnabled: Boolean = false,
     val isUserGlassEnabled: Boolean = true,
     val isOledPureBlack: Boolean = false,
+    val isSolidHighContrastMode: Boolean = false,
 ) {
+    val isSolidSurfaceForced: Boolean
+        get() = isSolidHighContrastMode || isHighContrastEnabled
+
     val isGlassAllowed: Boolean
         get() = isUserGlassEnabled &&
+            !isSolidHighContrastMode &&
             !isPowerSaveMode &&
             isCrossWindowBlurEnabled &&
             !isHighContrastEnabled &&
@@ -58,17 +64,43 @@ data class VetraVisualPolicy(
     }
 }
 
+/**
+ * High-contrast dark glass tint and modal sheet scrim alpha rules ensuring >= 3:1 icon contrast
+ * and crisp text legibility over busy underlying content.
+ */
+object VetraGlassContrastPolicy {
+    const val DARK_GLASS_TINT_ALPHA = 0.82f
+    const val LIGHT_GLASS_TINT_ALPHA = 0.42f
+    const val DARK_SHEET_SCRIM_ALPHA = 0.78f
+    const val LIGHT_SHEET_SCRIM_ALPHA = 0.56f
+    const val SOLID_HIGH_CONTRAST_SCRIM_ALPHA = 0.84f
+
+    fun glassTintAlpha(isDark: Boolean, isSolidHighContrast: Boolean): Float = when {
+        isSolidHighContrast -> 1.0f
+        isDark -> DARK_GLASS_TINT_ALPHA
+        else -> LIGHT_GLASS_TINT_ALPHA
+    }
+
+    fun sheetScrimAlpha(isDark: Boolean, isSolidHighContrast: Boolean): Float = when {
+        isSolidHighContrast -> SOLID_HIGH_CONTRAST_SCRIM_ALPHA
+        isDark -> DARK_SHEET_SCRIM_ALPHA
+        else -> LIGHT_SHEET_SCRIM_ALPHA
+    }
+}
+
 val LocalVetraVisualPolicy = compositionLocalOf { VetraVisualPolicy() }
 
 val LocalVetraOledPureBlack = compositionLocalOf { false }
 
 /**
- * Evaluates current Android 15+ power-save, blur, high-contrast, and reduced-motion flags.
+ * Evaluates current Android 15+ power-save, blur, high-contrast, reduced-motion,
+ * and user solid high-contrast flags.
  */
 fun evaluateVetraVisualPolicy(
     context: Context,
     userGlassEnabled: Boolean = true,
     isOledPureBlack: Boolean = false,
+    isSolidHighContrastMode: Boolean = false,
 ): VetraVisualPolicy {
     val powerSave = runCatching {
         context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
@@ -101,6 +133,7 @@ fun evaluateVetraVisualPolicy(
         isReducedMotionEnabled = animatorScale == 0f,
         isUserGlassEnabled = userGlassEnabled,
         isOledPureBlack = isOledPureBlack,
+        isSolidHighContrastMode = isSolidHighContrastMode,
     )
 }
 
@@ -108,28 +141,44 @@ fun evaluateVetraVisualPolicy(
 internal fun rememberLiveVetraVisualPolicy(
     userGlassEnabled: Boolean,
     isOledPureBlack: Boolean = false,
+    isSolidHighContrastMode: Boolean = false,
     visualPolicyOverride: VetraVisualPolicy?,
 ): VetraVisualPolicy {
     val context = LocalContext.current
-    var livePolicy by remember(context, userGlassEnabled, isOledPureBlack) {
-        mutableStateOf(evaluateVetraVisualPolicy(context, userGlassEnabled, isOledPureBlack))
+    var livePolicy by remember(context, userGlassEnabled, isOledPureBlack, isSolidHighContrastMode) {
+        mutableStateOf(
+            evaluateVetraVisualPolicy(
+                context = context,
+                userGlassEnabled = userGlassEnabled,
+                isOledPureBlack = isOledPureBlack,
+                isSolidHighContrastMode = isSolidHighContrastMode,
+            ),
+        )
     }
 
-    DisposableEffect(context, userGlassEnabled, isOledPureBlack, visualPolicyOverride) {
+    DisposableEffect(context, userGlassEnabled, isOledPureBlack, isSolidHighContrastMode, visualPolicyOverride) {
         if (visualPolicyOverride != null) {
             onDispose { }
         } else {
             val mainHandler = Handler(Looper.getMainLooper())
             val refresh: () -> Unit = {
-                livePolicy = evaluateVetraVisualPolicy(context, userGlassEnabled, isOledPureBlack)
+                livePolicy = evaluateVetraVisualPolicy(
+                    context = context,
+                    userGlassEnabled = userGlassEnabled,
+                    isOledPureBlack = isOledPureBlack,
+                    isSolidHighContrastMode = isSolidHighContrastMode,
+                )
             }
             val powerSaveReceiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context?, intent: Intent?) = refresh()
             }
             val blurListener = Consumer<Boolean> { blurEnabled ->
-                livePolicy = evaluateVetraVisualPolicy(context, userGlassEnabled, isOledPureBlack).copy(
-                    isCrossWindowBlurEnabled = blurEnabled,
-                )
+                livePolicy = evaluateVetraVisualPolicy(
+                    context = context,
+                    userGlassEnabled = userGlassEnabled,
+                    isOledPureBlack = isOledPureBlack,
+                    isSolidHighContrastMode = isSolidHighContrastMode,
+                ).copy(isCrossWindowBlurEnabled = blurEnabled)
             }
             val settingsObserver = object : ContentObserver(mainHandler) {
                 override fun onChange(selfChange: Boolean) = refresh()
@@ -165,6 +214,8 @@ internal fun rememberLiveVetraVisualPolicy(
         }
     }
 
-    return visualPolicyOverride?.copy(isOledPureBlack = isOledPureBlack || visualPolicyOverride.isOledPureBlack)
-        ?: livePolicy
+    return visualPolicyOverride?.copy(
+        isOledPureBlack = isOledPureBlack || visualPolicyOverride.isOledPureBlack,
+        isSolidHighContrastMode = isSolidHighContrastMode || visualPolicyOverride.isSolidHighContrastMode,
+    ) ?: livePolicy
 }

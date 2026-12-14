@@ -679,12 +679,23 @@ fn merge_entries(dest_db: &mut Database, source_db: &Database, log: &mut MergeLo
             .or(source_entry.times.location_changed);
 
         if source_last_modification > dest_last_modification {
-            // add the previous dest entry to history if it has diverged
-            if let Some(last_history_entry) = merged_history.entries.first() {
-                if have_entries_diverged(&dest_entry, last_history_entry) {
-                    let mut dest_entry_for_history = dest_entry.deref().clone();
-                    dest_entry_for_history.history = None;
-                    merged_history.add_entry(dest_entry_for_history);
+            // Preserve the overwritten destination version in history unless an identical
+            // version with the same modification timestamp is already recorded.
+            if have_entry_contents_diverged(&dest_entry, &source_entry) {
+                let mut dest_entry_for_history = dest_entry.deref().clone();
+                dest_entry_for_history.history = None;
+                let already_filed = merged_history.entries.iter().any(|version| {
+                    version.times.last_modification == dest_entry_for_history.times.last_modification
+                        && !have_entry_contents_diverged(version, &dest_entry_for_history)
+                });
+                if !already_filed {
+                    merged_history = merge_history(
+                        &merged_history,
+                        &History {
+                            entries: vec![dest_entry_for_history],
+                        },
+                        log,
+                    )?;
                 }
             }
 

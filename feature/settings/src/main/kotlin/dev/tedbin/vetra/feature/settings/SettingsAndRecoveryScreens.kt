@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -90,6 +89,7 @@ data class SettingsUiState(
     val amoledBlack: Boolean = false,
     val colorPalette: VetraColorPalette = VetraColorPalette.DYNAMIC_MONET,
     val glassEffectEnabled: Boolean = true,
+    val solidHighContrastMode: Boolean = false,
     val languageTag: String = "",
     val faviconFetchEnabled: Boolean = false,
     val autofillSubdomainMatch: Boolean = true,
@@ -162,6 +162,7 @@ fun SettingsScreen(
     onAmoledBlackChanged: (Boolean) -> Unit = {},
     onColorPaletteChanged: (VetraColorPalette) -> Unit = {},
     onGlassEffectChanged: (Boolean) -> Unit = {},
+    onSolidHighContrastModeChanged: (Boolean) -> Unit = {},
     onLanguageTagChanged: (String) -> Unit = {},
     onFaviconFetchChanged: (Boolean) -> Unit = {},
     onAutofillSubdomainMatchChanged: (Boolean) -> Unit = {},
@@ -186,6 +187,8 @@ fun SettingsScreen(
     onOpenRecycleBin: () -> Unit = {},
     onImmediateFlushChanged: (Boolean) -> Unit = {},
     onRerunOnboarding: () -> Unit = {},
+    onRunArgon2Benchmark: (suspend (memoryMiB: Int, parallelism: Int, targetMs: Long) -> Argon2BenchmarkResult)? = null,
+    onGenerateXmlV2Keyx: (() -> Unit)? = null,
     onBackClick: (() -> Unit)? = null,
     glassState: VetraGlassState = rememberVetraGlassState(),
     modifier: Modifier = Modifier,
@@ -198,6 +201,11 @@ fun SettingsScreen(
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
     var showDiagnosticPreview by remember { mutableStateOf(false) }
     val diagnosticSizeLabel = remember(state.diagnosticSizeBytes) { formatDiagnosticSizeSummary(state.diagnosticSizeBytes) }
+    val primaryStorageLabel = stringResource(R.string.settings_saf_primary_storage)
+    val downloadsStorageLabel = stringResource(R.string.settings_saf_downloads_storage)
+    val readableSafBinding = remember(state.boundSafUriDisplay, primaryStorageLabel, downloadsStorageLabel) {
+        formatReadableSafUri(state.boundSafUriDisplay, primaryStorageLabel, downloadsStorageLabel)
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val clearedMsg = stringResource(R.string.settings_diagnostics_cleared)
@@ -230,7 +238,7 @@ fun SettingsScreen(
     val appearanceAction: () -> Unit = { onOpenAppearanceScreen?.invoke() ?: run { showAppearanceSheet = true } }
     val dockAction: () -> Unit = { onOpenDockCustomization?.invoke() ?: run { showDockSheet = true } }
     val searchIndex = listOf(
-        SettingsSearchEntry("appearance", stringResource(R.string.settings_appearance_title), stringResource(R.string.settings_appearance_summary, themeModeLabel, paletteLabel), listOf("theme", "appearance", "color", "oled", "catppuccin", "外观", "主题", "配色", "缩放", "触觉"), VetraIcons.Palette, appearanceAction),
+        SettingsSearchEntry("appearance", stringResource(R.string.settings_appearance_title), stringResource(R.string.settings_appearance_summary, themeModeLabel, paletteLabel), listOf("theme", "appearance", "color", "oled", "catppuccin", "contrast", "solid", "外观", "主题", "配色", "缩放", "触觉", "对比度", "纯色"), VetraIcons.Palette, appearanceAction),
         SettingsSearchEntry("dock", stringResource(R.string.m5_t4_settings_dock_title), stringResource(R.string.m5_t4_settings_dock_desc, state.dockTabIds.size), listOf("dock", "bottom", "navigation", "tabs", "底栏", "导航", "排序"), VetraActionIcons.Tune, dockAction),
         SettingsSearchEntry("autofill", stringResource(R.string.settings_autofill), stringResource(R.string.settings_autofill_desc), listOf("autofill", "自动填充"), VetraActionIcons.Tune, onOpenAutofillSettings),
         SettingsSearchEntry("passkey", stringResource(R.string.settings_passkeys), stringResource(R.string.settings_passkeys_desc), listOf("passkey", "credential", "webauthn", "通行密钥"), VetraIcons.Key, onOpenCredentialProviderSettings),
@@ -290,7 +298,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    SettingsSecuritySection(state, onEnrollBiometric, onDisableBiometric, onRekeyMasterPassword, onScreenCaptureProtectionChanged, onPickRekeyKeyfile, onClearRekeyKeyfile, onClipboardDelayChanged, onAutoLockTimeoutChanged)
+                    SettingsSecuritySection(state, onEnrollBiometric, onDisableBiometric, onRekeyMasterPassword, onScreenCaptureProtectionChanged, onPickRekeyKeyfile, onClearRekeyKeyfile, onClipboardDelayChanged, onAutoLockTimeoutChanged, onRunArgon2Benchmark, onGenerateXmlV2Keyx)
 
                     VetraSectionHeader(stringResource(R.string.settings_section_system))
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -315,7 +323,13 @@ fun SettingsScreen(
                                 VetraIconBadge(icon = VetraIcons.Vault)
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(state.activeVaultName, style = MaterialTheme.typography.titleSmall)
-                                    Text(state.boundSafUriDisplay?.let { stringResource(R.string.settings_saf_binding, it) } ?: stringResource(R.string.settings_local_storage), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = readableSafBinding?.let { stringResource(R.string.settings_saf_binding, it) } ?: stringResource(R.string.settings_local_storage),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
@@ -346,7 +360,7 @@ fun SettingsScreen(
     }
 
     if (showAppearanceSheet) {
-        AppearanceSettingsSheet(themeMode = state.themeMode, amoledBlack = state.amoledBlack, colorPalette = state.colorPalette, glassEffectEnabled = state.glassEffectEnabled, languageTag = state.languageTag, faviconFetchEnabled = state.faviconFetchEnabled, onThemeModeChanged = onThemeModeChanged, onAmoledBlackChanged = onAmoledBlackChanged, onColorPaletteChanged = onColorPaletteChanged, onGlassEffectChanged = onGlassEffectChanged, onLanguageTagChanged = onLanguageTagChanged, onFaviconFetchChanged = onFaviconFetchChanged, onDismiss = { showAppearanceSheet = false })
+        AppearanceSettingsSheet(themeMode = state.themeMode, amoledBlack = state.amoledBlack, colorPalette = state.colorPalette, glassEffectEnabled = state.glassEffectEnabled, solidHighContrastMode = state.solidHighContrastMode, languageTag = state.languageTag, faviconFetchEnabled = state.faviconFetchEnabled, onThemeModeChanged = onThemeModeChanged, onAmoledBlackChanged = onAmoledBlackChanged, onColorPaletteChanged = onColorPaletteChanged, onGlassEffectChanged = onGlassEffectChanged, onSolidHighContrastModeChanged = onSolidHighContrastModeChanged, onLanguageTagChanged = onLanguageTagChanged, onFaviconFetchChanged = onFaviconFetchChanged, onDismiss = { showAppearanceSheet = false })
     }
     if (showDockSheet) {
         DockCustomizationSheet(state.dockTabIds, onDockTabIdsChanged) { showDockSheet = false }

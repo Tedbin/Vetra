@@ -74,40 +74,77 @@ enum class VetraDockModule(
     }
 }
 
+enum class DockValidationState {
+    VALID,
+    TOO_FEW,
+    TOO_MANY,
+}
+
 object DockCustomizationRules {
+    const val MIN_TABS: Int = VetraSecurityPreferences.MIN_DOCK_TABS
+    const val MAX_TABS: Int = VetraSecurityPreferences.MAX_DOCK_TABS
     val defaultTabIds: List<String> = VetraSecurityPreferences.DEFAULT_DOCK_TAB_IDS
 
     fun normalize(tabIds: List<String>): List<String> =
         VetraSecurityPreferences.sanitizeDockTabIds(tabIds)
 
+    private fun cleanDraft(tabIds: List<String>): MutableList<String> {
+        val cleaned = LinkedHashSet<String>()
+        for (token in tabIds) {
+            val normalized = token.trim().uppercase()
+            if (normalized in VetraSecurityPreferences.SUPPORTED_DOCK_TAB_IDS) {
+                cleaned.add(normalized)
+            }
+        }
+        val result = cleaned.toMutableList()
+        if (VetraSecurityPreferences.DOCK_VAULT !in result) {
+            result.add(0, VetraSecurityPreferences.DOCK_VAULT)
+        }
+        if (VetraSecurityPreferences.DOCK_SETTINGS !in result) {
+            result.add(VetraSecurityPreferences.DOCK_SETTINGS)
+        }
+        return result
+    }
+
+    fun validate(tabIds: List<String>): DockValidationState {
+        val count = cleanDraft(tabIds).size
+        return when {
+            count < MIN_TABS -> DockValidationState.TOO_FEW
+            count > MAX_TABS -> DockValidationState.TOO_MANY
+            else -> DockValidationState.VALID
+        }
+    }
+
+    fun canSave(tabIds: List<String>): Boolean = validate(tabIds) == DockValidationState.VALID
+
     fun toggleModule(currentTabIds: List<String>, moduleId: String, enabled: Boolean): List<String> {
-        val normalized = normalize(currentTabIds).toMutableList()
-        val module = VetraDockModule.fromId(moduleId) ?: return normalized
+        val draft = cleanDraft(currentTabIds)
+        val module = VetraDockModule.fromId(moduleId) ?: return draft.toList()
         if (enabled) {
-            if (module.id !in normalized) {
-                val settingsIndex = normalized.indexOf(VetraSecurityPreferences.DOCK_SETTINGS)
-                if (settingsIndex >= 0) normalized.add(settingsIndex, module.id) else normalized.add(module.id)
+            if (module.id !in draft) {
+                val settingsIndex = draft.indexOf(VetraSecurityPreferences.DOCK_SETTINGS)
+                if (settingsIndex >= 0) draft.add(settingsIndex, module.id) else draft.add(module.id)
             }
         } else if (!module.required) {
-            normalized.remove(module.id)
+            draft.remove(module.id)
         }
-        return normalize(normalized)
+        return draft.toList()
     }
 
     fun moveModule(currentTabIds: List<String>, moduleId: String, delta: Int): List<String> {
-        if (delta == 0) return normalize(currentTabIds)
-        val normalized = normalize(currentTabIds).toMutableList()
-        val index = normalized.indexOf(moduleId.trim().uppercase())
-        if (index < 0) return normalized
-        val targetIndex = (index + delta).coerceIn(0, normalized.lastIndex)
-        if (targetIndex == index) return normalized
-        val item = normalized.removeAt(index)
-        normalized.add(targetIndex, item)
-        return normalize(normalized)
+        val draft = cleanDraft(currentTabIds)
+        if (delta == 0) return draft.toList()
+        val index = draft.indexOf(moduleId.trim().uppercase())
+        if (index < 0) return draft.toList()
+        val targetIndex = (index + delta).coerceIn(0, draft.lastIndex)
+        if (targetIndex == index) return draft.toList()
+        val item = draft.removeAt(index)
+        draft.add(targetIndex, item)
+        return draft.toList()
     }
 
     fun orderedDisplayModules(activeTabIds: List<String>): List<VetraDockModule> {
-        val active = normalize(activeTabIds).mapNotNull(VetraDockModule::fromId)
+        val active = cleanDraft(activeTabIds).mapNotNull(VetraDockModule::fromId)
         val inactive = VetraDockModule.entries.filter { it !in active }
         return active + inactive
     }
@@ -123,6 +160,7 @@ fun DockCustomizationSheet(
 ) {
     var draftTabs by remember(currentTabIds) { mutableStateOf(DockCustomizationRules.normalize(currentTabIds)) }
     val orderedModules = remember(draftTabs) { DockCustomizationRules.orderedDisplayModules(draftTabs) }
+    val validationState = remember(draftTabs) { DockCustomizationRules.validate(draftTabs) }
 
     VetraSheet(onDismissRequest = onDismiss) {
         Column(
@@ -131,10 +169,25 @@ fun DockCustomizationSheet(
         ) {
             Text(stringResource(R.string.m5_t4_dock_sheet_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             Text(stringResource(R.string.m5_t4_dock_sheet_subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.m5_t4_dock_preview_label, draftTabs.size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.m5_t4_dock_preview_label, draftTabs.size), style = MaterialTheme.typography.labelLarge, color = if (validationState == DockValidationState.VALID) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            if (validationState != DockValidationState.VALID) {
+                Text(
+                    text = stringResource(
+                        if (validationState == DockValidationState.TOO_FEW) R.string.m5_t4_dock_error_too_few else R.string.m5_t4_dock_error_too_many,
+                        DockCustomizationRules.MIN_TABS,
+                        DockCustomizationRules.MAX_TABS,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 draftTabs.mapNotNull(VetraDockModule::fromId).forEach { module ->
-                    AssistChip(onClick = {}, label = { Text(stringResource(module.titleRes)) }, leadingIcon = { Icon(module.icon(), null, modifier = Modifier.size(16.dp)) })
+                    AssistChip(
+                        onClick = {},
+                        label = { Text(stringResource(module.titleRes), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(module.icon(), null, modifier = Modifier.size(16.dp)) },
+                    )
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -170,7 +223,11 @@ fun DockCustomizationSheet(
                 OutlinedButton(onClick = { draftTabs = DockCustomizationRules.resetToDefault() }, modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.m5_t4_dock_reset_default))
                 }
-                Button(onClick = { onApplyTabIds(DockCustomizationRules.normalize(draftTabs)); onDismiss() }, modifier = Modifier.weight(1f)) {
+                Button(
+                    enabled = validationState == DockValidationState.VALID,
+                    onClick = { onApplyTabIds(DockCustomizationRules.normalize(draftTabs)); onDismiss() },
+                    modifier = Modifier.weight(1f),
+                ) {
                     Text(stringResource(R.string.m5_t4_dock_save))
                 }
             }

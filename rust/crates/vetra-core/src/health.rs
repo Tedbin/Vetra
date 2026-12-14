@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use keepass::Database;
-use keepass::db::{EntryRef, GroupId};
+use keepass::db::{CustomDataValue, EntryRef, GroupId};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -12,6 +12,8 @@ use crate::{FIELD_STEAM_ACCOUNT_NAME, infer_entry_kind, is_entry_in_recycle_bin}
 
 /// Custom field key allowing a user to explicitly exempt an entry from insecure HTTP warnings.
 pub(crate) const FIELD_AUDIT_IGNORE_HTTP: &str = "VETRA_AUDIT_IGNORE_HTTP";
+/// Group custom_data key excluding all entries in that group (and descendants) from Security Center audit.
+pub(crate) const GROUP_CUSTOM_DATA_EXCLUDE_AUDIT: &str = "VETRA_EXCLUDE_SECURITY_AUDIT";
 
 /// Zero-plaintext Rust-heap vault health audit.
 /// Computes password entropy, reuse clusters (via SHA-256 digest of UTF-8 password bytes),
@@ -34,7 +36,7 @@ pub(crate) fn audit_vault_health(
     let mut passkey_rp_domains: HashSet<String> = HashSet::new();
 
     for entry in db.iter_all_entries() {
-        if is_entry_in_recycle_bin(&entry, recycle_id) {
+        if is_entry_excluded_from_audit(db, &entry, recycle_id) {
             continue;
         }
         let kind = infer_entry_kind(&entry);
@@ -70,7 +72,7 @@ pub(crate) fn audit_vault_health(
 
     // Pass 2: Audit all non-recycle-bin entries
     for entry in db.iter_all_entries() {
-        if is_entry_in_recycle_bin(&entry, recycle_id) {
+        if is_entry_excluded_from_audit(db, &entry, recycle_id) {
             continue;
         }
         let uuid = entry.id().uuid().to_string();
@@ -211,6 +213,51 @@ pub(crate) fn audit_vault_health(
         missing_2fa_uuids,
         duplicate_candidate_groups,
     }
+}
+
+fn is_entry_excluded_from_audit(
+    db: &Database,
+    entry: &EntryRef<'_>,
+    recycle_id: Option<GroupId>,
+) -> bool {
+    if is_entry_in_recycle_bin(entry, recycle_id) {
+        return true;
+    }
+    let mut current_id = Some(entry.parent().id());
+    while let Some(gid) = current_id {
+        let Some(group) = db.group(gid) else {
+            break;
+        };
+        if is_group_marked_exclude_audit(&group) {
+            return true;
+        }
+        current_id = group.parent().map(|parent| parent.id());
+    }
+    false
+}
+
+
+pub(crate) fn is_group_marked_exclude_audit(group: &keepass::db::GroupRef<'_>) -> bool {
+    group
+        .custom_data
+        .get(GROUP_CUSTOM_DATA_EXCLUDE_AUDIT)
+        .is_some_and(|item| match item.value.as_ref() {
+            Some(CustomDataValue::String(v)) => {
+                let trimmed = v.trim();
+                trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
+            }
+            // keepass-rs eagerly base64-decodes 4-char ASCII strings like "true"/"True"/"TRUE" into Binary.
+            Some(CustomDataValue::Binary(b)) => matches!(
+                b.as_slice(),
+                b"1" | b"true"
+                    | b"TRUE"
+                    | b"True"
+                    | [0xb6, 0xbb, 0x9e]
+                    | [0x4d, 0x11, 0x14]
+                    | [0x4e, 0xbb, 0x9e]
+            ),
+            None => false,
+        })
 }
 
 fn is_http_audit_ignored(entry: &EntryRef<'_>) -> bool {

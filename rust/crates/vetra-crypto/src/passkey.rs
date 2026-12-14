@@ -1,5 +1,5 @@
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 use ciborium::Value as CborValue;
 use ed25519_dalek::pkcs8::DecodePrivateKey as Ed25519DecodePrivateKey;
 use hmac::{Hmac, KeyInit, Mac};
@@ -35,6 +35,11 @@ const FLAG_BE: u8 = 0x08;
 const FLAG_BS: u8 = 0x10;
 const FLAG_AT: u8 = 0x40;
 
+const PEM_BEGIN_PREFIX: &str = "-----BEGIN ";
+const PEM_END_PREFIX: &str = "-----END ";
+const PEM_BOUNDARY_SUFFIX: &str = "-----";
+const RFC7468_LINE_WIDTH: usize = 64;
+
 pub struct GeneratedPasskey {
     pub credential_id_b64url: String,
     pub private_key_pem: Zeroizing<String>,
@@ -48,6 +53,105 @@ pub struct GeneratedPasskey {
 pub struct PasskeyPrfOutputs {
     pub first: Zeroizing<Vec<u8>>,
     pub second: Option<Zeroizing<Vec<u8>>>,
+}
+
+/// Parses cross-client `KPEX_PASSKEY_FLAG_BE` / `KPEX_PASSKEY_FLAG_BS` values.
+/// Accepts `"1"`/`"true"` as `true` and `"0"`/`"false"` as `false` (case-insensitive).
+pub fn parse_passkey_bool_flag(raw: Option<&str>, default: bool) -> bool {
+    match raw.map(str::trim) {
+        Some(v) if v == "0" || v.eq_ignore_ascii_case("false") => false,
+        Some(v) if v == "1" || v.eq_ignore_ascii_case("true") => true,
+        _ => default,
+    }
+}
+
+/// Normalizes a WebAuthn credential ID to canonical unpadded Base64URL (`URL_SAFE_NO_PAD`).
+pub fn normalize_credential_id_b64url(raw: &str) -> Result<String, CryptoError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(CryptoError::InvalidPasskey(
+            "empty credential ID".to_owned(),
+        ));
+    }
+    let decoded = URL_SAFE_NO_PAD
+        .decode(trimmed)
+        .or_else(|_| URL_SAFE.decode(trimmed))
+        .or_else(|_| STANDARD_NO_PAD.decode(trimmed))
+        .or_else(|_| STANDARD.decode(trimmed))
+        .map_err(|_| CryptoError::InvalidPasskey("invalid Base64/Base64URL credential ID".to_owned()))?;
+    if decoded.is_empty() {
+        return Err(CryptoError::InvalidPasskey(
+            "empty decoded credential ID".to_owned(),
+        ));
+    }
+    Ok(URL_SAFE_NO_PAD.encode(decoded))
+}
+
+/// Normalizes a PEM private key to strict RFC 7468 textual encoding:
+/// standalone `-----BEGIN <LABEL>-----` and `-----END <LABEL>-----` lines,
+/// LF line endings, and Base64 body wrapped at 64 characters per line.
+pub fn normalize_passkey_pem_rfc7468(raw_pem: &str) -> Result<Zeroizing<String>, CryptoError> {
+    let trimmed = raw_pem.trim();
+    let begin_start = trimmed
+        .find(PEM_BEGIN_PREFIX)
+        .ok_or_else(|| CryptoError::InvalidPasskey("missing PEM BEGIN header".to_owned()))?;
+    let after_begin_prefix = &trimmed[begin_start + PEM_BEGIN_PREFIX.len()..];
+    let begin_suffix_pos = after_begin_prefix
+        .find(PEM_BOUNDARY_SUFFIX)
+        .ok_or_else(|| CryptoError::InvalidPasskey("malformed PEM BEGIN header".to_owned()))?;
+    let label = after_begin_prefix[..begin_suffix_pos].trim();
+    if label.is_empty()
+        || !label
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b' ' || b == b'-')
+    {
+        return Err(CryptoError::InvalidPasskey("invalid PEM label".to_owned()));
+    }
+
+    let body_and_tail = &after_begin_prefix[begin_suffix_pos + PEM_BOUNDARY_SUFFIX.len()..];
+    let end_marker = format!("{PEM_END_PREFIX}{label}{PEM_BOUNDARY_SUFFIX}");
+    let end_pos = body_and_tail
+        .find(&end_marker)
+        .ok_or_else(|| CryptoError::InvalidPasskey("missing matching PEM END footer".to_owned()))?;
+
+    let raw_body = &body_and_tail[..end_pos];
+    let clean_b64: String = raw_body
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    if clean_b64.is_empty() {
+        return Err(CryptoError::InvalidPasskey("empty PEM Base64 body".to_owned()));
+    }
+    let der_bytes = Zeroizing::new(
+        STANDARD
+            .decode(&clean_b64)
+            .or_else(|_| STANDARD_NO_PAD.decode(&clean_b64))
+            .map_err(|_| CryptoError::InvalidPasskey("invalid Base64 in PEM body".to_owned()))?,
+    );
+    let canonical_b64 = Zeroizing::new(STANDARD.encode(der_bytes.as_slice()));
+
+    let mut out = Zeroizing::new(String::with_capacity(
+        PEM_BEGIN_PREFIX.len()
+            + label.len()
+            + PEM_BOUNDARY_SUFFIX.len()
+            + canonical_b64.len()
+            + (canonical_b64.len() / RFC7468_LINE_WIDTH)
+            + end_marker.len()
+            + 4,
+    ));
+    out.push_str(PEM_BEGIN_PREFIX);
+    out.push_str(label);
+    out.push_str(PEM_BOUNDARY_SUFFIX);
+    out.push('\n');
+    for chunk in canonical_b64.as_bytes().chunks(RFC7468_LINE_WIDTH) {
+        if let Ok(line) = std::str::from_utf8(chunk) {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out.push_str(&end_marker);
+    out.push('\n');
+    Ok(out)
 }
 
 /// Evaluates WebAuthn PRF extension outputs:
@@ -112,9 +216,10 @@ pub fn generate_p256_passkey(
         }
     };
 
-    let private_key_pem = signing_key
+    let raw_pem = signing_key
         .to_pkcs8_pem(LineEnding::LF)
         .map_err(|e| CryptoError::Crypto(format!("pkcs8 pem encode failed: {e}")))?;
+    let private_key_pem = normalize_passkey_pem_rfc7468(&raw_pem)?;
 
     let verifying_key = signing_key.verifying_key();
     let encoded_point = verifying_key.to_sec1_point(false);
@@ -213,6 +318,9 @@ pub fn sign_passkey_assertion_with_flags(
         ));
     }
 
+    let normalized_pem = normalize_passkey_pem_rfc7468(private_key_pem).ok();
+    let effective_pem = normalized_pem.as_deref().map_or(private_key_pem, String::as_str);
+
     let rp_id_hash = Sha256::digest(rp_id.trim().to_ascii_lowercase().as_bytes());
     let mut flags = FLAG_UP;
     if user_verified {
@@ -235,12 +343,12 @@ pub fn sign_passkey_assertion_with_flags(
     signed_payload.extend_from_slice(client_data_hash);
 
     // Try P-256 PKCS#8 first (primary WebAuthn algorithm), then Ed25519 PKCS#8.
-    if let Ok(p256_key) = P256SigningKey::from_pkcs8_pem(private_key_pem) {
+    if let Ok(p256_key) = P256SigningKey::from_pkcs8_pem(effective_pem) {
         let sig: DerSignature = p256_key.sign(&signed_payload);
         return Ok((authenticator_data, sig.as_bytes().to_vec()));
     }
 
-    if let Ok(ed_key) = ed25519_dalek::SigningKey::from_pkcs8_pem(private_key_pem) {
+    if let Ok(ed_key) = ed25519_dalek::SigningKey::from_pkcs8_pem(effective_pem) {
         let sig = ed_key.sign(&signed_payload);
         return Ok((authenticator_data, sig.to_bytes().to_vec()));
     }
@@ -324,5 +432,56 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e}"));
         mac.update(&h.finalize());
         assert_eq!(outputs.first.as_slice(), mac.finalize().into_bytes().as_slice());
+    }
+
+    #[test]
+    fn rfc7468_pem_normalization_wraps_at_64_chars_and_signs_single_line_pem() {
+        let generated = generate_p256_passkey("interop.example", true)
+            .unwrap_or_else(|e| panic!("generate failed: {e}"));
+        let single_line = generated.private_key_pem.replace(['\r', '\n'], "");
+        let normalized = normalize_passkey_pem_rfc7468(&single_line)
+            .unwrap_or_else(|e| panic!("normalize failed: {e}"));
+        let lines: Vec<&str> = normalized.lines().collect();
+        assert_eq!(lines.first().copied(), Some("-----BEGIN PRIVATE KEY-----"));
+        assert_eq!(lines.last().copied(), Some("-----END PRIVATE KEY-----"));
+        assert!(lines.len() >= 4);
+        for body_line in &lines[1..lines.len() - 1] {
+            assert!(body_line.len() <= 64);
+        }
+        assert_eq!(lines[1].len(), 64);
+
+        let client_hash = Sha256::digest(b"single-line-challenge");
+        let (auth_data, sig) =
+            sign_passkey_assertion(&single_line, "interop.example", &client_hash, true)
+                .unwrap_or_else(|e| panic!("single-line sign failed: {e}"));
+        assert_eq!(auth_data.len(), 37);
+        assert!(!sig.is_empty());
+    }
+
+    #[test]
+    fn credential_id_and_bool_flag_normalization_match_interop_spec() {
+        let raw_bytes = [0xfbu8, 0xff, 0x01, 0x02, 0x03];
+        let padded_std = STANDARD.encode(raw_bytes);
+        let padded_url = URL_SAFE.encode(raw_bytes);
+        let expected = URL_SAFE_NO_PAD.encode(raw_bytes);
+
+        let from_std = normalize_credential_id_b64url(&padded_std)
+            .unwrap_or_else(|e| panic!("std decode failed: {e}"));
+        let from_url = normalize_credential_id_b64url(&padded_url)
+            .unwrap_or_else(|e| panic!("url decode failed: {e}"));
+        assert_eq!(from_std, expected);
+        assert_eq!(from_url, expected);
+        assert!(!from_std.contains('='));
+        assert!(!from_std.contains('+'));
+        assert!(!from_std.contains('/'));
+
+        assert!(parse_passkey_bool_flag(Some("1"), false));
+        assert!(parse_passkey_bool_flag(Some("true"), false));
+        assert!(parse_passkey_bool_flag(Some("TRUE"), false));
+        assert!(!parse_passkey_bool_flag(Some("0"), true));
+        assert!(!parse_passkey_bool_flag(Some("false"), true));
+        assert!(!parse_passkey_bool_flag(Some("False"), true));
+        assert!(parse_passkey_bool_flag(None, true));
+        assert!(!parse_passkey_bool_flag(Some("unknown"), false));
     }
 }

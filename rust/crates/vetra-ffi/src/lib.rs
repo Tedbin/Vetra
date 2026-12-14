@@ -187,6 +187,9 @@ pub struct GroupSummary {
     pub icon_key: Option<String>,
     pub is_recycle_bin: bool,
     pub entry_count: u32,
+    pub enable_searching: bool,
+    pub enable_auto_type: bool,
+    pub exclude_from_security_audit: bool,
 }
 
 impl From<vetra_core::GroupSummary> for GroupSummary {
@@ -198,6 +201,30 @@ impl From<vetra_core::GroupSummary> for GroupSummary {
             icon_key: v.icon_key,
             is_recycle_bin: v.is_recycle_bin,
             entry_count: v.entry_count,
+            enable_searching: v.enable_searching,
+            enable_auto_type: v.enable_auto_type,
+            exclude_from_security_audit: v.exclude_from_security_audit,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Argon2BenchmarkReport {
+    pub memory_bytes: u64,
+    pub parallelism: u32,
+    pub measured_ms_per_iteration: u64,
+    pub recommended_iterations: u64,
+    pub estimated_unlock_ms: u64,
+}
+
+impl From<vetra_core::Argon2BenchmarkReport> for Argon2BenchmarkReport {
+    fn from(v: vetra_core::Argon2BenchmarkReport) -> Self {
+        Self {
+            memory_bytes: v.memory_bytes,
+            parallelism: v.parallelism,
+            measured_ms_per_iteration: v.measured_ms_per_iteration,
+            recommended_iterations: v.recommended_iterations,
+            estimated_unlock_ms: v.estimated_unlock_ms,
         }
     }
 }
@@ -752,6 +779,23 @@ impl VaultHandle {
             .map_err(Into::into)
     }
 
+    pub fn update_group_policy(
+        &self,
+        group_uuid: String,
+        enable_searching: bool,
+        enable_auto_type: bool,
+        exclude_from_security_audit: bool,
+    ) -> Result<(), VetraError> {
+        self.inner
+            .update_group_policy(
+                group_uuid,
+                enable_searching,
+                enable_auto_type,
+                exclude_from_security_audit,
+            )
+            .map_err(Into::into)
+    }
+
     pub fn move_group(
         &self,
         group_uuid: String,
@@ -1276,4 +1320,20 @@ pub fn parse_otpauth_migration_uri(uri_utf8: Vec<u8>) -> Result<Vec<MigratedOtpA
     vetra_core::parse_otpauth_migration_uri(&uri_utf8)
         .map(|items| items.into_iter().map(Into::into).collect())
         .map_err(Into::into)
+}
+
+#[uniffi::export]
+pub fn benchmark_argon2id_one_second(
+    memory_bytes: u64,
+    parallelism: u32,
+    target_ms: u64,
+) -> Result<Argon2BenchmarkReport, VetraError> {
+    vetra_core::benchmark_argon2id_one_second(memory_bytes, parallelism, target_ms)
+        .map(Into::into)
+        .map_err(Into::into)
+}
+
+#[uniffi::export]
+pub fn generate_xml_v2_keyx() -> Result<Vec<u8>, VetraError> {
+    vetra_core::generate_xml_v2_keyx().map_err(Into::into)
 }

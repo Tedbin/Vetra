@@ -23,6 +23,7 @@ use vetra_crypto::passkey::{
     KPEX_PASSKEY_ORIGIN, KPEX_PASSKEY_PRF_ENABLED, KPEX_PASSKEY_PRF_SECRET,
     KPEX_PASSKEY_PRIVATE_KEY_PEM, KPEX_PASSKEY_RELYING_PARTY, KPEX_PASSKEY_USER_DISPLAY_NAME,
     KPEX_PASSKEY_USER_HANDLE, KPEX_PASSKEY_USERNAME, generate_p256_passkey,
+    normalize_credential_id_b64url, normalize_passkey_pem_rfc7468, parse_passkey_bool_flag,
     sign_passkey_assertion_with_flags,
 };
 use vetra_crypto::steam::{
@@ -141,6 +142,27 @@ impl VaultSession {
 pub struct VaultHandle {
     state: RwLock<Option<VaultSession>>,
     dirty_rev: AtomicU64,
+}
+
+
+pub fn benchmark_argon2id_one_second(
+    memory_bytes: u64,
+    parallelism: u32,
+    target_ms: u64,
+) -> Result<Argon2BenchmarkReport, VetraError> {
+    let res = vetra_kdbx::benchmark_argon2id_one_second(memory_bytes, parallelism, target_ms)?;
+    Ok(Argon2BenchmarkReport {
+        memory_bytes: res.memory_bytes,
+        parallelism: res.parallelism,
+        measured_ms_per_iteration: res.measured_ms_per_iteration,
+        recommended_iterations: res.recommended_iterations,
+        estimated_unlock_ms: res.estimated_unlock_ms,
+    })
+}
+
+pub fn generate_xml_v2_keyx() -> Result<Vec<u8>, VetraError> {
+    let xml = vetra_kdbx::generate_xml_v2_keyx()?;
+    Ok(xml.to_vec())
 }
 
 pub fn inspect_kdbx_header(ciphertext_kdbx_path: &str) -> Result<KdbxHeaderInfo, VetraError> {
@@ -535,6 +557,41 @@ impl VaultHandle {
         }
         apply_group_icon(&mut group, icon_key.as_deref());
         group.times.last_modification = Some(Times::now());
+        self.bump_dirty();
+        Ok(())
+    }
+
+    pub fn update_group_policy(
+        &self,
+        group_uuid: String,
+        enable_searching: bool,
+        enable_auto_type: bool,
+        exclude_from_security_audit: bool,
+    ) -> Result<(), VetraError> {
+        let mut guard = self.write_guard()?;
+        let session = guard.as_mut().ok_or(VetraError::VaultLocked)?;
+        session.require_writable()?;
+
+        let group_id = parse_group_id(&group_uuid)?;
+        let mut group = session
+            .db
+            .group_mut(group_id)
+            .ok_or(VetraError::GroupNotFound)?;
+        let now = Times::now();
+        group.enable_searching = Some(enable_searching);
+        group.enable_autotype = Some(enable_auto_type);
+        if exclude_from_security_audit {
+            group.custom_data.insert(
+                health::GROUP_CUSTOM_DATA_EXCLUDE_AUDIT.to_owned(),
+                keepass::db::CustomDataItem {
+                    value: Some(keepass::db::CustomDataValue::String("1".to_owned())),
+                    last_modification_time: Some(now),
+                },
+            );
+        } else {
+            group.custom_data.remove(health::GROUP_CUSTOM_DATA_EXCLUDE_AUDIT);
+        }
+        group.times.last_modification = Some(now);
         self.bump_dirty();
         Ok(())
     }
@@ -1671,9 +1728,9 @@ impl VaultHandle {
         let session = guard.as_ref().ok_or(VetraError::VaultLocked)?;
         let recycle_id = session.db.meta.recyclebin_uuid.map(GroupId::from_uuid);
         let rp_norm = rp_id.trim().to_ascii_lowercase();
-        let allow_set: HashSet<&str> = allow_credential_ids_b64url
+        let allow_set: HashSet<String> = allow_credential_ids_b64url
             .iter()
-            .map(String::as_str)
+            .map(|id| normalize_credential_id_lossy(id))
             .collect();
 
         let mut matches = Vec::new();
@@ -1681,37 +1738,31 @@ impl VaultHandle {
             if is_entry_in_recycle_bin(&entry, recycle_id) {
                 continue;
             }
-            let Some(cred_id) = entry.get(KPEX_PASSKEY_CREDENTIAL_ID) else {
+            let Some(cred_id) = read_passkey_credential_id(&entry) else {
                 continue;
             };
-            let Some(entry_rp) = entry.get(KPEX_PASSKEY_RELYING_PARTY) else {
+            let Some(entry_rp) = read_passkey_rp_id(&entry) else {
                 continue;
             };
             if !rp_norm.is_empty() && !entry_rp.eq_ignore_ascii_case(&rp_norm) {
                 continue;
             }
-            if !allow_set.is_empty() && !allow_set.contains(cred_id) {
+            if !allow_set.is_empty() && !allow_set.contains(&cred_id) {
                 continue;
             }
-            let user_handle = entry
-                .get(KPEX_PASSKEY_USER_HANDLE)
-                .and_then(|s| URL_SAFE_NO_PAD.decode(s).or_else(|_| BASE64_STD.decode(s)).ok())
+            let user_handle = read_passkey_user_handle_bytes(&entry);
+            let user_name = read_passkey_username(&entry)
+                .or_else(|| entry.get_username().map(str::to_owned))
                 .unwrap_or_default();
+            let user_display_name = read_passkey_user_display_name(&entry)
+                .unwrap_or_else(|| user_name.clone());
             matches.push(PasskeyMatch {
                 entry_uuid: entry.id().uuid().to_string(),
                 entry_title: entry.get_title().unwrap_or_default().to_owned(),
-                rp_id: entry_rp.to_owned(),
-                credential_id_b64url: cred_id.to_owned(),
-                user_name: entry
-                    .get(KPEX_PASSKEY_USERNAME)
-                    .or_else(|| entry.get_username())
-                    .unwrap_or_default()
-                    .to_owned(),
-                user_display_name: entry
-                    .get(KPEX_PASSKEY_USER_DISPLAY_NAME)
-                    .or_else(|| entry.get(KPEX_PASSKEY_USERNAME))
-                    .unwrap_or_default()
-                    .to_owned(),
+                rp_id: entry_rp,
+                credential_id_b64url: cred_id,
+                user_name,
+                user_display_name,
                 user_handle,
                 created_at_epoch_sec: entry
                     .times
@@ -1816,22 +1867,19 @@ impl VaultHandle {
             .entry(entry_id)
             .ok_or(VetraError::EntryNotFound)?;
 
-        let private_key_pem = entry
-            .get(KPEX_PASSKEY_PRIVATE_KEY_PEM)
+        let private_key_pem = read_passkey_private_key_pem(&entry)
             .ok_or_else(|| VetraError::InvalidPasskeyPayload("missing private key PEM".to_owned()))?;
-        let rp_id = entry
-            .get(KPEX_PASSKEY_RELYING_PARTY)
+        let rp_id = read_passkey_rp_id(&entry)
             .ok_or_else(|| VetraError::InvalidPasskeyPayload("missing relying party".to_owned()))?;
-        let user_handle = entry
-            .get(KPEX_PASSKEY_USER_HANDLE)
-            .and_then(|s| URL_SAFE_NO_PAD.decode(s).or_else(|_| BASE64_STD.decode(s)).ok())
-            .unwrap_or_default();
+        let user_handle = read_passkey_user_handle_bytes(&entry);
 
-        let backup_eligible = parse_passkey_bool_flag(entry.get(KPEX_PASSKEY_FLAG_BE), true);
-        let backup_state = parse_passkey_bool_flag(entry.get(KPEX_PASSKEY_FLAG_BS), true);
+        let flag_be_raw = read_passkey_flag_be(&entry);
+        let flag_bs_raw = read_passkey_flag_bs(&entry);
+        let backup_eligible = parse_passkey_bool_flag(flag_be_raw.as_deref(), true);
+        let backup_state = parse_passkey_bool_flag(flag_bs_raw.as_deref(), true);
         let (authenticator_data, signature) = sign_passkey_assertion_with_flags(
-            private_key_pem,
-            rp_id,
+            &private_key_pem,
+            &rp_id,
             &client_data_hash,
             user_verified,
             backup_eligible,
@@ -1872,24 +1920,24 @@ impl VaultHandle {
         session.require_writable()?;
 
         let rp_norm = rp_id.trim().to_ascii_lowercase();
-        let accepted: HashSet<String> = accepted_credential_ids_b64url.into_iter().collect();
+        let accepted: HashSet<String> = accepted_credential_ids_b64url
+            .into_iter()
+            .map(|id| normalize_credential_id_lossy(&id))
+            .collect();
 
         let mut stale_ids = Vec::new();
         for entry in session.db.iter_all_entries() {
-            let Some(cred_id) = entry.get(KPEX_PASSKEY_CREDENTIAL_ID) else {
+            let Some(cred_id) = read_passkey_credential_id(&entry) else {
                 continue;
             };
-            let Some(entry_rp) = entry.get(KPEX_PASSKEY_RELYING_PARTY) else {
+            let Some(entry_rp) = read_passkey_rp_id(&entry) else {
                 continue;
             };
             if !entry_rp.eq_ignore_ascii_case(&rp_norm) {
                 continue;
             }
-            let entry_handle = entry
-                .get(KPEX_PASSKEY_USER_HANDLE)
-                .and_then(|s| URL_SAFE_NO_PAD.decode(s).or_else(|_| BASE64_STD.decode(s)).ok())
-                .unwrap_or_default();
-            if entry_handle == user_handle && !accepted.contains(cred_id) {
+            let entry_handle = read_passkey_user_handle_bytes(&entry);
+            if entry_handle == user_handle && !accepted.contains(&cred_id) {
                 stale_ids.push(entry.id());
             }
         }
@@ -2384,6 +2432,166 @@ fn is_stale_monica_passkey_key(key: &str) -> bool {
     low.starts_with("monicapasskey")
         || low.starts_with("monica_passkey")
         || low.starts_with("monica.passkey")
+        || low.starts_with("monica passkey")
+}
+
+fn normalize_credential_id_lossy(raw: &str) -> String {
+    normalize_credential_id_b64url(raw).unwrap_or_else(|_| raw.trim().to_owned())
+}
+
+fn read_first_non_empty_field(entry: &EntryRef<'_>, keys: &[&str]) -> Option<String> {
+    for key in keys {
+        if let Some(val) = entry.get(key) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn read_legacy_monica_passkey_json_str(entry: &EntryRef<'_>, json_keys: &[&str]) -> Option<String> {
+    let raw = entry
+        .get("MonicaPasskeyData")
+        .or_else(|| entry.get("Monica Passkey Data"))?;
+    let val: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let obj = val.as_object()?;
+    for key in json_keys {
+        if let Some(v) = obj.get(*key) {
+            if let Some(s) = v.as_str() {
+                let trimmed = s.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_owned());
+                }
+            } else if let Some(b) = v.as_bool() {
+                return Some(if b { "1" } else { "0" }.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn read_passkey_credential_id(entry: &EntryRef<'_>) -> Option<String> {
+    let raw = read_first_non_empty_field(
+        entry,
+        &[
+            KPEX_PASSKEY_CREDENTIAL_ID,
+            "MonicaPasskeyCredentialId",
+            "Monica Passkey Credential ID",
+            "Monica Passkey CredentialId",
+            "monica_passkey_credential_id",
+        ],
+    )
+    .or_else(|| read_legacy_monica_passkey_json_str(entry, &["credentialId", "credential_id"]))?;
+    Some(normalize_credential_id_lossy(&raw))
+}
+
+fn read_passkey_private_key_pem(entry: &EntryRef<'_>) -> Option<String> {
+    read_first_non_empty_field(
+        entry,
+        &[
+            KPEX_PASSKEY_PRIVATE_KEY_PEM,
+            "MonicaPasskeyPrivateKeyPem",
+            "MonicaPasskeyPrivateKey",
+            "Monica Passkey Private Key PEM",
+            "Monica Passkey Private Key",
+            "monica_passkey_private_key_pem",
+        ],
+    )
+    .or_else(|| {
+        read_legacy_monica_passkey_json_str(entry, &["privateKeyPem", "private_key_pem"])
+    })
+}
+
+fn read_passkey_rp_id(entry: &EntryRef<'_>) -> Option<String> {
+    read_first_non_empty_field(
+        entry,
+        &[
+            KPEX_PASSKEY_RELYING_PARTY,
+            "MonicaPasskeyRpId",
+            "MonicaPasskeyRelyingParty",
+            "Monica Passkey RP ID",
+            "Monica Passkey Relying Party",
+            "monica_passkey_rp_id",
+        ],
+    )
+    .or_else(|| read_legacy_monica_passkey_json_str(entry, &["rpId", "rp_id", "relyingParty"]))
+}
+
+fn read_passkey_username(entry: &EntryRef<'_>) -> Option<String> {
+    read_first_non_empty_field(
+        entry,
+        &[
+            KPEX_PASSKEY_USERNAME,
+            "MonicaPasskeyUsername",
+            "MonicaPasskeyUserName",
+            "Monica Passkey Username",
+            "Monica Passkey UserName",
+            "monica_passkey_username",
+        ],
+    )
+    .or_else(|| read_legacy_monica_passkey_json_str(entry, &["username", "userName"]))
+}
+
+fn read_passkey_user_display_name(entry: &EntryRef<'_>) -> Option<String> {
+    read_first_non_empty_field(
+        entry,
+        &[
+            KPEX_PASSKEY_USER_DISPLAY_NAME,
+            "MonicaPasskeyUserDisplayName",
+            "Monica Passkey User Display Name",
+            "monica_passkey_user_display_name",
+        ],
+    )
+    .or_else(|| {
+        read_legacy_monica_passkey_json_str(entry, &["userDisplayName", "user_display_name"])
+    })
+}
+
+fn read_passkey_user_handle_bytes(entry: &EntryRef<'_>) -> Vec<u8> {
+    read_first_non_empty_field(
+        entry,
+        &[
+            KPEX_PASSKEY_USER_HANDLE,
+            "MonicaPasskeyUserHandle",
+            "Monica Passkey User Handle",
+            "monica_passkey_user_handle",
+        ],
+    )
+    .or_else(|| read_legacy_monica_passkey_json_str(entry, &["userHandle", "user_handle"]))
+    .and_then(|s| URL_SAFE_NO_PAD.decode(&s).or_else(|_| BASE64_STD.decode(&s)).ok())
+    .unwrap_or_default()
+}
+
+fn read_passkey_flag_be(entry: &EntryRef<'_>) -> Option<String> {
+    read_first_non_empty_field(
+        entry,
+        &[
+            KPEX_PASSKEY_FLAG_BE,
+            "MonicaPasskeyFlagBe",
+            "MonicaPasskeyBackupEligible",
+            "Monica Passkey Flag BE",
+            "Monica Passkey Backup Eligible",
+            "monica_passkey_flag_be",
+        ],
+    )
+    .or_else(|| read_legacy_monica_passkey_json_str(entry, &["backupEligible", "be"]))
+}
+
+fn read_passkey_flag_bs(entry: &EntryRef<'_>) -> Option<String> {
+    read_first_non_empty_field(
+        entry,
+        &[
+            KPEX_PASSKEY_FLAG_BS,
+            "MonicaPasskeyFlagBs",
+            "MonicaPasskeyBackupState",
+            "Monica Passkey Flag BS",
+            "Monica Passkey Backup State",
+            "monica_passkey_flag_bs",
+        ],
+    )
+    .or_else(|| read_legacy_monica_passkey_json_str(entry, &["backupState", "bs"]))
 }
 
 fn clear_stale_monica_passkey_fields(entry: &mut keepass::db::EntryMut<'_>) {
@@ -2398,6 +2606,19 @@ fn clear_stale_monica_passkey_fields(entry: &mut keepass::db::EntryMut<'_>) {
     }
 }
 
+fn enforce_passkey_storage_invariants(entry: &mut keepass::db::EntryMut<'_>) {
+    if let Some(raw_pem) = entry.as_ref().get(KPEX_PASSKEY_PRIVATE_KEY_PEM).map(str::to_owned) {
+        let normalized = normalize_passkey_pem_rfc7468(&raw_pem)
+            .map(|z| z.to_string())
+            .unwrap_or(raw_pem);
+        entry.set_protected(KPEX_PASSKEY_PRIVATE_KEY_PEM, normalized);
+    }
+    if let Some(raw_cred_id) = entry.as_ref().get(KPEX_PASSKEY_CREDENTIAL_ID).map(str::to_owned) {
+        let normalized_id = normalize_credential_id_lossy(&raw_cred_id);
+        entry.set_protected(KPEX_PASSKEY_CREDENTIAL_ID, normalized_id);
+    }
+}
+
 fn write_passkey_fields(
     entry: &mut keepass::db::EntryMut<'_>,
     rp_id: &str,
@@ -2407,30 +2628,30 @@ fn write_passkey_fields(
     credential_id_b64url: &str,
     private_key_pem: &str,
 ) {
+    let preserved_be = read_passkey_flag_be(&entry.as_ref());
+    let preserved_bs = read_passkey_flag_bs(&entry.as_ref());
     clear_stale_monica_passkey_fields(entry);
-    entry.set_protected(KPEX_PASSKEY_CREDENTIAL_ID, credential_id_b64url);
-    entry.set_protected(KPEX_PASSKEY_PRIVATE_KEY_PEM, private_key_pem);
+    let normalized_cred_id = normalize_credential_id_lossy(credential_id_b64url);
+    let normalized_pem = normalize_passkey_pem_rfc7468(private_key_pem)
+        .map(|z| z.to_string())
+        .unwrap_or_else(|_| private_key_pem.to_owned());
+    entry.set_protected(KPEX_PASSKEY_CREDENTIAL_ID, normalized_cred_id);
+    entry.set_protected(KPEX_PASSKEY_PRIVATE_KEY_PEM, normalized_pem);
     entry.set_unprotected(KPEX_PASSKEY_RELYING_PARTY, rp_id);
     entry.set_unprotected(KPEX_PASSKEY_USERNAME, user_name);
     entry.set_unprotected(KPEX_PASSKEY_USER_DISPLAY_NAME, user_display_name);
     entry.set_protected(KPEX_PASSKEY_USER_HANDLE, user_handle_b64);
     entry.set_unprotected(KPEX_PASSKEY_ORIGIN, format!("https://{rp_id}"));
-    if entry.as_ref().get(KPEX_PASSKEY_FLAG_BE).is_none() {
-        entry.set_unprotected(KPEX_PASSKEY_FLAG_BE, "1");
-    }
-    if entry.as_ref().get(KPEX_PASSKEY_FLAG_BS).is_none() {
-        entry.set_unprotected(KPEX_PASSKEY_FLAG_BS, "1");
-    }
+    entry.set_unprotected(
+        KPEX_PASSKEY_FLAG_BE,
+        preserved_be.as_deref().unwrap_or("1"),
+    );
+    entry.set_unprotected(
+        KPEX_PASSKEY_FLAG_BS,
+        preserved_bs.as_deref().unwrap_or("1"),
+    );
     if entry.as_ref().get(KPEX_PASSKEY_MARKER).is_none() {
         entry.set_unprotected(KPEX_PASSKEY_MARKER, "");
-    }
-}
-
-fn parse_passkey_bool_flag(raw: Option<&str>, default: bool) -> bool {
-    match raw.map(str::trim) {
-        Some(v) if v == "0" || v.eq_ignore_ascii_case("false") => false,
-        Some(v) if v == "1" || v.eq_ignore_ascii_case("true") => true,
-        _ => default,
     }
 }
 
@@ -2526,7 +2747,7 @@ pub(crate) fn infer_entry_kind(entry: &EntryRef<'_>) -> EntryKind {
     {
         return EntryKind::BankCard;
     }
-    if entry.get(KPEX_PASSKEY_CREDENTIAL_ID).is_some()
+    if read_passkey_credential_id(entry).is_some()
         && entry.get_password().unwrap_or_default().is_empty()
     {
         return EntryKind::Passkey;
@@ -2742,6 +2963,10 @@ fn apply_draft_to_entry(
         entry.fields.remove(&k);
     }
 
+    let existing_passkey_be = read_passkey_flag_be(&entry.as_ref());
+    let had_existing_passkey = read_passkey_credential_id(&entry.as_ref()).is_some()
+        || read_passkey_private_key_pem(&entry.as_ref()).is_some();
+
     let draft_writes_kpex_passkey = draft
         .plain_custom_fields
         .keys()
@@ -2758,12 +2983,25 @@ fn apply_draft_to_entry(
         entry.set_protected(k, v_str);
     }
 
-    // P1-1: Clear stale MonicaPasskey* keys AFTER writing draft custom fields so
-    // re-binding KPEX_PASSKEY_* cannot be undermined by stale MonicaPasskey* keys
-    // carried in the draft.
+    // P1-1 + Phase 2B: Clear stale MonicaPasskey* / Monica Passkey* keys AFTER writing
+    // draft custom fields, preserve original BE on existing passkeys, default BE/BS="1"
+    // for new passkeys, and enforce Protected="True" + RFC 7468 PEM + unpadded Base64URL.
     if draft_writes_kpex_passkey {
         clear_stale_monica_passkey_fields(entry);
+        if had_existing_passkey {
+            if let Some(orig_be) = existing_passkey_be.as_deref() {
+                entry.set_unprotected(KPEX_PASSKEY_FLAG_BE, orig_be);
+            }
+        } else {
+            if entry.as_ref().get(KPEX_PASSKEY_FLAG_BE).is_none() {
+                entry.set_unprotected(KPEX_PASSKEY_FLAG_BE, "1");
+            }
+            if entry.as_ref().get(KPEX_PASSKEY_FLAG_BS).is_none() {
+                entry.set_unprotected(KPEX_PASSKEY_FLAG_BS, "1");
+            }
+        }
     }
+    enforce_passkey_storage_invariants(entry);
 
     // Bidirectional Monica sync for SecureNote, BankCard, and IdentityDoc
     monica_compat::sync_monica_secure_note(entry, draft);
@@ -2835,7 +3073,7 @@ fn entry_to_summary(entry: &EntryRef<'_>) -> EntrySummary {
         tags: entry.tags.clone(),
         is_favorite,
         has_totp: steam_compat::entry_has_unified_otp(entry),
-        has_passkey: entry.fields.contains_key(KPEX_PASSKEY_CREDENTIAL_ID),
+        has_passkey: read_passkey_credential_id(entry).is_some(),
         has_attachments: entry.attachments().next().is_some(),
         icon_key: format_icon_key(entry.icon()),
         updated_at_epoch_sec: entry
@@ -2958,6 +3196,9 @@ fn collect_groups(
         icon_key: format_icon_key(group.icon()),
         is_recycle_bin: recycle_bin_uuid == Some(group_uuid),
         entry_count,
+        enable_searching: group.enable_searching.unwrap_or(true),
+        enable_auto_type: group.enable_autotype.unwrap_or(true),
+        exclude_from_security_audit: health::is_group_marked_exclude_audit(&group),
     });
     for child in group.groups() {
         collect_groups(child, Some(current_uuid.clone()), recycle_bin_uuid, out);

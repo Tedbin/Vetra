@@ -125,4 +125,17 @@
     <string name="settings_csv_import_title">从 CSV 导入</string>
     <string name="settings_csv_import_sheet_desc">从 Bitwarden、1Password、Chrome 或 KeePass 导入密码</string>
     <string name="settings_master_key_sheet_desc">更新主密码、密钥文件与 Argon2id 密钥派生参数</string>
+    <string name="settings_solid_high_contrast">纯色高对比模式</string>
+    <string name="settings_solid_high_contrast_desc">关闭半透明与毛玻璃模糊，增强深色背景下的文字与图标对比度</string>
+    <string name="settings_saf_primary_storage">主存储</string>
+    <string name="settings_saf_downloads_storage">下载</string>
+
+    <!-- Argon2id 基准测试与 XML v2 .keyx -->
+    <string name="settings_argon2_benchmark_action">本机 1 秒解锁基准</string>
+    <string name="settings_argon2_benchmark_running">测速中…</string>
+    <string name="settings_argon2_benchmark_result">%1$d MiB · %2$d 轮 · 约 %3$dms</string>
+    <string name="settings_argon2_preset_balanced_desc">Argon2id · 64 MiB · 3 轮 · 2 线程</string>
+    <string name="settings_argon2_preset_high_desc">Argon2id · 128 MiB · 4 轮 · 4 线程</string>
+    <string name="settings_argon2_preset_compat_desc">Argon2d (KeePass 2.x 兼容) · 64 MiB · 3 轮 · 2 线程</string>
+    <string name="settings_generate_keyx_action">生成 XML v2 .keyx 密钥文件</string>
 </resources>

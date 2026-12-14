@@ -53,6 +53,7 @@ data class VetraM5Callbacks(
     val onUiScaleChanged: (VetraUiScale) -> Unit,
     val onHapticsLevelChanged: (VetraHapticsLevel) -> Unit,
     val onReduceMotionChanged: (Boolean) -> Unit,
+    val onSolidHighContrastModeChanged: (Boolean) -> Unit = {},
     val onDockTabIdsChanged: (List<String>) -> Unit,
     val onVaultListPrefsChanged: (sortOrder: String?, groupMode: String?, listDensity: String?) -> Unit,
     val onRecycleBinRetentionDaysChanged: (Int) -> Unit,
@@ -140,6 +141,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraM5Routes(
             onHapticsLevelChanged = m5Callbacks.onHapticsLevelChanged,
             reduceMotion = prefs.reduceMotionEnabled,
             onReduceMotionChanged = m5Callbacks.onReduceMotionChanged,
+            solidHighContrastMode = prefs.solidHighContrastMode,
+            onSolidHighContrastModeChanged = m5Callbacks.onSolidHighContrastModeChanged,
             glassState = glassState,
         )
     }
@@ -289,6 +292,10 @@ internal fun createVetraM5Callbacks(
     },
     onReduceMotionChanged = { enabled ->
         controller.prefsStore.updateDisplayAndMotion(reduceMotionEnabled = enabled)
+        onRefreshPrefs()
+    },
+    onSolidHighContrastModeChanged = { enabled ->
+        controller.prefsStore.updateSolidHighContrastMode(enabled)
         onRefreshPrefs()
     },
     onDockTabIdsChanged = { tabIds ->

@@ -44,6 +44,7 @@ import dev.tedbin.vetra.feature.dedup.DedupPresenter
 import dev.tedbin.vetra.feature.dedup.DedupScreen
 import dev.tedbin.vetra.feature.passkey.PasskeyManagerScreen
 import dev.tedbin.vetra.feature.settings.EntryConflictItem
+import dev.tedbin.vetra.feature.settings.Argon2DeviceBenchmarker
 import dev.tedbin.vetra.feature.settings.SettingsScreen
 import dev.tedbin.vetra.feature.settings.SettingsUiState
 import dev.tedbin.vetra.feature.settings.WalRecoveryScreen
@@ -263,6 +264,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 amoledBlack = prefs.amoledBlack,
                 colorPalette = colorPalette,
                 glassEffectEnabled = prefs.glassEffectEnabled,
+                solidHighContrastMode = prefs.solidHighContrastMode,
                 languageTag = prefs.languageTag,
                 faviconFetchEnabled = prefs.faviconFetchEnabled,
                 autofillSubdomainMatch = prefs.autofillSubdomainMatch,
@@ -291,6 +293,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onAmoledBlackChanged = m5Callbacks.onAmoledBlackChanged,
             onColorPaletteChanged = m5Callbacks.onColorPaletteChanged,
             onGlassEffectChanged = m5Callbacks.onGlassEffectChanged,
+            onSolidHighContrastModeChanged = m5Callbacks.onSolidHighContrastModeChanged,
             onLanguageTagChanged = m5Callbacks.onLanguageTagChanged,
             onFaviconFetchChanged = m5Callbacks.onFaviconFetchChanged,
             onAutofillSubdomainMatchChanged = onAutofillSubdomainMatchChanged,
@@ -308,6 +311,10 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onOpenRecycleBin = { backStack.add(RecycleBinKey) },
             onImmediateFlushChanged = m5Callbacks.onImmediateFlushChanged,
             onRerunOnboarding = { backStack.add(OnboardingKey) },
+            onRunArgon2Benchmark = { mem, par, target ->
+                Argon2DeviceBenchmarker.fromNativeReport(controller.benchmarkArgon2idOneSecond(mem, par, target), target)
+            },
+            onGenerateXmlV2Keyx = { scope.launch { controller.generateAndSaveXmlV2Keyx() } },
             onImportCsv = onImportCsv,
             onExportStandardKdbx = onExportStandardKdbx,
             onSwitchVaultFile = onPickExternalKdbx,

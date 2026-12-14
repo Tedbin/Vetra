@@ -10,12 +10,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -50,13 +47,12 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-private enum class PasskeyManagerTab { VAULT_PASSKEYS, HARDWARE_KEYS }
-
 /**
- * Vault-wide Passkey Manager listing all `KPEX_PASSKEY_*` credentials in the active KDBX vault,
- * plus an integrated active FIDO2 Hardware Security Key management tab.
+ * Vault-wide Passkey Manager listing all `KPEX_PASSKEY_*` (and legacy Monica Passkey)
+ * credentials in the active KDBX vault. Hardware CTAP2 parameters are preserved for Phase 4.
  */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 fun PasskeyManagerScreen(
     handle: VaultHandle,
     persistMutation: suspend () -> Unit,
@@ -71,7 +67,6 @@ fun PasskeyManagerScreen(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    var activeTab by remember { mutableStateOf(PasskeyManagerTab.VAULT_PASSKEYS) }
     var passkeys by remember(handle) { mutableStateOf<List<PasskeyMatch>>(emptyList()) }
     var reloadTick by remember(handle) { mutableIntStateOf(0) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
@@ -117,71 +112,41 @@ fun PasskeyManagerScreen(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VetraStatusPill(text = stringResource(R.string.passkey_manager_count, passkeys.size))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = activeTab == PasskeyManagerTab.VAULT_PASSKEYS,
-                        onClick = { activeTab = PasskeyManagerTab.VAULT_PASSKEYS },
-                        label = { Text(stringResource(R.string.passkey_tab_vault), maxLines = 1, softWrap = false) },
-                    )
-                    FilterChip(
-                        selected = activeTab == PasskeyManagerTab.HARDWARE_KEYS,
-                        onClick = { activeTab = PasskeyManagerTab.HARDWARE_KEYS },
-                        label = { Text(stringResource(R.string.passkey_tab_hardware), maxLines = 1, softWrap = false) },
-                    )
-                }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VetraStatusPill(text = stringResource(R.string.passkey_manager_count, passkeys.size))
             }
         }
 
-        if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                HardwareKeyManagementSection(
-                    state = hardwareKeyState,
-                    onScanHardwareKey = onScanHardwareKey,
-                    onSetPin = onSetHardwarePin,
-                    onChangePin = onChangeHardwarePin,
-                    onRefreshResidentCredentials = onRefreshResidentCredentials,
-                    isScreenRecordingActive = isScreenRecordingActive,
-                )
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-        } else {
-            statusMsg?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
-            errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        statusMsg?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+        errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
-            if (passkeys.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.passkey_manager_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(passkeys, key = { "${it.entryUuid}:${it.credentialIdB64Url}" }) { item ->
-                        VaultPasskeyCard(
-                            item = item,
-                            isReadOnly = isReadOnly,
-                            isBusy = isBusy,
-                            onOpenEntry = { onOpenEntry(item.entryUuid) },
-                            onRequestDelete = { pendingDelete = item },
-                        )
-                    }
-                    item { Spacer(modifier = Modifier.height(24.dp)) }
+        if (passkeys.isEmpty()) {
+            Text(
+                text = stringResource(R.string.passkey_manager_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(passkeys, key = { "${it.entryUuid}:${it.credentialIdB64Url}" }) { item ->
+                    VaultPasskeyCard(
+                        item = item,
+                        isReadOnly = isReadOnly,
+                        isBusy = isBusy,
+                        onOpenEntry = { onOpenEntry(item.entryUuid) },
+                        onRequestDelete = { pendingDelete = item },
+                    )
                 }
+                item { Spacer(modifier = Modifier.height(24.dp)) }
             }
         }
     }

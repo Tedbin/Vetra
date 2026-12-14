@@ -38,6 +38,7 @@ import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
 import dev.tedbin.vetra.core.navigation.EntryEditKey
+import dev.tedbin.vetra.core.navigation.RecycleBinKey
 import dev.tedbin.vetra.core.navigation.SecureNotesKey
 import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.UnlockKey
@@ -50,6 +51,8 @@ import dev.tedbin.vetra.feature.vault.EntryDetailScreen
 import dev.tedbin.vetra.feature.vault.EntryEditEvent
 import dev.tedbin.vetra.feature.vault.EntryEditPresenter
 import dev.tedbin.vetra.feature.vault.EntryEditScreen
+import dev.tedbin.vetra.feature.vault.GroupTreeActions
+import dev.tedbin.vetra.feature.vault.LocalGroupTreeActions
 import dev.tedbin.vetra.feature.vault.VaultAdaptivePaneLayout
 import dev.tedbin.vetra.feature.vault.VaultListEvent
 import dev.tedbin.vetra.feature.vault.VaultListPresenter
@@ -124,7 +127,25 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             onPersistMutation = persistMutation,
             onVerifyMasterPassword = controller::verifyActiveMasterPassword,
         )
-        CompositionLocalProvider(LocalVetraAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current) {
+        val groupTreeActions = remember(listEvents, backStack) {
+            GroupTreeActions(
+                onUpdateGroupPolicy = { uuid, policy ->
+                    listEvents.tryEmit(
+                        VaultListEvent.UpdateGroupPolicy(
+                            groupUuid = uuid,
+                            enableSearching = !policy.excludeFromSearch,
+                            enableAutoType = !policy.excludeFromAutofill,
+                            excludeFromSecurityAudit = policy.excludeFromSecurityAudit,
+                        ),
+                    )
+                },
+                onOpenRecycleBin = { backStack.add(RecycleBinKey) },
+            )
+        }
+        CompositionLocalProvider(
+            LocalVetraAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current,
+            LocalGroupTreeActions provides groupTreeActions,
+        ) {
             VaultAdaptivePaneLayout(
                 hasDetail = false,
                 listPane = { isTwoPane ->
