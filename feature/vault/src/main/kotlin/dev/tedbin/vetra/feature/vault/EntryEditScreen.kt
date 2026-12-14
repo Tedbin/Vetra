@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -298,15 +299,6 @@ fun EntryEditScreen(
                 isLoadingExisting = isLoadingExisting, onCancel = ::requestCancel, onSave = ::submitSave,
             )
         },
-        bottomBar = {
-            if (!isLoadingExisting) {
-                EntryEditAddContentBar(
-                    hasAddableBlocks = addableBlocks.isNotEmpty(),
-                    enabled = !state.isSaving,
-                    onClickAddContent = { showAddContentSheet = true },
-                )
-            }
-        },
     ) { innerPadding ->
         if (isLoadingExisting) {
             Box(
@@ -408,6 +400,14 @@ fun EntryEditScreen(
                         newProtectedFieldState, isScreenRecordingActive,
                     )
                 }
+            }
+
+            if (addableBlocks.isNotEmpty()) {
+                OutlinedButton(
+                    enabled = !state.isSaving,
+                    onClick = { showAddContentSheet = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.edit_add_content_action)) }
             }
 
             EntryEditMetadataSection(

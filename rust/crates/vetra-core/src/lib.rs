@@ -5,6 +5,7 @@ pub mod models;
 mod monica_compat;
 mod pinyin_table;
 mod search;
+mod steam_compat;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -25,8 +26,8 @@ use vetra_crypto::passkey::{
     sign_passkey_assertion_with_flags,
 };
 use vetra_crypto::steam::{
-    SteamMaSession, compute_steam_confirmation_hash, export_steam_mafile, parse_steam_mafile,
-    sign_steam_login_approval,
+    SteamMaSession, compute_steam_confirmation_hash, decode_steam_secret_bytes, export_steam_mafile,
+    parse_steam_mafile, sign_steam_login_approval,
 };
 use vetra_crypto::totp::{OtpKind, advance_hotp_counter as crypto_advance_hotp_counter, encode_base32, generate_totp};
 use vetra_crypto::{KdfPreset, sha256_bytes_hex};
@@ -1920,66 +1921,9 @@ impl VaultHandle {
             if is_entry_in_recycle_bin(&entry, recycle_id) {
                 continue;
             }
-            let has_vetra_steam = entry.get(FIELD_STEAM_SHARED_SECRET).is_some();
-            let monica_ma = if !has_vetra_steam {
-                monica_compat::extract_steam_mafile_from_entry(&entry)
-            } else {
-                None
-            };
-            if !has_vetra_steam && monica_ma.is_none() {
-                continue;
+            if let Some(meta) = steam_compat::build_steam_metadata(&entry) {
+                out.push(meta);
             }
-            let steam_id = entry
-                .get(FIELD_STEAM_ID)
-                .filter(|s| !s.trim().is_empty())
-                .map(ToOwned::to_owned)
-                .or_else(|| {
-                    monica_ma
-                        .as_ref()
-                        .and_then(|m| m.session.as_ref())
-                        .and_then(SteamMaSession::steam_id_string)
-                })
-                .unwrap_or_default();
-            let account_name = entry
-                .get(FIELD_STEAM_ACCOUNT_NAME)
-                .filter(|s| !s.trim().is_empty())
-                .map(ToOwned::to_owned)
-                .or_else(|| {
-                    monica_ma
-                        .as_ref()
-                        .map(|m| m.account_name.clone())
-                        .filter(|s| !s.trim().is_empty())
-                })
-                .or_else(|| entry.get_username().map(ToOwned::to_owned))
-                .unwrap_or_default();
-            let device_id = entry
-                .get(FIELD_STEAM_DEVICE_ID)
-                .filter(|s| !s.trim().is_empty())
-                .map(ToOwned::to_owned)
-                .or_else(|| monica_ma.as_ref().map(|m| m.device_id.clone()))
-                .unwrap_or_default();
-            let has_identity_secret = entry
-                .get(FIELD_STEAM_IDENTITY_SECRET)
-                .is_some_and(|s| !s.trim().is_empty())
-                || monica_ma
-                    .as_ref()
-                    .is_some_and(|m| !m.identity_secret.trim().is_empty());
-            let has_refresh_token = entry
-                .get(FIELD_STEAM_REFRESH_TOKEN)
-                .is_some_and(|s| !s.trim().is_empty())
-                || monica_ma
-                    .as_ref()
-                    .and_then(|m| m.session.as_ref())
-                    .and_then(|s| s.refresh_token.as_deref())
-                    .is_some_and(|s| !s.trim().is_empty());
-            out.push(SteamGuardMetadata {
-                entry_uuid: entry.id().uuid().to_string(),
-                steam_id,
-                account_name,
-                device_id,
-                has_identity_secret,
-                has_refresh_token,
-            });
         }
         Ok(out)
     }
@@ -1997,11 +1941,8 @@ impl VaultHandle {
             sda_manifest_json_utf8.as_deref(),
         )?;
 
-        let shared_secret_raw = Zeroizing::new(
-            BASE64_STD
-                .decode(ma.shared_secret.trim())
-                .map_err(|_| VetraError::InvalidMaFile("invalid shared_secret base64".to_owned()))?,
-        );
+        let shared_secret_raw = decode_steam_secret_bytes(&ma.shared_secret)
+            .map_err(|_| VetraError::InvalidMaFile("invalid shared_secret base64".to_owned()))?;
         let shared_secret_b32 = encode_base32(&shared_secret_raw);
         let raw_json = export_steam_mafile(&ma)?;
         let raw_json_str = Zeroizing::new(
@@ -2547,9 +2488,7 @@ pub(crate) fn infer_entry_kind(entry: &EntryRef<'_>) -> EntryKind {
             _ => {}
         }
     }
-    if entry.get(FIELD_STEAM_SHARED_SECRET).is_some()
-        || monica_compat::is_monica_steam_entry(entry)
-    {
+    if steam_compat::is_unified_steam_entry(entry) {
         return EntryKind::SteamGuard;
     }
     let has_login_creds = entry
@@ -2895,7 +2834,7 @@ fn entry_to_summary(entry: &EntryRef<'_>) -> EntrySummary {
         urls,
         tags: entry.tags.clone(),
         is_favorite,
-        has_totp: monica_compat::entry_has_otp(entry),
+        has_totp: steam_compat::entry_has_unified_otp(entry),
         has_passkey: entry.fields.contains_key(KPEX_PASSKEY_CREDENTIAL_ID),
         has_attachments: entry.attachments().next().is_some(),
         icon_key: format_icon_key(entry.icon()),
@@ -2981,7 +2920,7 @@ fn entry_to_detail(entry: EntryRef<'_>) -> EntryDetail {
 }
 
 fn resolve_entry_otp_config(entry: EntryRef<'_>) -> Option<vetra_crypto::totp::OtpConfig> {
-    monica_compat::resolve_otp_config(&entry)
+    steam_compat::resolve_unified_otp_config(&entry)
 }
 
 fn url_matches_domain(raw_url: &str, domain_lower: &str) -> bool {

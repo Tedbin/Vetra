@@ -226,7 +226,7 @@
     <string name="gen_crack_time_label">预计破解耗时：%1$s</string>
     <string name="qr_torch_toggle">切换手电筒</string>
     <string name="qr_batch_preview_title">检测到 Google 身份验证器批量迁移码</string>
-    <string name="qr_batch_preview_subtitle">此迁移二维码包含多个验证器账号，确认后将批量导入至保险库。</string>
+    <string name="qr_batch_preview_subtitle">此迁移二维码包含多个验证器账号，确认后将批量导入至密码库。</string>
     <string name="detail_attachments_title">附件</string>
     <string name="vault_tag_all">全部标签</string>
     <string name="group_done">完成</string>

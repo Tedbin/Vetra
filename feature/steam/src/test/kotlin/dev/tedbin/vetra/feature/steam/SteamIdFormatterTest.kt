@@ -78,4 +78,16 @@ class SteamIdFormatterTest {
         utf8.fill(0)
         assertTrue(utf8.all { it == 0.toByte() })
     }
+
+    @Test
+    fun detectsPlaintextEncryptedSdaAndMonicaMaFilePayloadsOffline() {
+        val plain = """{"shared_secret":"cnOgv/KdpLoP6Nbh0GMkXkPXALQ=","account_name":"gaben"}""".encodeToByteArray()
+        assertEquals(false to false, detectEncryptedMaFilePayload(plain))
+
+        val monicaEnc = """{"encrypted":true,"salt":"AAAA","iv":"BBBB","ciphertext":"CCCC"}""".encodeToByteArray()
+        assertEquals(true to false, detectEncryptedMaFilePayload(monicaEnc))
+
+        val sdaEnc = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 0x5A }).encodeToByteArray()
+        assertEquals(true to true, detectEncryptedMaFilePayload(sdaEnc))
+    }
 }

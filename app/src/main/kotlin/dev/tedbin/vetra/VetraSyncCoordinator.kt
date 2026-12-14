@@ -11,6 +11,7 @@ import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 import dev.tedbin.vetra.core.session.WriteCoordinator
 import dev.tedbin.vetra.core.storagesaf.AndroidSafDocumentGateway
 import dev.tedbin.vetra.core.storagesaf.FileBackedSafStorageEngine
+import dev.tedbin.vetra.core.storagesaf.SafAtomicWriter
 import dev.tedbin.vetra.core.storagesaf.SafSyncResult
 import dev.tedbin.vetra.core.storagesaf.SafSyncRuntime
 import dev.tedbin.vetra.core.storagesaf.SafUploadCoordinator
@@ -50,7 +51,8 @@ data class UnlockSourcePlan(
 
 /**
  * Coordinates SAF CAS WAL priority unlock, remote ETag/SHA-256 drift detection,
- * cross-app immediate flush mode (M5-T2), and bidirectional lossless KDBX conflict resolution.
+ * cross-app immediate flush mode (M5-T2), rolling disaster-recovery backups,
+ * and bidirectional lossless KDBX conflict resolution.
  */
 class VetraSyncCoordinator(
     private val appContext: Context,
@@ -84,67 +86,67 @@ class VetraSyncCoordinator(
         localFile: File,
     ): UnlockSourcePlan = withContext(Dispatchers.IO) {
         SafSyncRuntime.withSafSyncLock {
-        val pendingWal = safStorageEngine.readActiveWal(vaultId)
-        val walSnapshot = pendingWal?.snapshotPath?.let(::File)?.takeIf { it.isFile }
+            val pendingWal = safStorageEngine.readActiveWal(vaultId)
+            val walSnapshot = pendingWal?.snapshotPath?.let(::File)?.takeIf { it.isFile }
 
-        if (pendingWal != null && walSnapshot != null) {
-            var remoteConflict = pendingWal.state == WalState.CONFLICT_PENDING_UNLOCK
-            if (!boundSafUri.isNullOrBlank() && !remoteConflict) {
+            if (pendingWal != null && walSnapshot != null) {
+                var remoteConflict = pendingWal.state == WalState.CONFLICT_PENDING_UNLOCK
+                if (!boundSafUri.isNullOrBlank() && !remoteConflict) {
+                    val baseline = safStorageEngine.readActiveBaseline()?.takeIf { it.vaultId == vaultId }
+                    val remoteMeta = runCatching { safGateway.inspectRemote(boundSafUri) }.getOrNull()
+                    if (baseline != null && remoteMeta != null && isRemoteDrifted(baseline, remoteMeta.sha256Hex, remoteMeta.etag, remoteMeta.lastModifiedEpochMs)) {
+                        remoteConflict = true
+                    }
+                }
+                if (remoteConflict && !boundSafUri.isNullOrBlank()) {
+                    _activeConflict.value = SafConflictBanner(
+                        vaultId = vaultId,
+                        boundSafUri = boundSafUri,
+                        reason = "Remote SAF file changed while local WAL edits were pending.",
+                    )
+                } else {
+                    _activeConflict.value = null
+                }
+                diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Unlocking from pending WAL snapshot (conflict=$remoteConflict)")
+                return@withSafSyncLock UnlockSourcePlan(
+                    fileToOpen = walSnapshot,
+                    pendingWal = pendingWal,
+                    remoteConflictDetected = remoteConflict,
+                )
+            }
+
+            if (!boundSafUri.isNullOrBlank()) {
                 val baseline = safStorageEngine.readActiveBaseline()?.takeIf { it.vaultId == vaultId }
                 val remoteMeta = runCatching { safGateway.inspectRemote(boundSafUri) }.getOrNull()
-                if (baseline != null && remoteMeta != null && isRemoteDrifted(baseline, remoteMeta.sha256Hex, remoteMeta.etag, remoteMeta.lastModifiedEpochMs)) {
-                    remoteConflict = true
+                val needsPull = !localFile.isFile ||
+                    (baseline != null && remoteMeta != null && isRemoteDrifted(baseline, remoteMeta.sha256Hex, remoteMeta.etag, remoteMeta.lastModifiedEpochMs))
+                if (needsPull) {
+                    val tmpFile = File(localFile.parentFile, "${localFile.name}.download.tmp")
+                    runCatching {
+                        val pulled = safGateway.copyRemoteToLocal(boundSafUri, tmpFile.absolutePath)
+                        replaceFileAtomically(tmpFile, localFile)
+                        safStorageEngine.setActiveBaseline(
+                            VaultBaseline(
+                                vaultId = vaultId,
+                                targetSafUri = boundSafUri,
+                                baseSha256 = pulled.sha256Hex,
+                                etag = pulled.etag,
+                                lastModifiedEpochMs = pulled.lastModifiedEpochMs,
+                            ),
+                        )
+                    }.onFailure {
+                        tmpFile.delete()
+                        if (!localFile.isFile) throw it
+                    }
                 }
             }
-            if (remoteConflict && !boundSafUri.isNullOrBlank()) {
-                _activeConflict.value = SafConflictBanner(
-                    vaultId = vaultId,
-                    boundSafUri = boundSafUri,
-                    reason = "Remote SAF file changed while local WAL edits were pending.",
-                )
-            } else {
-                _activeConflict.value = null
-            }
-            diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Unlocking from pending WAL snapshot (conflict=$remoteConflict)")
-            return@withSafSyncLock UnlockSourcePlan(
-                fileToOpen = walSnapshot,
+
+            _activeConflict.value = null
+            UnlockSourcePlan(
+                fileToOpen = localFile,
                 pendingWal = pendingWal,
-                remoteConflictDetected = remoteConflict,
+                remoteConflictDetected = false,
             )
-        }
-
-        if (!boundSafUri.isNullOrBlank()) {
-            val baseline = safStorageEngine.readActiveBaseline()?.takeIf { it.vaultId == vaultId }
-            val remoteMeta = runCatching { safGateway.inspectRemote(boundSafUri) }.getOrNull()
-            val needsPull = !localFile.isFile ||
-                (baseline != null && remoteMeta != null && isRemoteDrifted(baseline, remoteMeta.sha256Hex, remoteMeta.etag, remoteMeta.lastModifiedEpochMs))
-            if (needsPull) {
-                val tmpFile = File(localFile.parentFile, "${localFile.name}.download.tmp")
-                runCatching {
-                    val pulled = safGateway.copyRemoteToLocal(boundSafUri, tmpFile.absolutePath)
-                    replaceFileAtomically(tmpFile, localFile)
-                    safStorageEngine.setActiveBaseline(
-                        VaultBaseline(
-                            vaultId = vaultId,
-                            targetSafUri = boundSafUri,
-                            baseSha256 = pulled.sha256Hex,
-                            etag = pulled.etag,
-                            lastModifiedEpochMs = pulled.lastModifiedEpochMs,
-                        ),
-                    )
-                }.onFailure {
-                    tmpFile.delete()
-                    if (!localFile.isFile) throw it
-                }
-            }
-        }
-
-        _activeConflict.value = null
-        UnlockSourcePlan(
-            fileToOpen = localFile,
-            pendingWal = pendingWal,
-            remoteConflictDetected = false,
-        )
         }
     }
 
@@ -154,41 +156,41 @@ class VetraSyncCoordinator(
         displayName: String,
     ): String = withContext(Dispatchers.IO) {
         SafSyncRuntime.withSafSyncLock {
-        val prevPrefs = prefsStore.read()
-        if (safStorageEngine.readActiveWal(prevPrefs.activeVaultId) != null) {
-            diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Switching vault while previous vault has pending WAL")
-        }
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        runCatching { appContext.contentResolver.takePersistableUriPermission(uri, flags) }
-        val vaultId = "saf_${uri.toString().hashCode().toUInt().toString(16)}"
-        val targetFile = vaultFileForId(vaultId)
-        val tmpFile = File(targetFile.parentFile, "${targetFile.name}.download.tmp")
-        val remoteMeta = try {
-            val meta = safGateway.copyRemoteToLocal(uri.toString(), tmpFile.absolutePath)
-            replaceFileAtomically(tmpFile, targetFile)
-            meta
-        } catch (t: Throwable) {
-            tmpFile.delete()
-            throw t
-        }
-        safStorageEngine.setActiveBaseline(
-            VaultBaseline(
-                vaultId = vaultId,
-                targetSafUri = uri.toString(),
-                baseSha256 = remoteMeta.sha256Hex,
-                etag = remoteMeta.etag,
-                lastModifiedEpochMs = remoteMeta.lastModifiedEpochMs,
-            ),
-        )
-        prefsStore.bindVault(vaultId = vaultId, safUri = uri.toString(), displayName = displayName)
-        _activeConflict.value = null
-        diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Bound external SAF vault: $displayName")
-        displayName
+            val prevPrefs = prefsStore.read()
+            if (safStorageEngine.readActiveWal(prevPrefs.activeVaultId) != null) {
+                diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Switching vault while previous vault has pending WAL")
+            }
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { appContext.contentResolver.takePersistableUriPermission(uri, flags) }
+            val vaultId = "saf_${uri.toString().hashCode().toUInt().toString(16)}"
+            val targetFile = vaultFileForId(vaultId)
+            val tmpFile = File(targetFile.parentFile, "${targetFile.name}.download.tmp")
+            val remoteMeta = try {
+                val meta = safGateway.copyRemoteToLocal(uri.toString(), tmpFile.absolutePath)
+                replaceFileAtomically(tmpFile, targetFile)
+                meta
+            } catch (t: Throwable) {
+                tmpFile.delete()
+                throw t
+            }
+            safStorageEngine.setActiveBaseline(
+                VaultBaseline(
+                    vaultId = vaultId,
+                    targetSafUri = uri.toString(),
+                    baseSha256 = remoteMeta.sha256Hex,
+                    etag = remoteMeta.etag,
+                    lastModifiedEpochMs = remoteMeta.lastModifiedEpochMs,
+                ),
+            )
+            prefsStore.bindVault(vaultId = vaultId, safUri = uri.toString(), displayName = displayName)
+            _activeConflict.value = null
+            diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Bound external SAF vault: $displayName")
+            displayName
         }
     }
 
     /**
-     * Records a durable local WAL snapshot and enqueues WorkManager expedited sync.
+     * Records a durable local WAL snapshot (+ rolling backup) and enqueues WorkManager expedited sync.
      * NEVER invokes [retrySafSync] here so callers holding `localWriteLock` or `safSyncMutex`
      * cannot trigger AB-BA or self-reentrancy deadlocks.
      */
@@ -196,7 +198,10 @@ class VetraSyncCoordinator(
         val boundSaf = prefs.boundSafUri ?: return
         val txId = "tx_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
         val snapshotPath = safStorageEngine.allocateSnapshotPath(prefs.activeVaultId, txId)
-        localFile.copyTo(File(snapshotPath), overwrite = true)
+        val snapshotFile = File(snapshotPath)
+        localFile.copyTo(snapshotFile, overwrite = true)
+        SafAtomicWriter.fsyncFile(snapshotFile)
+        safStorageEngine.saveRollingBackup(prefs.activeVaultId, snapshotFile)
         safStorageEngine.recordPendingWalFromCurrentState(
             txId = txId,
             vaultId = prefs.activeVaultId,
@@ -261,13 +266,13 @@ class VetraSyncCoordinator(
                                 val mergeReport = vaultEngine.newCancelToken().use { token ->
                                     val r = active.mergeKdbxFromPath(remoteTmp.absolutePath, token)
                                     active.encodeKdbxToPath(mergedTmp.absolutePath, token)
+                                    SafAtomicWriter.fsyncFile(mergedTmp)
                                     active.verifyEncodedKdbxFile(mergedTmp.absolutePath, token)
                                     r
                                 }
                                 try {
                                     uploadVerifiedAndCommitBaseline(prefs.activeVaultId, boundSaf, mergedTmp, localFile)
                                 } catch (uploadErr: Throwable) {
-                                    // Keep local disk & WAL in sync without re-entering safSyncMutex.
                                     replaceFileAtomically(mergedTmp, localFile)
                                     enqueueSafWalIfBound(prefs, localFile)
                                     throw uploadErr
@@ -290,6 +295,7 @@ class VetraSyncCoordinator(
                             try {
                                 vaultEngine.newCancelToken().use { token ->
                                     active.encodeKdbxToPath(localTmp.absolutePath, token)
+                                    SafAtomicWriter.fsyncFile(localTmp)
                                     active.verifyEncodedKdbxFile(localTmp.absolutePath, token)
                                 }
                                 uploadVerifiedAndCommitBaseline(prefs.activeVaultId, boundSaf, localTmp, localFile)
@@ -338,10 +344,14 @@ class VetraSyncCoordinator(
         candidateFile: File,
         localFile: File,
     ) {
+        SafAtomicWriter.fsyncFile(candidateFile)
+        safStorageEngine.saveRollingBackup(vaultId, candidateFile)
         val expectedSha = sha256FileHex(candidateFile)
+        val expectedSize = candidateFile.length()
         val written = safGateway.writeLocalToRemoteAndVerify(candidateFile.absolutePath, boundSaf)
-        require(written.sha256Hex.equals(expectedSha, ignoreCase = true)) {
-            "SAF upload read-back SHA-256 mismatch"
+        val sizeOk = written.byteCount == null || written.byteCount == expectedSize
+        require(sizeOk && written.sha256Hex.equals(expectedSha, ignoreCase = true)) {
+            "SAF upload read-back integrity mismatch"
         }
         replaceFileAtomically(candidateFile, localFile)
         safStorageEngine.setActiveBaseline(
@@ -375,8 +385,10 @@ class VetraSyncCoordinator(
     }
 
     internal fun replaceFileAtomically(tmpFile: File, targetFile: File) {
+        SafAtomicWriter.fsyncFile(tmpFile)
         if (!tmpFile.renameTo(targetFile)) {
             tmpFile.copyTo(targetFile, overwrite = true)
+            SafAtomicWriter.fsyncFile(targetFile)
             tmpFile.delete()
         }
     }

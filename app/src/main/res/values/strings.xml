@@ -35,6 +35,7 @@
     <string name="security_metric_old">Old Passwords</string>
     <string name="security_metric_expiring">Expired / Expiring</string>
     <string name="security_metric_http">Insecure HTTP</string>
+    <string name="security_audit_ignore_http_action">Ignore</string>
     <string name="security_metric_no_2fa">Missing 2FA</string>
     <string name="security_action_dedup">Dedup &amp; Merge</string>
     <string name="security_action_passkeys">Passkey Overview</string>

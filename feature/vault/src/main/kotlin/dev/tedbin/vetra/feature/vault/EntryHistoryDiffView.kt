@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
@@ -43,8 +44,45 @@ import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.HistoryEntryDetail
 import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 internal const val MASKED_SECRET_BULLETS = "••••••••"
+private const val KDBX4_EPOCH_OFFSET_SEC = 62_135_596_800L
+private const val UNIX_MILLIS_THRESHOLD = 100_000_000_000L
+
+/**
+ * Normalizes a raw history timestamp into Unix epoch seconds, defending against
+ * millisecond timestamps and unshifted KDBX4 `0001-01-01`-based second offsets.
+ */
+internal fun normalizeHistoryTimelineEpochSec(rawTimestamp: Long): Long = when {
+    rawTimestamp <= 0L -> 0L
+    rawTimestamp >= UNIX_MILLIS_THRESHOLD -> rawTimestamp / 1_000L
+    rawTimestamp >= KDBX4_EPOCH_OFFSET_SEC -> rawTimestamp - KDBX4_EPOCH_OFFSET_SEC
+    else -> rawTimestamp
+}
+
+/**
+ * Orders history snapshot timestamps newest-first while preserving each raw value
+ * so Rust-side `getHistoryEntryDetail` / `restoreHistoryVersion` lookups match verbatim.
+ */
+internal fun orderHistoryTimelineTimestamps(timestamps: List<Long>): List<Long> =
+    timestamps.sortedByDescending { normalizeHistoryTimelineEpochSec(it) }
+
+internal fun formatHistoryTimelineTimestamp(
+    rawTimestamp: Long,
+    locale: Locale = Locale.getDefault(),
+    timeZone: TimeZone = TimeZone.getDefault(),
+): String {
+    val epochSec = normalizeHistoryTimelineEpochSec(rawTimestamp)
+    if (epochSec <= 0L) return "-"
+    val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm", locale).apply {
+        this.timeZone = timeZone
+    }
+    return formatter.format(Date(epochSec * 1_000L))
+}
 
 enum class HistoryDiffChangeType { ADDED, REMOVED, MODIFIED }
 
@@ -183,7 +221,10 @@ internal fun EntryHistoryTimelineSection(
     var expanded by remember(detail.summary.uuid) { mutableStateOf(false) }
     var revealSensitiveDiff by remember(previewingHistory?.timestampEpochSec) { mutableStateOf(false) }
     val effectiveReveal = revealSensitiveDiff && !isScreenRecordingActive
-    val totalVersions = detail.historyTimestampsEpochSec.size
+    val orderedTimestamps = remember(detail.historyTimestampsEpochSec) {
+        orderHistoryTimelineTimestamps(detail.historyTimestampsEpochSec)
+    }
+    val totalVersions = orderedTimestamps.size
 
     VetraConnectedCardGroup(
         title = "${stringResource(R.string.history_timeline_title)} ($totalVersions)",
@@ -198,7 +239,7 @@ internal fun EntryHistoryTimelineSection(
         },
     ) {
         if (!expanded) return@VetraConnectedCardGroup
-        detail.historyTimestampsEpochSec.forEachIndexed { index, ts ->
+        orderedTimestamps.forEachIndexed { index, ts ->
             val versionNumber = totalVersions - index
             val isSelected = previewingHistory?.timestampEpochSec == ts
             VetraConnectedCard(index = index, count = totalVersions) {
@@ -221,7 +262,13 @@ internal fun EntryHistoryTimelineSection(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
-                        Text(formatEpochTimestamp(ts), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        Text(
+                            text = formatHistoryTimelineTimestamp(ts),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                         TextButton(enabled = !isBusy, onClick = { if (isSelected) onDismissPreview() else onPreviewHistory(ts) }) {
                             Text(stringResource(if (isSelected) R.string.history_hide_diff_action else R.string.history_compare_action))
                         }

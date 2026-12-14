@@ -14,7 +14,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -32,11 +34,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.PasskeyMatch
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.feature.passkeyhardware.HardwareTransportType
@@ -93,27 +97,47 @@ fun PasskeyManagerScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onBackClick) {
-                Text(stringResource(R.string.passkey_manager_back))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FilledTonalIconButton(onClick = onBackClick) {
+                Icon(VetraIcons.Back, contentDescription = stringResource(R.string.passkey_manager_back))
             }
+            Text(
+                text = stringResource(R.string.passkey_manager_title),
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
         }
-        Text(
-            text = stringResource(R.string.passkey_manager_title),
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { heading() },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = activeTab == PasskeyManagerTab.VAULT_PASSKEYS,
-                onClick = { activeTab = PasskeyManagerTab.VAULT_PASSKEYS },
-                label = { Text(stringResource(R.string.passkey_tab_vault)) },
-            )
-            FilterChip(
-                selected = activeTab == PasskeyManagerTab.HARDWARE_KEYS,
-                onClick = { activeTab = PasskeyManagerTab.HARDWARE_KEYS },
-                label = { Text(stringResource(R.string.passkey_tab_hardware)) },
-            )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VetraStatusPill(text = stringResource(R.string.passkey_manager_count, passkeys.size))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = activeTab == PasskeyManagerTab.VAULT_PASSKEYS,
+                        onClick = { activeTab = PasskeyManagerTab.VAULT_PASSKEYS },
+                        label = { Text(stringResource(R.string.passkey_tab_vault), maxLines = 1, softWrap = false) },
+                    )
+                    FilterChip(
+                        selected = activeTab == PasskeyManagerTab.HARDWARE_KEYS,
+                        onClick = { activeTab = PasskeyManagerTab.HARDWARE_KEYS },
+                        label = { Text(stringResource(R.string.passkey_tab_hardware), maxLines = 1, softWrap = false) },
+                    )
+                }
+            }
         }
 
         if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) {
@@ -133,11 +157,6 @@ fun PasskeyManagerScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         } else {
-            Text(
-                text = stringResource(R.string.passkey_manager_count, passkeys.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             statusMsg?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
             errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
@@ -236,11 +255,18 @@ private fun VaultPasskeyCard(
                     cornerRadius = 12.dp,
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(text = item.entryTitle.ifBlank { item.rpId }, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = item.entryTitle.ifBlank { item.rpId },
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         text = "${item.rpId} · ${item.userName.ifBlank { item.userDisplayName }}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (item.createdAtEpochSec > 0L) {
                         val formatted = remember(item.createdAtEpochSec) {

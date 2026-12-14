@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -24,12 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraOtpCountdownRing
 import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
@@ -82,12 +84,21 @@ internal fun SteamTokenHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VetraEntryAvatar(
-                    title = "Steam",
-                    urls = listOf("https://steampowered.com"),
-                    size = 44.dp,
-                    cornerRadius = 12.dp,
-                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = theme.accent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, theme.accent.copy(alpha = 0.35f)),
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_steam_guard),
+                            contentDescription = stringResource(R.string.steam_title),
+                            tint = theme.accent,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = stringResource(R.string.steam_header_badge),

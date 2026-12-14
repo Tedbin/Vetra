@@ -2,10 +2,10 @@
 <resources>
     <string name="steam_bind_action">绑定</string>
     <string name="steam_bind_dialog_title">绑定 Steam 令牌</string>
-    <string name="steam_bind_mode_mafile">.maFile 导入</string>
-    <string name="steam_bind_mode_secret">密钥导入</string>
-    <string name="steam_bind_mode_credentials">账密绑定</string>
-    <string name="steam_bind_mode_qr">扫码登录</string>
+    <string name="steam_bind_mode_mafile">maFile</string>
+    <string name="steam_bind_mode_secret">密钥</string>
+    <string name="steam_bind_mode_credentials">账密</string>
+    <string name="steam_bind_mode_qr">扫码</string>
     <string name="steam_bind_mafile_desc">从设备导入明文或 SDA 加密 .maFile，所有密钥与附件均按 Monica 兼容格式无损保存。</string>
     <string name="steam_bind_mafile_pick">选择 .maFile 文件…</string>
     <string name="steam_bind_secret_desc">直接通过 Steam 账号名与 Base64 Shared Secret 绑定，Identity Secret 与恢复码为可选。</string>
@@ -40,4 +40,13 @@
     <string name="steam_recovery_confirm_body">任何获取 R 恢复码的人均可解绑你的 Steam 令牌，请确认周围无他人注视或录屏。</string>
     <string name="steam_recovery_confirm_action">确认查看</string>
     <string name="steam_recovery_masked">R•••••</string>
+    <string name="steam_sda_decrypt_title">离线解密 SDA .maFile</string>
+    <string name="steam_sda_decrypt_desc">检测到加密的 SDA .maFile，请选择对应的 manifest.json 并输入 SDA 口令，全程 100% 离线解密导入。</string>
+    <string name="steam_sda_manifest_optional_hint">检测到加密 .maFile，请输入解密口令全程 100% 离线导入（Monica 加密格式无需 manifest.json）。</string>
+    <string name="steam_sda_pick_manifest">选择 manifest.json…</string>
+    <string name="steam_sda_manifest_selected">已选清单：%1$s</string>
+    <string name="steam_sda_decrypt_action">离线解密导入</string>
+    <string name="steam_sda_offline_badge">100% 离线</string>
+    <string name="steam_sda_import_success">已导入 Steam .maFile：%1$s</string>
+    <string name="steam_sda_import_failed">解密或导入 Steam .maFile 失败</string>
 </resources>

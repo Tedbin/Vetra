@@ -57,6 +57,8 @@ fun SteamGuardScreen(
     onExportMaFileClick: (entryUuid: String) -> Unit,
     onSubmitMaFilePassphrase: (CharArray) -> Unit = {},
     onDismissMaFilePassphrase: () -> Unit = {},
+    onBeforeLaunchExternalPicker: () -> Unit = {},
+    onExternalPickerLaunchFailed: () -> Unit = {},
     onBackClick: () -> Unit = {},
     showBackButton: Boolean = false,
     modifier: Modifier = Modifier,
@@ -282,6 +284,8 @@ fun SteamGuardScreen(
         onEvent = onEvent,
         onSubmitMaFilePassphrase = onSubmitMaFilePassphrase,
         onDismissMaFilePassphrase = onDismissMaFilePassphrase,
+        onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
+        onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
     )
 }
 

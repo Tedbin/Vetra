@@ -9,7 +9,9 @@ import java.io.FileNotFoundException
  * - Re-computes remote SHA-256 (+ ETag check when provided) before touching targetSafUri.
  * - On mismatch (offline multi-device edit or prior torn write), aborts overwrite immediately
  *   and transitions WAL to CONFLICT_PENDING_UNLOCK without deleting the local WAL snapshot.
- * - On writeback + read-back SHA-256 verification, performs CAS commit; if foreground
+ * - Persists a rolling disaster-recovery backup before writing to SAF so any read-back mismatch
+ *   or write error preserves a durable local recovery copy.
+ * - On writeback + read-back byte-count & SHA-256 verification, performs CAS commit; if foreground
  *   write-through wrote tx2 while tx1 was uploading, advances tx2's expectedBaseSha256 to H1
  *   and immediately loops to upload tx2.
  */
@@ -37,6 +39,7 @@ class SafUploadCoordinator(
                 return SafSyncResult.RetryableFailure("WAL snapshot missing: ${wal.snapshotPath}")
             }
             val expectedLocalSha = sha256FileHex(snapshotFile)
+            val expectedLocalSize = snapshotFile.length()
 
             val remoteMeta = try {
                 gateway.inspectRemote(wal.targetSafUri)
@@ -62,6 +65,8 @@ class SafUploadCoordinator(
                 return SafSyncResult.ConflictPendingUnlock(updated, remoteMeta.sha256Hex)
             }
 
+            storageEngine.saveRollingBackup(vaultId, snapshotFile)
+
             val writtenMeta = try {
                 gateway.writeLocalToRemoteAndVerify(wal.snapshotPath, wal.targetSafUri)
             } catch (sec: SecurityException) {
@@ -74,9 +79,11 @@ class SafUploadCoordinator(
                 return SafSyncResult.RetryableFailure("Failed to write snapshot to SAF", e)
             }
 
-            if (!writtenMeta.sha256Hex.equals(expectedLocalSha, ignoreCase = true)) {
+            val sizeMatches = writtenMeta.byteCount == null || writtenMeta.byteCount == expectedLocalSize
+            if (!sizeMatches || !writtenMeta.sha256Hex.equals(expectedLocalSha, ignoreCase = true)) {
                 return SafSyncResult.RetryableFailure(
-                    "Read-back SHA-256 mismatch after SAF write: expected=$expectedLocalSha actual=${writtenMeta.sha256Hex}",
+                    "Read-back integrity mismatch after SAF write: expected=($expectedLocalSize,$expectedLocalSha) " +
+                        "actual=(${writtenMeta.byteCount},${writtenMeta.sha256Hex})",
                 )
             }
 

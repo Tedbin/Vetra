@@ -22,7 +22,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraIcons
@@ -49,7 +57,35 @@ internal fun SteamGuardDialogs(
     onEvent: (SteamGuardEvent) -> Unit,
     onSubmitMaFilePassphrase: (CharArray) -> Unit,
     onDismissMaFilePassphrase: () -> Unit,
+    onBeforeLaunchExternalPicker: () -> Unit = {},
+    onExternalPickerLaunchFailed: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingOfflineMaFile by remember { mutableStateOf<PendingOfflineMaFile?>(null) }
+    val localMaFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { readSteamDocumentCapped(context, uri, "account.maFile") }
+                ?: return@launch
+            val (bytes, name) = loaded
+            val (isEncrypted, requiresManifest) = detectEncryptedMaFilePayload(bytes)
+            if (isEncrypted) {
+                pendingOfflineMaFile?.zeroize()
+                pendingOfflineMaFile = PendingOfflineMaFile(name, bytes, requiresManifest)
+            } else {
+                onEvent(
+                    SteamGuardEvent.ImportMaFileOffline(
+                        payloadBytes = bytes,
+                        fileName = name,
+                        successMessage = context.getString(R.string.steam_sda_import_success, name),
+                        defaultErrorMessage = context.getString(R.string.steam_sda_import_failed),
+                    ),
+                )
+            }
+        }
+    }
+
     if (showBindDialog) {
         SteamBindDialog(
             activeBindMethod = activeBindMethod,
@@ -58,7 +94,9 @@ internal fun SteamGuardDialogs(
             onSelectMethod = { onEvent(SteamGuardEvent.SelectBindMethod(it)) },
             onImportMaFileClick = {
                 onDismissBindDialog()
-                onImportMaFileClick()
+                onBeforeLaunchExternalPicker()
+                runCatching { localMaFileLauncher.launch(arrayOf("*/*")) }
+                    .onFailure { onExternalPickerLaunchFailed(); onImportMaFileClick() }
             },
             onOpenQrLogin = {
                 onDismissBindDialog()
@@ -66,6 +104,29 @@ internal fun SteamGuardDialogs(
             },
             onEvent = onEvent,
             onDismiss = onDismissBindDialog,
+        )
+    }
+
+    pendingOfflineMaFile?.let { pending ->
+        SteamSdaDecryptDialog(
+            pending = pending,
+            isScreenRecordingActive = isScreenRecordingActive,
+            onDecryptOffline = { payload, passChars, manifest ->
+                pendingOfflineMaFile = null
+                onEvent(
+                    SteamGuardEvent.ImportMaFileOffline(
+                        payloadBytes = payload,
+                        passphraseChars = passChars,
+                        manifestBytes = manifest,
+                        fileName = pending.fileName,
+                        successMessage = context.getString(R.string.steam_sda_import_success, pending.fileName),
+                        defaultErrorMessage = context.getString(R.string.steam_sda_import_failed),
+                    ),
+                )
+            },
+            onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
+            onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
+            onDismiss = { pendingOfflineMaFile = null },
         )
     }
 
@@ -155,37 +216,12 @@ internal fun SteamGuardDialogs(
     }
 
     if (pendingEncryptedMaFileName != null) {
-        val passphraseState = remember(pendingEncryptedMaFileName) { TextFieldState() }
-        DisposableEffect(pendingEncryptedMaFileName) { onDispose { passphraseState.clearText() } }
-        VetraDialog(
-            onDismissRequest = { passphraseState.clearText(); onDismissMaFilePassphrase() },
-            title = stringResource(R.string.steam_passphrase_title),
-            icon = VetraIcons.Vault,
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val chars = passphraseState.text.toZeroizableCharArray()
-                        passphraseState.clearText()
-                        onSubmitMaFilePassphrase(chars)
-                    },
-                ) { Text(stringResource(R.string.steam_import_short)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { passphraseState.clearText(); onDismissMaFilePassphrase() }) {
-                    Text(stringResource(R.string.steam_cancel))
-                }
-            },
-        ) {
-            Text(
-                text = stringResource(R.string.steam_passphrase_desc, pendingEncryptedMaFileName),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            VetraSecurePasswordField(
-                state = passphraseState,
-                label = stringResource(R.string.steam_passphrase_label),
-                isScreenRecordingActive = isScreenRecordingActive,
-            )
-        }
+        LegacyMaFilePassphraseDialog(
+            fileName = pendingEncryptedMaFileName,
+            isScreenRecordingActive = isScreenRecordingActive,
+            onSubmit = onSubmitMaFilePassphrase,
+            onDismiss = onDismissMaFilePassphrase,
+        )
     }
 }
 
@@ -284,12 +320,12 @@ private fun SteamBindDialog(
                     SteamBindMethod.QR_LOGIN -> R.string.steam_bind_qr_open
                     SteamBindMethod.SECRET_ONLY, SteamBindMethod.CREDENTIALS -> R.string.steam_bind_confirm
                 }
-                Text(stringResource(actionRes))
+                Text(stringResource(actionRes), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         },
         dismissButton = {
             TextButton(onClick = { clearSensitiveStates(); onDismiss() }) {
-                Text(stringResource(R.string.steam_cancel))
+                Text(stringResource(R.string.steam_cancel), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         },
     ) {
@@ -311,7 +347,14 @@ private fun SteamBindDialog(
                     FilterChip(
                         selected = activeBindMethod == method,
                         onClick = { onSelectMethod(method) },
-                        label = { Text(stringResource(labelRes)) },
+                        label = {
+                            Text(
+                                text = stringResource(labelRes),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
                 }
             }
@@ -401,33 +444,5 @@ private fun SteamBindDialog(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun RecoveryCodeConfirmDialog(
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    VetraDialog(
-        onDismissRequest = onDismiss,
-        title = stringResource(R.string.steam_recovery_confirm_title),
-        icon = VetraIcons.Security,
-        confirmButton = {
-            Button(onClick = onConfirm) {
-                Text(stringResource(R.string.steam_recovery_confirm_action))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.steam_cancel))
-            }
-        },
-    ) {
-        Text(
-            text = stringResource(R.string.steam_recovery_confirm_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

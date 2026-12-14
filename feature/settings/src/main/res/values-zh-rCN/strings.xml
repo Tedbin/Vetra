@@ -46,7 +46,7 @@
     <string name="settings_confirm_master_pw">确认新主密码</string>
     <string name="settings_attach_keyfile">附加密钥文件（可选）</string>
     <string name="settings_keyfile_selected">密钥文件：%1$s</string>
-    <string name="settings_clear">清除</string>
+    <string name="settings_clear">清空</string>
     <string name="settings_rekey_no_keyfile_hint">未附加密钥文件：新复合密钥仅使用主密码。</string>
     <string name="settings_rekey_with_keyfile_hint">新复合密钥将同时需要主密码与 %1$s。</string>
     <string name="settings_rekey_empty_error">新密码不能为空</string>
@@ -75,9 +75,9 @@
     <string name="settings_switch_vault">切换 / 绑定外部 .kdbx</string>
 
     <string name="settings_section_diagnostics">诊断与关于</string>
-    <string name="settings_diagnostics_title">脱敏诊断日志（%1$d / 524288 B）</string>
-    <string name="settings_preview_log">预览日志</string>
-    <string name="settings_hide_preview">隐藏预览</string>
+    <string name="settings_diagnostics_title">脱敏诊断日志（%1$s）</string>
+    <string name="settings_preview_log">预览</string>
+    <string name="settings_hide_preview">收起</string>
     <string name="settings_diagnostics_empty">（暂无诊断事件记录）</string>
     <string name="settings_done">完成</string>
     <string name="settings_password_show">显示</string>
@@ -90,8 +90,8 @@
     <string name="settings_autofill_exclude_add">排除</string>
     <string name="settings_import_csv_title">从 CSV 迁移导入密码</string>
     <string name="settings_import_csv_action">导入 %1$s CSV</string>
-    <string name="settings_export_diagnostics">导出日志文件</string>
-    <string name="settings_about_line">Vetra v0.5.0-rc1 · 单库 KDBX 4.1 · GPL-3.0-or-later</string>
+    <string name="settings_export_diagnostics">导出</string>
+    <string name="settings_about_line">Vetra v0.5.0-rc2 · 单库 KDBX 4.1 · GPL-3.0-or-later</string>
 
     <string name="settings_biometric_system_unenrolled">硬件就绪 · 请先在系统设置中录入指纹或人脸</string>
     <string name="settings_biometric_open_system">前往系统录入</string>

@@ -64,6 +64,14 @@ sealed interface SteamGuardEvent {
         val steamIdRaw: String = "",
     ) : SteamGuardEvent
     data object RevealRecoveryCode : SteamGuardEvent
+    data class ImportMaFileOffline(
+        val payloadBytes: ByteArray,
+        val passphraseChars: CharArray? = null,
+        val manifestBytes: ByteArray? = null,
+        val fileName: String = "account.maFile",
+        val successMessage: String? = null,
+        val defaultErrorMessage: String? = null,
+    ) : SteamGuardEvent
     data object HideRecoveryCode : SteamGuardEvent
 }
 
@@ -384,6 +392,35 @@ fun SteamGuardPresenter(
                         errorMessage = t.message ?: "Failed to read revocation code"
                     } finally {
                         secretBytes?.fill(0)
+                        isBusy = false
+                    }
+                }
+                is SteamGuardEvent.ImportMaFileOffline -> {
+                    var passBytes: ByteArray? = null
+                    isBusy = true
+                    try {
+                        passBytes = SteamIdFormatter.toTrimmedZeroizableUtf8Bytes(event.passphraseChars)
+                        val newUuid = withContext(ioDispatcher) {
+                            handle.importSteamMafile(
+                                payloadUtf8 = event.payloadBytes,
+                                passphraseUtf8 = passBytes,
+                                sdaManifestJsonUtf8 = event.manifestBytes,
+                            )
+                        }
+                        onPersistMutation()
+                        selectedUuid = newUuid
+                        recoveryCodeMasked = true
+                        revealedRecoveryCode = null
+                        reloadTick += 1
+                        statusMessage = event.successMessage ?: event.fileName
+                        errorMessage = null
+                    } catch (t: Throwable) {
+                        errorMessage = t.message ?: event.defaultErrorMessage ?: event.fileName
+                    } finally {
+                        event.payloadBytes.fill(0)
+                        event.passphraseChars?.fill('\u0000')
+                        event.manifestBytes?.fill(0)
+                        passBytes?.fill(0)
                         isBusy = false
                     }
                 }

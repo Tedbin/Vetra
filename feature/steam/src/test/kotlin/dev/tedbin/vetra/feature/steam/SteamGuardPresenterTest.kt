@@ -116,7 +116,7 @@ class SteamGuardPresenterTest {
             tokenBuf = null,
             refreshBuf = null,
             revocationCode = "R98765",
-            onImport = { payload ->
+            onImport = { payload, _, _ ->
                 importedJson = payload.decodeToString()
                 "s-2"
             },
@@ -224,11 +224,64 @@ class SteamGuardPresenterTest {
         }
     }
 
+
+    @Test
+    fun importMaFileOfflinePassesManifestAndPassphraseAndZeroizesAllBuffers() = runTest {
+        var capturedPass: String? = null
+        var capturedManifest: String? = null
+        var persisted = 0
+        val fakeHandle = createSteamFakeHandle(
+            tokenBuf = null,
+            refreshBuf = null,
+            onImport = { _, pass, manifest ->
+                capturedPass = pass?.decodeToString()
+                capturedManifest = manifest?.decodeToString()
+                "s-sda"
+            },
+        )
+        val events = MutableSharedFlow<SteamGuardEvent>(extraBufferCapacity = 8)
+        moleculeFlow(RecompositionMode.Immediate) {
+            SteamGuardPresenter(
+                handle = fakeHandle,
+                events = events,
+                onPersistMutation = { persisted += 1 },
+                initialNowEpochSec = 1_700_000_000L,
+                enableTicker = false,
+                ioDispatcher = Dispatchers.Unconfined,
+            )
+        }.test {
+            var state = awaitItem()
+            while (state.accounts.isEmpty()) state = awaitItem()
+
+            val payload = "encrypted_sda_b64".encodeToByteArray()
+            val passChars = "  sda-secret-pass  ".toCharArray()
+            val manifest = """{"encrypted":true,"entries":[]}""".encodeToByteArray()
+            events.tryEmit(
+                SteamGuardEvent.ImportMaFileOffline(
+                    payloadBytes = payload,
+                    passphraseChars = passChars,
+                    manifestBytes = manifest,
+                    fileName = "76561198000000001.maFile",
+                    successMessage = "ok-localized",
+                ),
+            )
+            while (capturedManifest == null) state = awaitItem()
+
+            assertEquals("sda-secret-pass", capturedPass)
+            assertTrue(capturedManifest!!.contains("entries"))
+            assertEquals(1, persisted)
+            assertTrue("Payload must be zeroed", payload.all { it == 0.toByte() })
+            assertTrue("Passphrase chars must be zeroed", passChars.all { it == '\u0000' })
+            assertTrue("Manifest must be zeroed", manifest.all { it == 0.toByte() })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private fun createSteamFakeHandle(
         tokenBuf: ByteArray?,
         refreshBuf: ByteArray?,
         revocationCode: String = "",
-        onImport: ((ByteArray) -> String)? = null,
+        onImport: ((ByteArray, ByteArray?, ByteArray?) -> String)? = null,
         onUpdateTokens: ((SteamTokenPatch, SteamTokenPatch) -> Unit)? = null,
     ): VaultHandle =
         Proxy.newProxyInstance(
@@ -254,7 +307,7 @@ class SteamGuardPresenterTest {
                 "readSteamSessionTokens" -> SteamSessionTokens(tokenBuf, refreshBuf)
                 "computeSteamConfirmationHash" -> "stubHashBase64=="
                 "revealSecretUtf8" -> revocationCode.encodeToByteArray()
-                "importSteamMafile" -> onImport?.invoke(args[0] as ByteArray) ?: "s-new"
+                "importSteamMafile" -> onImport?.invoke(args[0] as ByteArray, args[1] as ByteArray?, args[2] as ByteArray?) ?: "s-new"
                 "updateSteamSessionTokens" -> {
                     onUpdateTokens?.invoke(args[1] as SteamTokenPatch, args[2] as SteamTokenPatch)
                     Unit

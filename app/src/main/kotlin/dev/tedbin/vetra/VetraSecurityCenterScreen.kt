@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,8 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,9 +43,7 @@ import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassCard
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
-import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
@@ -56,6 +55,7 @@ import dev.tedbin.vetra.feature.vault.WalletExpiryAlert
 import dev.tedbin.vetra.feature.vault.WalletExpiryStatus
 import dev.tedbin.vetra.feature.vault.collectExpiringWalletAlerts
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -72,16 +72,20 @@ internal fun SecurityCenterTabScreen(
     onOpenWalletCards: () -> Unit = {},
     onOpenSecureNotes: () -> Unit = {},
     onOpenEntry: (String) -> Unit,
+    onPersistMutation: suspend () -> Unit,
 ) {
     val reducedMotion = isVetraReducedMotionEnabled
     val extendedColors = LocalVetraExtendedColors.current
+    val scope = rememberCoroutineScope()
     var report by remember(handle) { mutableStateOf<VaultHealthReport?>(null) }
-    var passkeyCount by remember(handle) { mutableStateOf(0) }
+    var passkeyCount by remember(handle) { mutableIntStateOf(0) }
     var entryMap by remember(handle) { mutableStateOf<Map<String, EntrySummary>>(emptyMap()) }
     var expandedMetricIndex by remember(handle) { mutableStateOf<Int?>(null) }
     var expiringWalletAlerts by remember(handle) { mutableStateOf<List<WalletExpiryAlert>>(emptyList()) }
+    var ignoredHttpUuids by remember(handle) { mutableStateOf<Set<String>>(emptySet()) }
+    var reloadTick by remember(handle) { mutableIntStateOf(0) }
 
-    LaunchedEffect(handle) {
+    LaunchedEffect(handle, reloadTick) {
         if (handle.isLocked()) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             val nowSec = System.currentTimeMillis() / 1000L
@@ -181,6 +185,9 @@ internal fun SecurityCenterTabScreen(
         val r = report
         if (r != null) {
             val reusedUuids = remember(r) { r.reusedPasswordGroups.flatten().distinct() }
+            val activeHttpUuids = remember(r, ignoredHttpUuids) {
+                filterActiveHttpUuids(r.insecureHttpUuids, ignoredHttpUuids)
+            }
             val weakCount = r.weakPasswordUuids.size
             val reusedCount = reusedUuids.size
             val oldCount = r.oldPasswordUuids.size
@@ -247,101 +254,46 @@ internal fun SecurityCenterTabScreen(
                 R.string.security_metric_reused to reusedUuids,
                 R.string.security_metric_old to r.oldPasswordUuids,
                 R.string.security_metric_expiring to (r.expiredUuids + r.expiringSoonUuids).distinct(),
-                R.string.security_metric_http to r.insecureHttpUuids,
+                R.string.security_metric_http to activeHttpUuids,
                 R.string.security_metric_no_2fa to r.missing2faUuids,
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 metrics.forEachIndexed { idx, (labelRes, uuids) ->
-                    val isExpanded = expandedMetricIndex == idx && uuids.isNotEmpty()
-                    val hasIssues = uuids.isNotEmpty()
-                    VetraSegmentedCard(
+                    val isHttpMetric = labelRes == R.string.security_metric_http
+                    SecurityMetricRowCard(
                         index = idx,
-                        count = metrics.size,
-                        onClick = if (hasIssues) {
-                            { expandedMetricIndex = if (isExpanded) null else idx }
-                        } else {
-                            null
+                        totalCount = metrics.size,
+                        label = stringResource(labelRes),
+                        uuids = uuids,
+                        entryMap = entryMap,
+                        isExpanded = expandedMetricIndex == idx && uuids.isNotEmpty(),
+                        onToggleExpand = {
+                            expandedMetricIndex = if (expandedMetricIndex == idx) null else idx
                         },
-                        contentPadding = 14.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            VetraIconBadge(
-                                icon = if (hasIssues) VetraActionIcons.Warning else VetraActionIcons.Check,
-                                size = 36.dp,
-                                iconSize = 18.dp,
-                                containerColor = if (hasIssues) {
-                                    MaterialTheme.colorScheme.errorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                                },
-                                contentColor = if (hasIssues) {
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                },
-                            )
-                            Text(
-                                text = stringResource(labelRes),
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f),
-                            )
-                            VetraStatusPill(
-                                text = uuids.size.toString(),
-                                containerColor = if (hasIssues) {
-                                    MaterialTheme.colorScheme.errorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                },
-                                contentColor = if (hasIssues) {
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                },
-                            )
-                        }
-                        if (isExpanded) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                uuids.take(20).forEach { uuid ->
-                                    val summary = entryMap[uuid]
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onOpenEntry(uuid) }
-                                            .padding(horizontal = 6.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = summary?.let {
-                                                if (it.subtitle.isNotBlank()) "${it.title} · ${it.subtitle}" else it.title
-                                            } ?: uuid.take(8),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Icon(
-                                            imageVector = VetraIcons.ChevronRight,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                        onOpenEntry = onOpenEntry,
+                        onIgnoreEntry = if (canIgnoreHttpAuditEntry(isHttpMetric, handle.isReadOnlyLegacyKdbx3())) {
+                            { targetUuid ->
+                                ignoredHttpUuids = ignoredHttpUuids + targetUuid
+                                if (!handle.isLocked() && !handle.isReadOnlyLegacyKdbx3()) {
+                                    scope.launch {
+                                        val updated = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val detail = handle.getEntryDetail(targetUuid)
+                                                handle.updateEntry(targetUuid, buildIgnoreHttpEntryDraft(detail))
+                                                true
+                                            }.getOrDefault(false)
+                                        }
+                                        if (updated) {
+                                            runCatching { onPersistMutation() }
+                                            reloadTick += 1
+                                        }
                                     }
                                 }
                             }
-                        }
-                    }
+                        } else {
+                            null
+                        },
+                    )
                 }
             }
         }
@@ -421,4 +373,3 @@ internal fun SecurityCenterTabScreen(
         Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp))
     }
 }
-

@@ -2,6 +2,7 @@ package dev.tedbin.vetra.feature.settings
 
 import dev.tedbin.vetra.core.session.DiagnosticCategory
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,5 +26,18 @@ class DiagnosticsAndWalRecoveryTest {
             log.record(DiagnosticCategory.SAF_WAL, "WAL event #$i completed safely")
         }
         assertTrue("Ring buffer must never exceed maxBytes", log.currentSizeBytes() <= 512)
+    }
+
+    @Test
+    fun formatDiagnosticByteSizeProducesReadableUnits() {
+        assertEquals("0 B", formatDiagnosticByteSize(-10))
+        assertEquals("0 B", formatDiagnosticByteSize(0))
+        assertEquals("512 B", formatDiagnosticByteSize(512))
+        assertEquals("1 KB", formatDiagnosticByteSize(1024))
+        assertEquals("1.5 KB", formatDiagnosticByteSize(1536))
+        assertEquals("512 KB", formatDiagnosticByteSize(DIAGNOSTIC_LOG_CAPACITY_BYTES))
+        assertEquals("1.5 MB", formatDiagnosticByteSize(1_572_864))
+        assertEquals("1.5 KB / 512 KB", formatDiagnosticSizeSummary(1536))
+        assertEquals("0 B / 512 KB", formatDiagnosticSizeSummary(0))
     }
 }

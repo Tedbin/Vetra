@@ -2,7 +2,10 @@ use aes::Aes256;
 use aes_gcm::aead::{Aead, KeyInit as AeadKeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64_STD;
+use base64::engine::general_purpose::{
+    STANDARD as BASE64_STD, STANDARD_NO_PAD as BASE64_STD_NO_PAD, URL_SAFE as BASE64_URL,
+    URL_SAFE_NO_PAD as BASE64_URL_NO_PAD,
+};
 use cbc::Decryptor;
 use cipher::block_padding::Pkcs7;
 use cipher::{BlockModeDecrypt, KeyIvInit};
@@ -166,10 +169,10 @@ pub fn parse_steam_mafile(
 
     // Format 1: Plaintext SDA JSON
     if trimmed.starts_with('{') {
-        if let Ok(plain) = serde_json::from_str::<SteamMaFile>(trimmed)
+        if let Ok(mut plain) = serde_json::from_str::<SteamMaFile>(trimmed)
             && !plain.shared_secret.trim().is_empty()
         {
-            validate_mafile(&plain)?;
+            validate_mafile(&mut plain)?;
             return Ok(plain);
         }
 
@@ -187,10 +190,10 @@ pub fn parse_steam_mafile(
             let plain_str = std::str::from_utf8(&plaintext).map_err(|_| {
                 CryptoError::InvalidMaFile("decrypted Monica maFile is not valid UTF-8".to_owned())
             })?;
-            let parsed: SteamMaFile = serde_json::from_str(plain_str).map_err(|e| {
+            let mut parsed: SteamMaFile = serde_json::from_str(plain_str).map_err(|e| {
                 CryptoError::InvalidMaFile(format!("invalid decrypted Monica maFile JSON: {e}"))
             })?;
-            validate_mafile(&parsed)?;
+            validate_mafile(&mut parsed)?;
             return Ok(parsed);
         }
 
@@ -209,7 +212,8 @@ pub fn parse_steam_mafile(
     let manifest: SdaManifest = serde_json::from_slice(manifest_bytes).map_err(|e| {
         CryptoError::InvalidMaFile(format!("invalid SDA manifest.json: {e}"))
     })?;
-    let ciphertext = BASE64_STD.decode(trimmed).map_err(|e| {
+    let compact_ct: String = trimmed.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    let ciphertext = BASE64_STD.decode(compact_ct.as_bytes()).map_err(|e| {
         CryptoError::InvalidMaFile(format!("invalid Base64 in encrypted SDA maFile: {e}"))
     })?;
 
@@ -239,8 +243,8 @@ pub fn parse_steam_mafile(
         };
         if let Ok(plain) = dec.decrypt_padded::<Pkcs7>(&mut buf)
             && let Ok(plain_str) = std::str::from_utf8(plain)
-            && let Ok(parsed) = serde_json::from_str::<SteamMaFile>(plain_str)
-            && validate_mafile(&parsed).is_ok()
+            && let Ok(mut parsed) = serde_json::from_str::<SteamMaFile>(plain_str)
+            && validate_mafile(&mut parsed).is_ok()
         {
             return Ok(parsed);
         }
@@ -305,19 +309,127 @@ fn decrypt_monica_envelope(
     }
 }
 
-fn validate_mafile(ma: &SteamMaFile) -> Result<(), CryptoError> {
-    let secret = Zeroizing::new(BASE64_STD.decode(ma.shared_secret.trim()).map_err(|_| {
-        CryptoError::InvalidMaFile("shared_secret is not valid Base64".to_owned())
-    })?);
-    if secret.is_empty() {
-        return Err(CryptoError::InvalidMaFile("empty shared_secret".to_owned()));
+fn percent_decode_ascii(input: &str) -> Zeroizing<String> {
+    let bytes = input.as_bytes();
+    let mut out = Zeroizing::new(String::with_capacity(input.len()));
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                let decoded = ((h << 4) | l) as u8;
+                if decoded.is_ascii() {
+                    out.push(decoded as char);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i] as char);
+        i += 1;
     }
+    out
+}
+
+/// Decodes a Steam `shared_secret` or `identity_secret` in Base64, safely handling
+/// literal `/`, JSON-escaped `\/`, URL-encoded `%2F`/`%2B`/`%3D`, whitespace, unpadded,
+/// and URL-safe Base64 variants.
+pub fn decode_steam_secret_bytes(raw: &str) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+    let decoded_pct = percent_decode_ascii(raw.trim());
+    let unescaped = Zeroizing::new(decoded_pct.replace("\\/", "/"));
+    let compact = Zeroizing::new(
+        unescaped
+            .chars()
+            .filter(|c| !c.is_ascii_whitespace())
+            .collect::<String>(),
+    );
+    if compact.is_empty() {
+        return Err(CryptoError::InvalidMaFile("empty steam secret".to_owned()));
+    }
+    let decoded = BASE64_STD
+        .decode(compact.as_bytes())
+        .or_else(|_| BASE64_STD_NO_PAD.decode(compact.as_bytes()))
+        .or_else(|_| BASE64_URL.decode(compact.as_bytes()))
+        .or_else(|_| BASE64_URL_NO_PAD.decode(compact.as_bytes()))
+        .map_err(|_| CryptoError::InvalidMaFile("invalid steam secret Base64".to_owned()))?;
+    if decoded.is_empty() {
+        return Err(CryptoError::InvalidMaFile("empty steam secret".to_owned()));
+    }
+    Ok(Zeroizing::new(decoded))
+}
+
+/// Normalizes a Steam Base64 secret into canonical padded Standard Base64 (preserving `/`).
+pub fn normalize_steam_base64(raw: &str) -> Result<Zeroizing<String>, CryptoError> {
+    let bytes = decode_steam_secret_bytes(raw)?;
+    Ok(Zeroizing::new(BASE64_STD.encode(bytes.as_slice())))
+}
+
+/// Extracts and decodes the raw secret bytes from a Bitwarden `steam://...` URI or a
+/// KeePassXC `otpauth://totp/...?secret=...&encoder=steam` URI, supporting both Base32
+/// and Base64 (including `/`, `%2F`, `+`, `=`).
+pub fn parse_steam_uri_secret(raw_uri: &str) -> Option<Zeroizing<Vec<u8>>> {
+    let trimmed = raw_uri.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let raw_secret = if lower.starts_with("steam://") {
+        let rest = &trimmed[8..];
+        if let Some((_, query)) = rest.split_once('?') {
+            extract_query_param(query, "secret")?
+        } else {
+            rest.trim()
+        }
+    } else if lower.starts_with("otpauth://")
+        && (lower.contains("encoder=steam") || lower.contains("algorithm=steam"))
+    {
+        let (_, query) = trimmed.split_once('?')?;
+        extract_query_param(query, "secret")?
+    } else {
+        return None;
+    };
+
+    let pct_decoded = percent_decode_ascii(raw_secret.trim());
+    let has_base64_markers = pct_decoded.contains('/')
+        || pct_decoded.contains('+')
+        || pct_decoded.contains('-')
+        || pct_decoded.contains('_')
+        || pct_decoded.chars().any(|c| c.is_ascii_lowercase());
+
+    if has_base64_markers
+        && let Ok(bytes) = decode_steam_secret_bytes(pct_decoded.as_str())
+    {
+        return Some(bytes);
+    }
+    if let Ok(bytes) = crate::totp::decode_base32(pct_decoded.as_str())
+        && !bytes.is_empty()
+    {
+        return Some(bytes);
+    }
+    decode_steam_secret_bytes(pct_decoded.as_str()).ok()
+}
+
+fn extract_query_param<'a>(query: &'a str, key: &str) -> Option<&'a str> {
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=')
+            && k.trim().eq_ignore_ascii_case(key)
+        {
+            let v_trimmed = v.trim();
+            if !v_trimmed.is_empty() {
+                return Some(v_trimmed);
+            }
+        }
+    }
+    None
+}
+
+fn validate_mafile(ma: &mut SteamMaFile) -> Result<(), CryptoError> {
+    let canonical_shared = normalize_steam_base64(&ma.shared_secret)
+        .map_err(|_| CryptoError::InvalidMaFile("shared_secret is not valid Base64".to_owned()))?;
+    ma.shared_secret = canonical_shared.to_string();
     if !ma.identity_secret.trim().is_empty() {
-        let _identity = Zeroizing::new(
-            BASE64_STD.decode(ma.identity_secret.trim()).map_err(|_| {
-                CryptoError::InvalidMaFile("identity_secret is not valid Base64".to_owned())
-            })?,
-        );
+        let canonical_identity = normalize_steam_base64(&ma.identity_secret).map_err(|_| {
+            CryptoError::InvalidMaFile("identity_secret is not valid Base64".to_owned())
+        })?;
+        ma.identity_secret = canonical_identity.to_string();
     }
     Ok(())
 }
@@ -336,11 +448,8 @@ pub fn compute_steam_confirmation_hash(
     tag: &str,
     aligned_steam_time_sec: i64,
 ) -> Result<String, CryptoError> {
-    let secret = Zeroizing::new(
-        BASE64_STD
-            .decode(identity_secret_b64.trim())
-            .map_err(|_| CryptoError::InvalidMaFile("invalid identity_secret base64".to_owned()))?,
-    );
+    let secret = decode_steam_secret_bytes(identity_secret_b64)
+        .map_err(|_| CryptoError::InvalidMaFile("invalid identity_secret base64".to_owned()))?;
     if secret.is_empty() {
         return Err(CryptoError::InvalidMaFile("missing identity_secret".to_owned()));
     }
@@ -359,11 +468,8 @@ pub fn sign_steam_login_approval(
     shared_secret_b64: &str,
     challenge_payload: &[u8],
 ) -> Result<Vec<u8>, CryptoError> {
-    let secret = Zeroizing::new(
-        BASE64_STD
-            .decode(shared_secret_b64.trim())
-            .map_err(|_| CryptoError::InvalidMaFile("invalid shared_secret base64".to_owned()))?,
-    );
+    let secret = decode_steam_secret_bytes(shared_secret_b64)
+        .map_err(|_| CryptoError::InvalidMaFile("invalid shared_secret base64".to_owned()))?;
     if secret.is_empty() {
         return Err(CryptoError::InvalidMaFile("missing shared_secret".to_owned()));
     }
@@ -531,5 +637,37 @@ mod tests {
         assert!(is_encrypted_mafile_payload(monica_enc));
         let sda_enc = BASE64_STD.encode([0xABu8; 32]);
         assert!(is_encrypted_mafile_payload(sda_enc.as_bytes()));
+    }
+
+    #[test]
+    fn handles_slash_and_escaped_variants_in_shared_secret_and_steam_uris() {
+        let raw_b64 = "cnOgv/KdpLoP6Nbh0GMkXkPXALQ=";
+        let expected_bytes = BASE64_STD.decode(raw_b64).unwrap_or_else(|e| panic!("{e}"));
+
+        let json_literal = br#"{"shared_secret":"cnOgv/KdpLoP6Nbh0GMkXkPXALQ=","account_name":"slash_user"}"#;
+        let parsed_lit = parse_steam_mafile(json_literal, None, None).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(parsed_lit.shared_secret, raw_b64);
+
+        let json_escaped = br#"{"shared_secret":"cnOgv\/KdpLoP6Nbh0GMkXkPXALQ=","account_name":"escaped_user"}"#;
+        let parsed_esc = parse_steam_mafile(json_escaped, None, None).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(parsed_esc.shared_secret, raw_b64);
+
+        let decoded_pct = decode_steam_secret_bytes("cnOgv%2FKdpLoP6Nbh0GMkXkPXALQ%3D")
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(decoded_pct.as_slice(), expected_bytes.as_slice());
+
+        let uri_b64 = parse_steam_uri_secret("steam://cnOgv/KdpLoP6Nbh0GMkXkPXALQ=")
+            .unwrap_or_else(|| panic!("expected Some for steam:// base64"));
+        assert_eq!(uri_b64.as_slice(), expected_bytes.as_slice());
+
+        let uri_pct = parse_steam_uri_secret("steam://cnOgv%2FKdpLoP6Nbh0GMkXkPXALQ%3D")
+            .unwrap_or_else(|| panic!("expected Some for steam:// pct"));
+        assert_eq!(uri_pct.as_slice(), expected_bytes.as_slice());
+
+        let otpauth_pct = parse_steam_uri_secret(
+            "otpauth://totp/Steam:u?secret=cnOgv%2FKdpLoP6Nbh0GMkXkPXALQ%3D&issuer=Steam&encoder=steam",
+        )
+        .unwrap_or_else(|| panic!("expected Some for otpauth encoder=steam"));
+        assert_eq!(otpauth_pct.as_slice(), expected_bytes.as_slice());
     }
 }

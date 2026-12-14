@@ -75,9 +75,9 @@
     <string name="settings_switch_vault">Switch / Bind External .kdbx</string>
 
     <string name="settings_section_diagnostics">Diagnostics &amp; About</string>
-    <string name="settings_diagnostics_title">Sanitized Diagnostic Log (%1$d / 524288 B)</string>
-    <string name="settings_preview_log">Preview Log</string>
-    <string name="settings_hide_preview">Hide Preview</string>
+    <string name="settings_diagnostics_title">Sanitized Diagnostic Log (%1$s)</string>
+    <string name="settings_preview_log">Preview</string>
+    <string name="settings_hide_preview">Hide</string>
     <string name="settings_diagnostics_empty">(No diagnostic events recorded)</string>
     <string name="settings_done">Done</string>
     <string name="settings_password_show">Show</string>
@@ -90,8 +90,8 @@
     <string name="settings_autofill_exclude_add">Exclude</string>
     <string name="settings_import_csv_title">Import Passwords from CSV</string>
     <string name="settings_import_csv_action">Import %1$s CSV</string>
-    <string name="settings_export_diagnostics">Export Log File</string>
-    <string name="settings_about_line">Vetra v0.5.0-rc1 · Single-KDBX 4.1 · GPL-3.0-or-later</string>
+    <string name="settings_export_diagnostics">Export</string>
+    <string name="settings_about_line">Vetra v0.5.0-rc2 · Single-KDBX 4.1 · GPL-3.0-or-later</string>
 
     <string name="settings_biometric_system_unenrolled">Hardware ready · Enroll fingerprint/face in Android Settings first</string>
     <string name="settings_biometric_open_system">Set Up in System</string>

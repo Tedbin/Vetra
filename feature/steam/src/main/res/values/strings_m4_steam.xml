@@ -2,10 +2,10 @@
 <resources>
     <string name="steam_bind_action">Bind</string>
     <string name="steam_bind_dialog_title">Bind Steam Guard</string>
-    <string name="steam_bind_mode_mafile">.maFile</string>
+    <string name="steam_bind_mode_mafile">maFile</string>
     <string name="steam_bind_mode_secret">Secret</string>
-    <string name="steam_bind_mode_credentials">Credentials</string>
-    <string name="steam_bind_mode_qr">QR Login</string>
+    <string name="steam_bind_mode_credentials">Login</string>
+    <string name="steam_bind_mode_qr">QR</string>
     <string name="steam_bind_mafile_desc">Import a plaintext or SDA-encrypted .maFile from your device. All keys and attachments are stored in Monica-compatible format.</string>
     <string name="steam_bind_mafile_pick">Choose .maFile…</string>
     <string name="steam_bind_secret_desc">Bind directly using your Steam account name and Base64 shared_secret. Identity secret and revocation code are optional.</string>
@@ -40,4 +40,13 @@
     <string name="steam_recovery_confirm_body">Anyone with your R-code can remove Steam Guard from this account. Make sure nobody is viewing your screen.</string>
     <string name="steam_recovery_confirm_action">Reveal Code</string>
     <string name="steam_recovery_masked">R•••••</string>
+    <string name="steam_sda_decrypt_title">Offline SDA Decryption</string>
+    <string name="steam_sda_decrypt_desc">This .maFile is SDA-encrypted. Select its matching manifest.json and enter your SDA passphrase to decrypt 100% offline.</string>
+    <string name="steam_sda_manifest_optional_hint">This .maFile is encrypted. Enter your passphrase to decrypt 100% offline (manifest.json is optional for Monica format).</string>
+    <string name="steam_sda_pick_manifest">Select manifest.json…</string>
+    <string name="steam_sda_manifest_selected">Manifest: %1$s</string>
+    <string name="steam_sda_decrypt_action">Decrypt &amp; Import</string>
+    <string name="steam_sda_offline_badge">100% Offline</string>
+    <string name="steam_sda_import_success">Imported Steam .maFile: %1$s</string>
+    <string name="steam_sda_import_failed">Failed to decrypt or import Steam .maFile</string>
 </resources>

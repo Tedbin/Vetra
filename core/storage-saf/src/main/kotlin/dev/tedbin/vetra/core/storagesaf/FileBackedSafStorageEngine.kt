@@ -5,15 +5,16 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
-import java.nio.channels.FileChannel
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.util.Properties
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Atomic file-backed implementation of [SafStorageEngine] (Blueprint Section 4.2).
@@ -21,9 +22,8 @@ import java.util.concurrent.ConcurrentHashMap
  * - Process-wide [Mutex] per canonical [baseDir] serializes all WAL/baseline metadata updates
  *   across foreground session code and background WorkManager workers.
  * - Single-slot per-vault WAL persisted via write-temp + fsync + atomic move.
- * - Snapshot GC unconditionally exempts any snapshot referenced by an active WAL
- *   (PENDING_SAF_COMMIT or CONFLICT_PENDING_UNLOCK).
- * - Staging directory is strictly ciphertext-only and swept on startup/lock.
+ * - Rolling disaster-recovery backups (3..7 timestamp-named copies) under `kdbx_backups/`.
+ * - Snapshot GC unconditionally exempts any snapshot referenced by an active WAL.
  */
 class FileBackedSafStorageEngine(
     private val baseDir: File,
@@ -33,12 +33,15 @@ class FileBackedSafStorageEngine(
 
     private val walDir: File get() = File(baseDir, "kdbx_wal").apply { mkdirs() }
     private val snapshotsRootDir: File get() = File(baseDir, "kdbx_snapshots").apply { mkdirs() }
+    private val backupsRootDir: File get() = File(baseDir, "kdbx_backups").apply { mkdirs() }
     private val stagingDir: File get() = File(baseDir, "kdbx_staging").apply { mkdirs() }
 
     private fun baselineFile(): File = File(walDir, "active_vault.properties")
     private fun walFile(vaultId: String): File = File(walDir, "${sanitizeId(vaultId)}.wal.properties")
     private fun vaultSnapshotDir(vaultId: String): File =
         File(snapshotsRootDir, sanitizeId(vaultId)).apply { mkdirs() }
+    private fun vaultBackupDir(vaultId: String): File =
+        File(backupsRootDir, sanitizeId(vaultId)).apply { mkdirs() }
 
     override suspend fun readActiveBaseline(): VaultBaseline? = metadataMutex.withLock {
         readBaselineUnlocked()
@@ -151,8 +154,6 @@ class FileBackedSafStorageEngine(
             }
         }
 
-        // Foreground write-through wrote tx2 while tx1 was uploading!
-        // Advance tx2's expectedBaseSha256 to H1 so uploading tx2 never self-conflicts.
         val advanced = currentWal.copy(
             expectedBaseSha256 = newRemoteSha256,
             expectedEtag = newEtag,
@@ -192,7 +193,6 @@ class FileBackedSafStorageEngine(
         var kept = 0
         for (file in candidates) {
             if (activeWalPath != null && file.absolutePath == activeWalPath) {
-                // Active WAL (PENDING_SAF_COMMIT or CONFLICT_PENDING_UNLOCK) is strictly exempt from GC
                 continue
             }
             if (kept < keepRecentCount) {
@@ -220,6 +220,62 @@ class FileBackedSafStorageEngine(
             if (key !in activeStagingPaths && key !in normalizedExempt) {
                 file.delete()
             }
+        }
+    }
+
+    override suspend fun saveRollingBackup(
+        vaultId: String,
+        sourceFile: File,
+        maxBackups: Int,
+    ): File = metadataMutex.withLock {
+        require(sourceFile.isFile) { "Cannot back up missing file: ${sourceFile.absolutePath}" }
+        val capped = maxBackups.coerceIn(MIN_ROLLING_BACKUP_COUNT, MAX_ROLLING_BACKUP_COUNT)
+        val dir = vaultBackupDir(vaultId)
+        val seq = backupSequence.incrementAndGet()
+        val stamp = "%013d_%06d".format(System.currentTimeMillis(), seq % 1_000_000L)
+        val target = File(dir, "backup_${stamp}_${UUID.randomUUID().toString().take(6)}.kdbx")
+        val tmp = File(dir, "${target.name}.tmp")
+        try {
+            FileInputStream(sourceFile).use { input ->
+                FileOutputStream(tmp).use { fos ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        fos.write(buf, 0, read)
+                    }
+                    fos.flush()
+                    fos.fd.sync()
+                }
+            }
+            moveAtomically(tmp, target)
+            fsyncParentDirectory(dir)
+            pruneRollingBackupsUnlocked(dir, capped)
+            target
+        } catch (t: Throwable) {
+            tmp.delete()
+            throw t
+        }
+    }
+
+    override suspend fun listRollingBackups(vaultId: String): List<File> = metadataMutex.withLock {
+        vaultBackupDir(vaultId)
+            .listFiles { f -> f.isFile && f.name.endsWith(".kdbx") }
+            ?.sortedByDescending { it.name }
+            ?: emptyList()
+    }
+
+    override suspend fun pruneRollingBackups(vaultId: String, maxBackups: Int) = metadataMutex.withLock {
+        val capped = maxBackups.coerceIn(MIN_ROLLING_BACKUP_COUNT, MAX_ROLLING_BACKUP_COUNT)
+        pruneRollingBackupsUnlocked(vaultBackupDir(vaultId), capped)
+    }
+
+    private fun pruneRollingBackupsUnlocked(dir: File, maxBackups: Int) {
+        val backups = dir.listFiles { f -> f.isFile && f.name.endsWith(".kdbx") }
+            ?.sortedByDescending { it.name }
+            ?: return
+        for (idx in maxBackups until backups.size) {
+            backups[idx].delete()
         }
     }
 
@@ -298,20 +354,24 @@ class FileBackedSafStorageEngine(
                 fos.flush()
                 fos.fd.sync()
             }
-            try {
-                Files.move(
-                    tmp.toPath(),
-                    target.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
+            moveAtomically(tmp, target)
             fsyncParentDirectory(target.parentFile)
         } catch (t: Throwable) {
             tmp.delete()
             throw t
+        }
+    }
+
+    private fun moveAtomically(tmp: File, target: File) {
+        try {
+            Files.move(
+                tmp.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }
 
@@ -327,13 +387,14 @@ class FileBackedSafStorageEngine(
         } catch (_: UnsupportedOperationException) {
             // Filesystem does not support directory channel fsync.
         } catch (_: java.nio.file.AccessDeniedException) {
-            // Non-POSIX filesystem (e.g. Windows) disallows opening directory channels.
+            // Non-POSIX filesystem disallows opening directory channels.
         }
     }
 
     private companion object {
         private val dirMutexes = ConcurrentHashMap<String, Mutex>()
         private val activeStagingPaths = ConcurrentHashMap.newKeySet<String>()
+        private val backupSequence = AtomicLong(0L)
 
         private fun normalizePath(file: File): String =
             runCatching { file.canonicalFile.absolutePath }.getOrElse { file.absolutePath }

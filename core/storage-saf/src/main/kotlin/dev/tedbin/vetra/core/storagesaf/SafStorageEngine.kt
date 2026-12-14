@@ -1,5 +1,11 @@
 package dev.tedbin.vetra.core.storagesaf
 
+import java.io.File
+
+const val MIN_ROLLING_BACKUP_COUNT = 3
+const val DEFAULT_ROLLING_BACKUP_COUNT = 5
+const val MAX_ROLLING_BACKUP_COUNT = 7
+
 enum class WalState {
     PENDING_SAF_COMMIT,
     CONFLICT_PENDING_UNLOCK,
@@ -32,6 +38,7 @@ data class SafRemoteMetadata(
     val sha256Hex: String,
     val etag: String? = null,
     val lastModifiedEpochMs: Long? = null,
+    val byteCount: Long? = null,
 )
 
 sealed interface CasCommitOutcome {
@@ -109,4 +116,21 @@ interface SafStorageEngine {
     suspend fun pruneSnapshots(vaultId: String, keepRecentCount: Int = 2)
     suspend fun clearVaultSnapshots(vaultId: String, keepPaths: Set<String> = emptySet())
     suspend fun sweepStagingDirectory(exemptPaths: Set<String> = emptySet())
+
+    /**
+     * Saves a durable, fsynced timestamp-named disaster-recovery copy in the app-private
+     * rolling backup directory and prunes copies older than [maxBackups] (clamped to 3..7).
+     */
+    suspend fun saveRollingBackup(
+        vaultId: String,
+        sourceFile: File,
+        maxBackups: Int = DEFAULT_ROLLING_BACKUP_COUNT,
+    ): File = sourceFile
+
+    suspend fun listRollingBackups(vaultId: String): List<File> = emptyList()
+
+    suspend fun pruneRollingBackups(
+        vaultId: String,
+        maxBackups: Int = DEFAULT_ROLLING_BACKUP_COUNT,
+    ) = Unit
 }

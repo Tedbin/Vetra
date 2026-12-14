@@ -134,6 +134,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
         SecurityCenterTabScreen(
             handle = handle,
             glassState = glassState,
+            onPersistMutation = persistMutation,
             onOpenDedup = { backStack.add(DedupKey) },
             onOpenPasskeyManager = { backStack.add(PasskeyManagerKey) },
             onOpenWalletCards = { backStack.add(WalletCardsKey) },
@@ -212,7 +213,10 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onExportMaFileClick = onExportSteamMaFile,
             onSubmitMaFilePassphrase = onSubmitMaFilePassphrase,
             onDismissMaFilePassphrase = onDismissMaFilePassphrase,
+            onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
+            onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
             onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+            showBackButton = backStack.size > 1,
         )
     }
 

@@ -35,6 +35,7 @@
     <string name="security_metric_old">超期未改</string>
     <string name="security_metric_expiring">已过期或即将过期</string>
     <string name="security_metric_http">不安全 HTTP</string>
+    <string name="security_audit_ignore_http_action">忽略</string>
     <string name="security_metric_no_2fa">缺少两步验证</string>
     <string name="security_action_dedup">去重与合并</string>
     <string name="security_action_passkeys">通行密钥总览</string>

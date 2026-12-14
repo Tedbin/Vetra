@@ -31,6 +31,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import java.util.Locale
+
+const val DIAGNOSTIC_LOG_CAPACITY_BYTES: Int = 524_288
+
+fun formatDiagnosticByteSize(bytes: Int): String {
+    val safe = bytes.coerceAtLeast(0)
+    return when {
+        safe < 1024 -> "$safe B"
+        safe < 1024 * 1024 -> {
+            if (safe % 1024 == 0) "${safe / 1024} KB"
+            else String.format(Locale.US, "%.1f KB", safe / 1024.0)
+        }
+        else -> String.format(Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
+    }
+}
+
+fun formatDiagnosticSizeSummary(
+    usedBytes: Int,
+    capacityBytes: Int = DIAGNOSTIC_LOG_CAPACITY_BYTES,
+): String = "${formatDiagnosticByteSize(usedBytes)} / ${formatDiagnosticByteSize(capacityBytes)}"
 
 @Immutable
 data class SettingsRecentVaultItem(

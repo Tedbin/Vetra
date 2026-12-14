@@ -8,11 +8,11 @@ import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.CsvImportReport
 import dev.tedbin.vetra.core.session.DiagnosticCategory
 import dev.tedbin.vetra.core.session.toZeroizableUtf8Bytes
+import dev.tedbin.vetra.core.storagesaf.SafAtomicWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.util.Arrays
 
 /**
@@ -26,10 +26,13 @@ suspend fun VetraVaultController.exportStandardKdbxToUri(destUri: Uri): Result<U
         runCatching {
             val stagingPath = safStorageEngine.allocateStagingPath("export")
             try {
+                val stagingFile = File(stagingPath)
                 vaultEngine.newCancelToken().use { token ->
                     handle.encodeKdbxToPath(stagingPath, token)
+                    SafAtomicWriter.fsyncFile(stagingFile)
+                    handle.verifyEncodedKdbxFile(stagingPath, token)
                 }
-                copyLocalFileToUri(File(stagingPath), destUri)
+                copyLocalFileToUri(stagingFile, destUri)
                 diagnosticLog.record(DiagnosticCategory.SAF_WAL, "Exported standard KDBX 4.1")
             } finally {
                 safStorageEngine.releaseStagingPath(stagingPath)
@@ -77,9 +80,12 @@ suspend fun VetraVaultController.exportDiagnosticsToUri(destUri: Uri): Result<Un
     withContext(Dispatchers.IO) {
         runCatching {
             val text = diagnosticLog.exportText()
-            val out = appContext.contentResolver.openOutputStream(destUri, "wt")
-                ?: error("Unable to open destination file for diagnostics")
-            out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            SafAtomicWriter.writeBytesToContentResolverAtomically(
+                contentResolver = appContext.contentResolver,
+                uri = destUri,
+                payload = text.toByteArray(Charsets.UTF_8),
+            )
+            Unit
         }
     }
 
@@ -165,9 +171,11 @@ suspend fun VetraVaultController.exportSteamMaFileToUri(entryUuid: String, destU
         val exported = runCatching { handle.exportSteamMafile(entryUuid) }
             .getOrElse { return@withContext Result.failure(it) }
         try {
-            val out = appContext.contentResolver.openOutputStream(destUri, "wt")
-                ?: error("Unable to open destination file")
-            out.use { it.write(exported) }
+            SafAtomicWriter.writeBytesToContentResolverAtomically(
+                contentResolver = appContext.contentResolver,
+                uri = destUri,
+                payload = exported,
+            )
             diagnosticLog.record(DiagnosticCategory.STEAM, "Exported Steam .maFile")
             Result.success(Unit)
         } catch (t: Throwable) {
@@ -178,19 +186,17 @@ suspend fun VetraVaultController.exportSteamMaFileToUri(entryUuid: String, destU
     }
 
 internal fun VetraVaultController.copyLocalFileToUri(src: File, destUri: Uri) {
-    val out = appContext.contentResolver.openOutputStream(destUri, "wt")
-        ?: error("Unable to open destination URI for writing")
-    out.use { output ->
-        FileInputStream(src).use { input ->
-            val buf = ByteArray(64 * 1024)
-            while (true) {
-                val read = input.read(buf)
-                if (read <= 0) break
-                output.write(buf, 0, read)
-            }
-            output.flush()
-        }
-    }
+    val outcome = SafAtomicWriter.writeToContentResolverAtomically(
+        contentResolver = appContext.contentResolver,
+        uri = destUri,
+        sourceFile = src,
+    )
+    SafAtomicWriter.verifyContentResolverReadBack(
+        contentResolver = appContext.contentResolver,
+        uri = destUri,
+        expectedByteCount = outcome.bytesWritten,
+        expectedSha256Hex = outcome.sha256Hex,
+    )
 }
 
 private const val MAX_VERIFY_KEYFILE_BYTES: Int = 10 * 1024 * 1024

@@ -226,35 +226,48 @@ internal fun AuthenticatorTotpCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    VetraForceLtr {
-                        Text(
-                            text = displayCode.ifBlank { "••• •••" },
-                            style = VetraSecretTypography.otpHero,
-                            color = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.primary,
-                        )
-                    }
                     val nextCode = nextSnapshot?.code
                     if (isWarning && !isScreenRecordingActive && !nextCode.isNullOrBlank()) {
                         VetraForceLtr {
                             Text(
                                 text = stringResource(R.string.authenticator_next_code, formatOtpCode(nextCode)),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VetraOtpCountdownRing(remainingSeconds = remaining.coerceAtLeast(0), periodSeconds = period)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VetraForceLtr {
+                        Text(
+                            text = displayCode.ifBlank { "••• •••" },
+                            style = VetraSecretTypography.otpHero.copy(fontFeatureSettings = "tnum"),
+                            color = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VetraOtpCountdownRing(
+                            remainingSeconds = remaining.coerceAtLeast(0),
+                            periodSeconds = period,
+                            size = 28.dp,
+                            strokeWidth = 2.8.dp,
+                        )
                         if (onPinLiveNotification != null) {
-                            PinLiveNotificationButton(isPinnedLiveNotification, onPinLiveNotification)
+                            PinLiveNotificationButton(isPinnedLiveNotification, onPinLiveNotification, 32.dp, 16.dp)
                         }
-                        FilledTonalIconButton(onClick = handleCopy) {
+                        FilledTonalIconButton(onClick = handleCopy, modifier = Modifier.size(34.dp)) {
                             Icon(
                                 imageVector = VetraIcons.Copy,
                                 contentDescription = stringResource(R.string.authenticator_copy_code),
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(17.dp),
                             )
                         }
                     }
@@ -364,9 +377,10 @@ internal fun AuthenticatorTotpTileCard(
             VetraForceLtr {
                 Text(
                     text = displayCode.ifBlank { "••• •••" },
-                    style = VetraSecretTypography.otpInline,
+                    style = VetraSecretTypography.otpInline.copy(fontFeatureSettings = "tnum"),
                     color = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.primary,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
             val tileNextCode = nextSnapshot?.code

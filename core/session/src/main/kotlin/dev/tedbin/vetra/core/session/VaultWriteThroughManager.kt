@@ -5,6 +5,7 @@ import dev.tedbin.vetra.core.model.MergeReport
 import dev.tedbin.vetra.core.model.VaultErrorCode
 import dev.tedbin.vetra.core.model.VaultException
 import dev.tedbin.vetra.core.storagesaf.CasCommitOutcome
+import dev.tedbin.vetra.core.storagesaf.SafAtomicWriter
 import dev.tedbin.vetra.core.storagesaf.SafDocumentGateway
 import dev.tedbin.vetra.core.storagesaf.SafRemoteMetadata
 import dev.tedbin.vetra.core.storagesaf.SafStorageEngine
@@ -51,7 +52,7 @@ sealed interface SwitchVaultDecision {
 /**
  * Coordinates foreground write-through, WAL-first unlock with conflict merge and torn-write
  * CorruptedKdbx recovery, cross-layer atomic rekeyVault, single-vault switch isolation,
- * and cross-app immediate flush mode (Blueprint Section 4.2 & M5-T2).
+ * rolling disaster-recovery backups, and cross-app immediate flush mode.
  */
 class VaultWriteThroughManager(
     private val vaultEngine: VaultEngine,
@@ -69,13 +70,6 @@ class VaultWriteThroughManager(
         immediateFlushEnabled = enabled
     }
 
-    /**
-     * Executes a vault mutation in the foreground under [WriteCoordinator.withLocalWriteLock],
-     * encodes + self-verifies a local ciphertext snapshot, and atomically records the WAL.
-     * When [immediateFlushEnabled] is true, releases `localWriteMutex` first and immediately
-     * flushes to SAF under `safSyncMutex` (preserving global lock order `safSyncMutex -> localWriteMutex`),
-     * falling back to expedited background sync on transient I/O errors.
-     */
     suspend fun <T> commitLocalMutation(
         vaultId: String,
         targetSafUri: String,
@@ -90,7 +84,10 @@ class VaultWriteThroughManager(
 
             val recordedWal = try {
                 handle.encodeKdbxToPath(snapshotPath, cancelToken)
+                val snapshotFile = File(snapshotPath)
+                SafAtomicWriter.fsyncFile(snapshotFile)
                 handle.verifyEncodedKdbxFile(snapshotPath, cancelToken)
+                storageEngine.saveRollingBackup(vaultId, snapshotFile)
                 storageEngine.recordPendingWalFromCurrentState(
                     txId = txId,
                     vaultId = vaultId,
@@ -132,8 +129,10 @@ class VaultWriteThroughManager(
                     ?: wal.copy(state = WalState.CONFLICT_PENDING_UNLOCK)
             }
             val expectedSha = sha256FileHex(snapshotFile)
+            val expectedSize = snapshotFile.length()
             val written = gateway.writeLocalToRemoteAndVerify(wal.snapshotPath, wal.targetSafUri)
-            if (!written.sha256Hex.equals(expectedSha, ignoreCase = true)) {
+            val sizeOk = written.byteCount == null || written.byteCount == expectedSize
+            if (!sizeOk || !written.sha256Hex.equals(expectedSha, ignoreCase = true)) {
                 syncScheduler.enqueueExpeditedSync(vaultId)
                 return@withSafSyncLock wal
             }
@@ -157,9 +156,6 @@ class VaultWriteThroughManager(
         }
     }
 
-    /**
-     * WAL-first unlock (Blueprint Section 4.2).
-     */
     suspend fun unlockVault(
         vaultId: String,
         targetSafUri: String,
@@ -198,7 +194,10 @@ class VaultWriteThroughManager(
                             val mergedSnapshot = storageEngine.allocateSnapshotPath(vaultId, mergedTxId)
                             val newWal = try {
                                 handle.encodeKdbxToPath(mergedSnapshot, cancelToken)
+                                val mergedFile = File(mergedSnapshot)
+                                SafAtomicWriter.fsyncFile(mergedFile)
                                 handle.verifyEncodedKdbxFile(mergedSnapshot, cancelToken)
+                                storageEngine.saveRollingBackup(vaultId, mergedFile)
                                 val record = WalRecord(
                                     txId = mergedTxId,
                                     vaultId = vaultId,
@@ -267,9 +266,6 @@ class VaultWriteThroughManager(
         }
     }
 
-    /**
-     * One-click recovery when remote SAF file suffered a torn write (`CorruptedKdbx`).
-     */
     suspend fun overwriteCorruptedRemoteWithWal(
         vaultId: String,
     ): SafRemoteMetadata = writeCoordinator.withSafSyncLock {
@@ -279,10 +275,13 @@ class VaultWriteThroughManager(
         if (!snapshotFile.isFile) {
             throw VaultException(VaultErrorCode.IoFailure, "WAL snapshot missing")
         }
+        storageEngine.saveRollingBackup(vaultId, snapshotFile)
         val expectedSha = sha256FileHex(snapshotFile)
+        val expectedSize = snapshotFile.length()
         val written = gateway.writeLocalToRemoteAndVerify(wal.snapshotPath, wal.targetSafUri)
-        if (!written.sha256Hex.equals(expectedSha, ignoreCase = true)) {
-            throw VaultException(VaultErrorCode.IoFailure, "Read-back SHA-256 mismatch during WAL recovery")
+        val sizeOk = written.byteCount == null || written.byteCount == expectedSize
+        if (!sizeOk || !written.sha256Hex.equals(expectedSha, ignoreCase = true)) {
+            throw VaultException(VaultErrorCode.IoFailure, "Read-back integrity mismatch during WAL recovery")
         }
         when (
             storageEngine.casCommitWalSuccess(
@@ -300,9 +299,6 @@ class VaultWriteThroughManager(
         written
     }
 
-    /**
-     * Cross-layer atomic rekey_vault transaction (`safSyncMutex -> localWriteMutex -> kdfMutex`).
-     */
     suspend fun rekeyVault(
         vaultId: String,
         targetSafUri: String,
@@ -342,6 +338,8 @@ class VaultWriteThroughManager(
                             kdfPreset = kdfPreset,
                             cancelToken = cancelToken,
                         )
+                        val newSnapshotFile = File(newSnapshotPath)
+                        SafAtomicWriter.fsyncFile(newSnapshotFile)
                         val verified = vaultEngine.verifyKdbxPasswordFromPath(
                             ciphertextKdbxPath = newSnapshotPath,
                             passwordUtf8 = newPasswordUtf8,
@@ -354,11 +352,14 @@ class VaultWriteThroughManager(
                                 "Rekey snapshot self-verification failed before remote write",
                             )
                         }
+                        storageEngine.saveRollingBackup(vaultId, newSnapshotFile)
 
-                        val expectedSha = sha256FileHex(File(newSnapshotPath))
+                        val expectedSha = sha256FileHex(newSnapshotFile)
+                        val expectedSize = newSnapshotFile.length()
                         val written = gateway.writeLocalToRemoteAndVerify(newSnapshotPath, targetSafUri)
-                        if (!written.sha256Hex.equals(expectedSha, ignoreCase = true)) {
-                            throw VaultException(VaultErrorCode.IoFailure, "Rekey read-back SHA-256 mismatch")
+                        val sizeOk = written.byteCount == null || written.byteCount == expectedSize
+                        if (!sizeOk || !written.sha256Hex.equals(expectedSha, ignoreCase = true)) {
+                            throw VaultException(VaultErrorCode.IoFailure, "Rekey read-back integrity mismatch")
                         }
 
                         handle.commitRekeyInMemory()
@@ -412,6 +413,7 @@ class VaultWriteThroughManager(
         val exportStaging = storageEngine.allocateStagingPath("export_kdbx")
         try {
             handle.encodeKdbxToPath(exportStaging, cancelToken)
+            SafAtomicWriter.fsyncFile(File(exportStaging))
             handle.verifyEncodedKdbxFile(exportStaging, cancelToken)
             gateway.writeLocalToRemoteAndVerify(exportStaging, destinationSafUri)
         } finally {

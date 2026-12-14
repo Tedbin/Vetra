@@ -1,5 +1,5 @@
 use base64::{engine::general_purpose as base64_engine, Engine as _};
-use chrono::NaiveDateTime;
+use chrono::{DateTime, NaiveDateTime};
 use serde::{Deserialize, Serialize, Serializer};
 
 /// In KDBX4, timestamps are stored as seconds, Base64 encoded, since 0001-01-01 00:00:00.
@@ -56,6 +56,24 @@ impl From<NaiveDateTime> for Timestamp {
     }
 }
 
+fn decode_kdbx4_binary_timestamp(raw_value: i64) -> Option<NaiveDateTime> {
+    // Some third-party KDBX4 writers erroneously store Unix epoch milliseconds (2000..2100)
+    // or Unix epoch seconds (2000..2100) instead of seconds since 0001-01-01.
+    const UNIX_SEC_2000: i64 = 946_684_800;
+    const UNIX_SEC_2100: i64 = 4_102_444_800;
+    const UNIX_MS_2000: i64 = UNIX_SEC_2000 * 1_000;
+    const UNIX_MS_2100: i64 = UNIX_SEC_2100 * 1_000;
+
+    if (UNIX_MS_2000..=UNIX_MS_2100).contains(&raw_value) {
+        return DateTime::from_timestamp_millis(raw_value).map(|dt| dt.naive_utc());
+    }
+    if (UNIX_SEC_2000..=UNIX_SEC_2100).contains(&raw_value) {
+        return DateTime::from_timestamp(raw_value, 0).map(|dt| dt.naive_utc());
+    }
+    let delta = chrono::Duration::try_seconds(raw_value)?;
+    get_epoch_baseline().checked_add_signed(delta)
+}
+
 impl<'de> Deserialize<'de> for Timestamp {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -76,29 +94,30 @@ impl<'de> Deserialize<'de> for Timestamp {
             return Ok(Timestamp::new_iso8601(dt.naive_utc()));
         }
 
-        match chrono::NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%SZ") {
-            Ok(ndt) => Ok(Timestamp::new_iso8601(ndt)),
-
-            // If we don't have a valid ISO 8601 string, assume we have found a Base64 encoded int.
-            _ => {
-                let v = base64_engine::STANDARD
-                    .decode(trimmed)
-                    .map_err(serde::de::Error::custom)?;
-
-                // Cast the decoded base64 Vec into the array expected by i64::from_le_bytes
-                let mut a: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
-                if v.len() < a.len() {
-                    return Err(serde::de::Error::custom(
-                        "timestamp: the base64 value is shorter than 8 bytes",
-                    ));
-                }
-                #[allow(clippy::indexing_slicing)] // checked above: at least 8 bytes
-                a.copy_from_slice(&v[0..8]);
-                let ndt = get_epoch_baseline() + chrono::Duration::seconds(i64::from_le_bytes(a));
-
-                Ok(Timestamp::new_base64(ndt))
-            }
+        if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%SZ")
+            .or_else(|_| chrono::NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S"))
+        {
+            return Ok(Timestamp::new_iso8601(ndt));
         }
+
+        // If we don't have a valid ISO 8601 string, assume we have found a Base64 encoded int.
+        let v = base64_engine::STANDARD
+            .decode(trimmed)
+            .map_err(serde::de::Error::custom)?;
+
+        // Cast the decoded base64 Vec into the array expected by i64::from_le_bytes
+        let mut a: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+        if v.len() < a.len() {
+            return Err(serde::de::Error::custom(
+                "timestamp: the base64 value is shorter than 8 bytes",
+            ));
+        }
+        #[allow(clippy::indexing_slicing)] // checked above: at least 8 bytes
+        a.copy_from_slice(&v[0..8]);
+        let ndt = decode_kdbx4_binary_timestamp(i64::from_le_bytes(a))
+            .ok_or_else(|| serde::de::Error::custom("timestamp: out-of-range binary value"))?;
+
+        Ok(Timestamp::new_base64(ndt))
     }
 }
 
@@ -246,5 +265,26 @@ mod tests {
         assert_eq!(ts_cst.time, expected);
         assert!(matches!(ts_utc.mode, TimestampMode::Iso8601));
         assert!(matches!(ts_cst.mode, TimestampMode::Iso8601));
+    }
+
+    #[test]
+    fn test_roundtrip_base64_2026_and_unix_epoch_fallback() {
+        let dt_2026 = chrono::NaiveDate::from_ymd_opt(2026, 12, 13)
+            .unwrap()
+            .and_hms_opt(9, 30, 0)
+            .unwrap();
+        let ts = Timestamp::new_base64(dt_2026);
+        let xml = quick_xml::se::to_string(&Test(ts)).unwrap();
+        let parsed: Test<Timestamp> = quick_xml::de::from_str(&xml).unwrap();
+        assert_eq!(parsed.0.time, dt_2026);
+
+        let unix_sec_2026 = dt_2026.and_utc().timestamp();
+        let b64_unix_sec = base64_engine::STANDARD.encode(unix_sec_2026.to_le_bytes());
+        let parsed_sec: Timestamp = quick_xml::de::from_str(&b64_unix_sec).unwrap();
+        assert_eq!(parsed_sec.time, dt_2026);
+
+        let b64_unix_ms = base64_engine::STANDARD.encode((unix_sec_2026 * 1_000).to_le_bytes());
+        let parsed_ms: Timestamp = quick_xml::de::from_str(&b64_unix_ms).unwrap();
+        assert_eq!(parsed_ms.time, dt_2026);
     }
 }

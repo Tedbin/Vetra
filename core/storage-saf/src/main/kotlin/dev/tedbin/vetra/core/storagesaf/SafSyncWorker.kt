@@ -17,7 +17,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -28,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap
  * session coordinators (`WriteCoordinator.withSafSyncLock`).
  *
  * Ensures background SAF uploads and foreground `rekeyVault` / recovery operations never
- * interleave `"wt"` writes to the same SAF document URI.
+ * interleave writes to the same SAF document URI.
  */
 object SafSyncRuntime {
     private val sharedSafSyncMutex = Mutex()
@@ -81,7 +80,9 @@ object SafSyncRuntime {
 }
 
 /**
- * Android ContentResolver-backed [SafDocumentGateway] using pure 64 KiB streaming I/O.
+ * Android ContentResolver-backed [SafDocumentGateway] using pure 64 KiB streaming I/O,
+ * `"rwt"`-first anti-truncation writes with `"wt"` + `FileChannel.truncate()` fallback,
+ * and post-write byte-count + SHA-256 read-back verification.
  */
 class AndroidSafDocumentGateway(
     private val contentResolver: ContentResolver,
@@ -90,8 +91,13 @@ class AndroidSafDocumentGateway(
     override suspend fun inspectRemote(safUri: String): SafRemoteMetadata = withContext(Dispatchers.IO) {
         val uri = Uri.parse(safUri)
         val lastMod = queryLastModified(uri)
-        val sha = streamSha256(uri)
-        SafRemoteMetadata(sha256Hex = sha, etag = null, lastModifiedEpochMs = lastMod)
+        val (sha, byteCount) = SafAtomicWriter.streamDigestAndSize(contentResolver, uri)
+        SafRemoteMetadata(
+            sha256Hex = sha,
+            etag = null,
+            lastModifiedEpochMs = lastMod,
+            byteCount = byteCount,
+        )
     }
 
     override suspend fun copyRemoteToLocal(
@@ -102,6 +108,7 @@ class AndroidSafDocumentGateway(
         val lastMod = queryLastModified(uri)
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(64 * 1024)
+        var totalBytes = 0L
         val destFile = File(destinationPath)
         destFile.parentFile?.mkdirs()
 
@@ -114,13 +121,19 @@ class AndroidSafDocumentGateway(
                     if (read <= 0) break
                     digest.update(buffer, 0, read)
                     out.write(buffer, 0, read)
+                    totalBytes += read
                 }
                 out.flush()
                 out.fd.sync()
             }
         }
         val sha = digest.digest().joinToString("") { "%02x".format(it) }
-        SafRemoteMetadata(sha256Hex = sha, etag = null, lastModifiedEpochMs = lastMod)
+        SafRemoteMetadata(
+            sha256Hex = sha,
+            etag = null,
+            lastModifiedEpochMs = lastMod,
+            byteCount = totalBytes,
+        )
     }
 
     override suspend fun writeLocalToRemoteAndVerify(
@@ -129,35 +142,18 @@ class AndroidSafDocumentGateway(
     ): SafRemoteMetadata = withContext(Dispatchers.IO) {
         val uri = Uri.parse(safUri)
         val sourceFile = File(localSnapshotPath)
-        val buffer = ByteArray(64 * 1024)
-        val out = contentResolver.openOutputStream(uri, "wt")
-            ?: throw FileNotFoundException("Unable to open SAF output stream: $safUri")
-        out.use { stream ->
-            FileInputStream(sourceFile).use { input ->
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read <= 0) break
-                    stream.write(buffer, 0, read)
-                }
-            }
-            stream.flush()
-        }
-        inspectRemote(safUri)
-    }
-
-    private fun streamSha256(uri: Uri): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(64 * 1024)
-        val input = contentResolver.openInputStream(uri)
-            ?: throw FileNotFoundException("Unable to open SAF input stream: $uri")
-        input.use { stream ->
-            while (true) {
-                val read = stream.read(buffer)
-                if (read <= 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        val outcome = SafAtomicWriter.writeToContentResolverAtomically(
+            contentResolver = contentResolver,
+            uri = uri,
+            sourceFile = sourceFile,
+        )
+        val remoteAfter = inspectRemote(safUri)
+        SafAtomicWriter.verifyReadBack(
+            expectedByteCount = outcome.bytesWritten,
+            expectedSha256Hex = outcome.sha256Hex,
+            actual = remoteAfter,
+        )
+        remoteAfter
     }
 
     private fun queryLastModified(uri: Uri): Long? = runCatching {
@@ -217,22 +213,22 @@ class SafSyncWorker(
         return SafSyncRuntime.withSafSyncLock {
             SafSyncRuntime.onWorkerStarted(vaultId)
             try {
-            val storage = SafSyncRuntime.storageEngineOverride
-                ?: FileBackedSafStorageEngine(applicationContext.filesDir)
-            val gateway = SafSyncRuntime.gatewayOverride
-                ?: AndroidSafDocumentGateway(applicationContext.contentResolver)
-            val coordinator = SafUploadCoordinator(storage, gateway)
+                val storage = SafSyncRuntime.storageEngineOverride
+                    ?: FileBackedSafStorageEngine(applicationContext.filesDir)
+                val gateway = SafSyncRuntime.gatewayOverride
+                    ?: AndroidSafDocumentGateway(applicationContext.contentResolver)
+                val coordinator = SafUploadCoordinator(storage, gateway)
 
-            val result = coordinator.uploadPendingWal(vaultId)
-            SafSyncRuntime.eventListener?.onSyncResult(vaultId, result)
-            when (result) {
-                is SafSyncResult.NothingToSync,
-                is SafSyncResult.Synced,
-                is SafSyncResult.ConflictPendingUnlock,
-                is SafSyncResult.PermissionLost,
-                -> Result.success()
-                is SafSyncResult.RetryableFailure -> Result.retry()
-            }
+                val result = coordinator.uploadPendingWal(vaultId)
+                SafSyncRuntime.eventListener?.onSyncResult(vaultId, result)
+                when (result) {
+                    is SafSyncResult.NothingToSync,
+                    is SafSyncResult.Synced,
+                    is SafSyncResult.ConflictPendingUnlock,
+                    is SafSyncResult.PermissionLost,
+                    -> Result.success()
+                    is SafSyncResult.RetryableFailure -> Result.retry()
+                }
             } finally {
                 SafSyncRuntime.onWorkerFinished(vaultId)
             }

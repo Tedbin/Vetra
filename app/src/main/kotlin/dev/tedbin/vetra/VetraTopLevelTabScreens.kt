@@ -323,8 +323,10 @@ internal fun AuthenticatorTabScreen(
                         icon = VetraIcons.Authenticator,
                         title = stringResource(R.string.authenticator_empty_title),
                         subtitle = stringResource(R.string.authenticator_empty),
-                        actionLabel = stringResource(R.string.authenticator_import_qr),
-                        onActionClick = { qrStatus = null; qrError = null; showQrSheet = true },
+                        actionLabel = stringResource(if (filter == "STEAM") R.string.authenticator_open_steam_guard else R.string.authenticator_import_qr),
+                        onActionClick = {
+                            if (filter == "STEAM") onOpenSteamGuard() else { qrStatus = null; qrError = null; showQrSheet = true }
+                        },
                     )
                 } else if (twoColumn) {
                     LazyColumn(modifier = Modifier.weight(1f)) {
@@ -335,7 +337,7 @@ internal fun AuthenticatorTabScreen(
                                 nextSnapshots = nextOtpByUuid,
                                 isScreenRecordingActive = isScreenRecordingActive,
                                 pinnedEntryId = pinnedLiveEntryId,
-                                onCardClick = { entry -> onOpenEntry(entry.uuid) },
+                                onCardClick = { entry -> if (entry.kind == EntryKind.SteamGuard) onOpenSteamGuard() else onOpenEntry(entry.uuid) },
                                 onCopyResolved = ::handleResolvedCopy,
                                 onPinLiveNotification = ::handleTogglePin,
                             )
@@ -348,7 +350,9 @@ internal fun AuthenticatorTabScreen(
                             val snap = otpByUuid[entry.uuid]
                             val nextSnap = nextOtpByUuid[entry.uuid]
                             val copyNow = {
-                                handleResolvedCopy(entry, resolveCopyableOtpCode(snap?.code.orEmpty(), nextSnap?.code, snap?.remainingSec ?: 0))
+                                val resolved = resolveCopyableOtpCode(snap?.code.orEmpty(), nextSnap?.code, snap?.remainingSec ?: 0)
+                                if (resolved.code.isNotBlank()) handleResolvedCopy(entry, resolved)
+                                else if (entry.kind == EntryKind.SteamGuard) onOpenSteamGuard()
                             }
                             AuthenticatorTotpCard(
                                 index = idx,

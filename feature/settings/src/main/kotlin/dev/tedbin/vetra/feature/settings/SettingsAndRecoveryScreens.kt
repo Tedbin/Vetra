@@ -45,6 +45,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraCatppuccinFlavor
@@ -195,6 +196,8 @@ fun SettingsScreen(
     var showAutofillRulesSheet by remember { mutableStateOf(false) }
     var showCsvImportSheet by remember { mutableStateOf(false) }
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
+    var showDiagnosticPreview by remember { mutableStateOf(false) }
+    val diagnosticSizeLabel = remember(state.diagnosticSizeBytes) { formatDiagnosticSizeSummary(state.diagnosticSizeBytes) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val clearedMsg = stringResource(R.string.settings_diagnostics_cleared)
@@ -242,7 +245,7 @@ fun SettingsScreen(
         SettingsSearchEntry("switch_vault", stringResource(R.string.settings_switch_vault), stringResource(R.string.settings_switch_vault_desc), listOf("vault", "switch", "切换", "密码库"), VetraIcons.Folder, onSwitchVaultFile),
         SettingsSearchEntry("csv_import", stringResource(R.string.settings_csv_import_title), stringResource(R.string.settings_csv_import_sheet_desc), listOf("csv", "import", "导入"), VetraActionIcons.Upload) { if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) showCsvImportSheet = true },
         SettingsSearchEntry("onboarding", stringResource(R.string.m5_t4_settings_rerun_onboarding_title), stringResource(R.string.m5_t4_settings_rerun_onboarding_desc), listOf("onboarding", "wizard", "preset", "向导", "初始化", "预设"), VetraExtraIcons.AutoAwesome, onRerunOnboarding),
-        SettingsSearchEntry("diagnostics", stringResource(R.string.settings_diagnostics_title, state.diagnosticSizeBytes), stringResource(R.string.settings_about_line), listOf("log", "bug", "diagnostic", "日志", "诊断"), VetraActionIcons.BugReport) { showDiagnosticsSheet = true },
+        SettingsSearchEntry("diagnostics", stringResource(R.string.settings_diagnostics_title, diagnosticSizeLabel), stringResource(R.string.settings_about_line), listOf("log", "bug", "diagnostic", "日志", "诊断"), VetraActionIcons.BugReport) { showDiagnosticsSheet = true },
     )
     val filteredSearch = remember(searchIndex, searchQuery) { filterSettingsSearchEntries(searchIndex, searchQuery) }
 
@@ -332,7 +335,7 @@ fun SettingsScreen(
 
                     VetraSectionHeader(stringResource(R.string.settings_section_diagnostics))
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        VetraSegmentedCard(0, 2, onClick = { showDiagnosticsSheet = true }) { VetraSettingsActionRow(VetraActionIcons.BugReport, stringResource(R.string.settings_diagnostics_title, state.diagnosticSizeBytes), stringResource(R.string.settings_about_line)) }
+                        VetraSegmentedCard(0, 2, onClick = { showDiagnosticsSheet = true }) { VetraSettingsActionRow(VetraActionIcons.BugReport, stringResource(R.string.settings_diagnostics_title, diagnosticSizeLabel), stringResource(R.string.settings_about_line)) }
                         VetraSegmentedCard(1, 2, onClick = onRerunOnboarding) { VetraSettingsActionRow(VetraExtraIcons.AutoAwesome, stringResource(R.string.m5_t4_settings_rerun_onboarding_title), stringResource(R.string.m5_t4_settings_rerun_onboarding_desc)) }
                     }
                 }
@@ -368,12 +371,21 @@ fun SettingsScreen(
     if (showDiagnosticsSheet) {
         VetraSheet(onDismissRequest = { showDiagnosticsSheet = false }) {
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.settings_diagnostics_title, state.diagnosticSizeBytes), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-                FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = onExportDiagnosticLog) { Text(stringResource(R.string.settings_export_diagnostics)) }
-                    OutlinedButton(onClick = { onClearDiagnosticLog(); scope.launch { snackbarHostState.showSnackbar(clearedMsg) } }) { Text(stringResource(R.string.settings_clear)) }
+                Text(stringResource(R.string.settings_diagnostics_title, diagnosticSizeLabel), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showDiagnosticPreview = !showDiagnosticPreview }, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(if (showDiagnosticPreview) R.string.settings_hide_preview else R.string.settings_preview_log), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(onClick = onExportDiagnosticLog, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.settings_export_diagnostics), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(onClick = { onClearDiagnosticLog(); scope.launch { snackbarHostState.showSnackbar(clearedMsg) } }, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.settings_clear), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                Text(state.diagnosticPreviewText.ifBlank { stringResource(R.string.settings_diagnostics_empty) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (showDiagnosticPreview) {
+                    Text(state.diagnosticPreviewText.ifBlank { stringResource(R.string.settings_diagnostics_empty) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Spacer(modifier = Modifier.height(12.dp))
             }
         }
