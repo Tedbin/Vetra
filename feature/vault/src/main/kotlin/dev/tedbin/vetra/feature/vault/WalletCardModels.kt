@@ -1,15 +1,10 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraCardExpiryStatus
+import dev.tedbin.vetra.core.designsystem.VetraExpiryPill
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
@@ -44,6 +39,12 @@ data class WalletExpiryAlert(
     val kind: EntryKind,
     val expiryInfo: CardExpiryInfo,
 )
+
+fun WalletExpiryStatus.toVetraCardExpiryStatus(): VetraCardExpiryStatus = when (this) {
+    WalletExpiryStatus.VALID -> VetraCardExpiryStatus.VALID
+    WalletExpiryStatus.EXPIRING_SOON -> VetraCardExpiryStatus.EXPIRING_SOON
+    WalletExpiryStatus.EXPIRED -> VetraCardExpiryStatus.EXPIRED
+}
 
 fun classifyWalletCardCategory(entry: EntrySummary): WalletCardCategory {
     val tags = entry.tags.map { it.trim().lowercase(Locale.ROOT) }
@@ -138,7 +139,19 @@ internal fun extractMaskedLastFour(detail: EntryDetail): String {
         val digits = candidate.filter { it.isDigit() }
         digits.takeIf { it.length >= 4 }?.takeLast(4)
     }
-    return if (explicit != null) "•••• $explicit" else "•••• ••••"
+    return if (explicit != null) "•••• •••• •••• $explicit" else "•••• •••• •••• ••••"
+}
+
+internal fun extractMaskedDocLastFour(detail: EntryDetail): String {
+    val explicit = listOf(
+        detail.plainField("DocLast4"),
+        detail.plainField("Last4"),
+        detail.summary.subtitle,
+    ).firstNotNullOfOrNull { candidate ->
+        val alnum = candidate.filter { it.isLetterOrDigit() }
+        alnum.takeIf { it.length >= 4 }?.takeLast(4)
+    }
+    return if (explicit != null) "•••• •••• $explicit" else "•••• ••••"
 }
 
 @Composable
@@ -146,30 +159,17 @@ internal fun CardExpiryStatusBadge(
     expiryInfo: CardExpiryInfo,
     modifier: Modifier = Modifier,
 ) {
-    val (bg, fg, label) = when (expiryInfo.status) {
-        WalletExpiryStatus.EXPIRED -> Triple(
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer,
-            stringResource(R.string.expiry_badge_expired),
+    val label = when (expiryInfo.status) {
+        WalletExpiryStatus.EXPIRED -> stringResource(R.string.expiry_badge_expired)
+        WalletExpiryStatus.EXPIRING_SOON -> stringResource(
+            R.string.expiry_badge_expiring_soon,
+            expiryInfo.daysRemaining.coerceAtLeast(0L),
         )
-        WalletExpiryStatus.EXPIRING_SOON -> Triple(
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer,
-            stringResource(R.string.expiry_badge_expiring_soon, expiryInfo.daysRemaining.coerceAtLeast(0L)),
-        )
-        WalletExpiryStatus.VALID -> Triple(
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer,
-            stringResource(R.string.expiry_badge_valid),
-        )
+        WalletExpiryStatus.VALID -> stringResource(R.string.expiry_badge_valid)
     }
-    Surface(shape = RoundedCornerShape(999.dp), color = bg, modifier = modifier) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = fg,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
-    }
+    VetraExpiryPill(
+        status = expiryInfo.status.toVetraCardExpiryStatus(),
+        label = label,
+        modifier = modifier,
+    )
 }

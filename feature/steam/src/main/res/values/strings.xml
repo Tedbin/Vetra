@@ -31,4 +31,7 @@
     <string name="steam_guard_badge">Steam Guard Mobile</string>
     <string name="steam_header_badge">STEAM GUARD MOBILE AUTHENTICATOR</string>
     <string name="steam_confirmation_badge">Pending</string>
+    <string name="steam_screen_recording_banner">Screen recording detected; Steam codes hidden</string>
+    <string name="steam_masked_code_desc">Steam Guard code hidden while screen recording</string>
+    <string name="steam_masked_recovery_desc">Recovery code hidden while screen recording</string>
 </resources>

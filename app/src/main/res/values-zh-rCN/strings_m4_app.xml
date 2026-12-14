@@ -6,4 +6,6 @@
     <string name="security_wallet_expiry_days_left">剩余 %1$d 天</string>
     <string name="security_action_wallet_cards">卡包</string>
     <string name="security_action_secure_notes">安全笔记</string>
+    <string name="security_quick_actions_title">安全与资产快捷入口</string>
+    <string name="security_risk_clear">无风险</string>
 </resources>

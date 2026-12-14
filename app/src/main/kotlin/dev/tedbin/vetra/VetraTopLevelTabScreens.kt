@@ -4,27 +4,21 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,10 +34,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
@@ -59,8 +54,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Unified Authenticator & Passkey management tab with M5 1-col/2-col tile toggle,
- * <5s next-cycle code copy, anti-overlap haptic guard, and live notification pinning.
+ * Unified Authenticator & Passkey management tab with M3E connected cards, 1-col/2-col tile toggle,
+ * <5s next-cycle code copy, anti-overlap haptic guard, screen-recording shield, and live notification pinning.
  */
 @Composable
 internal fun AuthenticatorTabScreen(
@@ -109,6 +104,7 @@ internal fun AuthenticatorTabScreen(
     val isReadOnly = remember(handle) { runCatching { handle.isReadOnlyLegacyKdbx3() }.getOrDefault(false) }
 
     fun handleResolvedCopy(entry: EntrySummary, resolution: CopyableOtpResolution) {
+        if (isScreenRecordingActive) return
         if (resolution.code.isBlank()) {
             onOpenEntry(entry.uuid)
             return
@@ -255,25 +251,30 @@ internal fun AuthenticatorTabScreen(
                 clearSearchContentDescription = stringResource(R.string.authenticator_clear_search),
                 actions = {
                     if (activeSegment == 0) {
-                        IconButton(onClick = { onToggleTwoColumn(!twoColumn) }) {
+                        IconButton(onClick = { haptics.segmentTick(); onToggleTwoColumn(!twoColumn) }) {
                             Icon(
                                 imageVector = if (twoColumn) VetraExtraIcons.Sort else VetraActionIcons.Badge,
                                 contentDescription = stringResource(if (twoColumn) R.string.authenticator_layout_list else R.string.authenticator_layout_tiles),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
-                        IconButton(onClick = { qrStatus = null; qrError = null; showQrSheet = true }) {
+                        IconButton(onClick = { haptics.segmentTick(); qrStatus = null; qrError = null; showQrSheet = true }) {
                             Icon(VetraIcons.QrCode, stringResource(R.string.authenticator_import_qr), modifier = Modifier.size(20.dp))
                         }
-                        IconButton(onClick = onOpenSteamGuard) {
+                        IconButton(onClick = { haptics.segmentTick(); onOpenSteamGuard() }) {
                             Icon(VetraIcons.Key, stringResource(R.string.authenticator_open_steam_guard), modifier = Modifier.size(20.dp))
                         }
                     } else {
-                        IconButton(onClick = onOpenCredentialProviderSettings) {
+                        IconButton(onClick = { haptics.segmentTick(); onOpenCredentialProviderSettings() }) {
                             Icon(VetraActionIcons.Tune, stringResource(R.string.authenticator_passkey_open_settings), modifier = Modifier.size(20.dp))
                         }
                     }
                 },
+            )
+
+            VetraScreenRecordingBanner(
+                visible = isScreenRecordingActive,
+                message = stringResource(R.string.authenticator_screen_recording_banner),
             )
 
             AuthenticatorSegmentSelector(activeSegment, entries.size, passkeys.size) { activeSegment = it }
@@ -305,25 +306,12 @@ internal fun AuthenticatorTabScreen(
                     modifier = Modifier.weight(1f),
                 )
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(
-                        Triple("ALL", R.string.authenticator_filter_all, entries.size),
-                        Triple("TOTP", R.string.authenticator_filter_totp, totpCount),
-                        Triple("STEAM", R.string.authenticator_filter_steam, steamCount),
-                    ).forEach { (key, resId, count) ->
-                        FilterChip(selected = filter == key, onClick = { filter = key }, label = { Text("${stringResource(resId)} · $count") })
-                    }
-                }
+                AuthenticatorFilterRow(filter, entries.size, totpCount, steamCount) { filter = it }
 
                 if (filteredEntries.isEmpty()) {
-                    VetraEmptyStateCard(
-                        icon = VetraIcons.Authenticator,
-                        title = stringResource(R.string.authenticator_empty_title),
-                        subtitle = stringResource(R.string.authenticator_empty),
-                        actionLabel = stringResource(if (filter == "STEAM") R.string.authenticator_open_steam_guard else R.string.authenticator_import_qr),
+                    AuthenticatorEmptyStateCard(
+                        isSearchActive = normalizedQuery.isNotEmpty(),
+                        isSteamFilter = filter == "STEAM",
                         onActionClick = {
                             if (filter == "STEAM") onOpenSteamGuard() else { qrStatus = null; qrError = null; showQrSheet = true }
                         },
@@ -345,7 +333,10 @@ internal fun AuthenticatorTabScreen(
                         item { Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp)) }
                     }
                 } else {
-                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+                    ) {
                         itemsIndexed(filteredEntries, key = { _, item -> item.uuid }) { idx, entry ->
                             val snap = otpByUuid[entry.uuid]
                             val nextSnap = nextOtpByUuid[entry.uuid]

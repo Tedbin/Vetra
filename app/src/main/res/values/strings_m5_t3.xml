@@ -8,4 +8,6 @@
     <string name="authenticator_live_notification_channel_name">Live 2FA Code</string>
     <string name="authenticator_live_notification_channel_desc">Shows a pinned verification code and countdown in the notification bar</string>
     <string name="authenticator_live_notification_text">%1$s · %2$ds left</string>
+    <string name="authenticator_screen_recording_banner">Screen recording detected; verification codes hidden</string>
+    <string name="authenticator_masked_code_desc">Verification code hidden while screen recording</string>
 </resources>

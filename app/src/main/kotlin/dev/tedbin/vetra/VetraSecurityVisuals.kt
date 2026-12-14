@@ -1,22 +1,17 @@
 package dev.tedbin.vetra
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,17 +22,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
+import dev.tedbin.vetra.core.designsystem.LocalVetraOledPureBlack
+import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.EntryDetail
@@ -79,6 +77,64 @@ internal fun buildIgnoreHttpEntryDraft(detail: EntryDetail): EntryDraft {
     )
 }
 
+internal data class SecurityRiskTileItem(
+    val metricIndex: Int,
+    val label: String,
+    val count: Int,
+    val accentColor: Color,
+)
+
+/**
+ * 2-column x 3-row M3E connected tile grid for the 6 security risk categories.
+ * Zero-risk tiles recede to low-saturation healthy green; active-risk tiles highlight
+ * with semantic borders and `>= 48dp` touch targets.
+ */
+@Composable
+internal fun SecurityRiskTileGrid(
+    tiles: List<SecurityRiskTileItem>,
+    selectedMetricIndex: Int?,
+    onSelectMetric: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val rows = tiles.chunked(2)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+    ) {
+        rows.forEachIndexed { rowIdx, rowItems ->
+            val isFirstRow = rowIdx == 0
+            val isLastRow = rowIdx == rows.lastIndex
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+            ) {
+                rowItems.forEachIndexed { colIdx, item ->
+                    val outer = VetraM3eTokens.ConnectedCardOuterRadius
+                    val inner = VetraM3eTokens.ConnectedCardInnerRadius
+                    val shape = RoundedCornerShape(
+                        topStart = if (isFirstRow && colIdx == 0) outer else inner,
+                        topEnd = if (isFirstRow && colIdx == 1) outer else inner,
+                        bottomStart = if (isLastRow && colIdx == 0) outer else inner,
+                        bottomEnd = if (isLastRow && colIdx == 1) outer else inner,
+                    )
+                    SecurityStatTile(
+                        label = item.label,
+                        count = item.count,
+                        accentColor = item.accentColor,
+                        isSelected = selectedMetricIndex == item.metricIndex && item.count > 0,
+                        shape = shape,
+                        onClick = { onSelectMetric(item.metricIndex) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (rowItems.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun SecurityStatTile(
     label: String,
@@ -86,107 +142,76 @@ internal fun SecurityStatTile(
     accentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isSelected: Boolean = false,
+    shape: RoundedCornerShape = RoundedCornerShape(18.dp),
 ) {
-    val activeColor = if (count > 0) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+    val extended = LocalVetraExtendedColors.current
+    val scheme = MaterialTheme.colorScheme
+    val policy = LocalVetraVisualPolicy.current
+    val oledPureBlack = LocalVetraOledPureBlack.current || policy.isOledPureBlack
+    val hasRisk = count > 0
+    val containerColor = when {
+        hasRisk && isSelected -> accentColor.copy(alpha = 0.16f)
+        hasRisk -> VetraM3eTokens.listCardContainerColor()
+        else -> extended.strengthStrong.copy(alpha = 0.08f)
+    }
+    val border = when {
+        policy.isSolidSurfaceForced -> BorderStroke(1.dp, if (hasRisk) accentColor else scheme.outline)
+        hasRisk && isSelected -> BorderStroke(1.dp, accentColor)
+        hasRisk -> BorderStroke(0.75.dp, accentColor.copy(alpha = 0.36f))
+        oledPureBlack -> BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.65f))
+        else -> null
+    }
+    val valueColor = if (hasRisk) accentColor else extended.strengthStrong
+
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = shape,
+        color = containerColor,
+        border = border,
+        tonalElevation = 0.dp,
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(enabled = count > 0, onClick = onClick),
+            .heightIn(min = 76.dp)
+            .clickable(enabled = hasRisk, onClick = onClick),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = activeColor,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum, zero",
+                    ),
+                    color = valueColor,
+                )
+                Icon(
+                    imageVector = if (hasRisk) VetraActionIcons.Warning else VetraActionIcons.Check,
+                    contentDescription = null,
+                    tint = valueColor.copy(alpha = if (hasRisk) 0.9f else 0.72f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (hasRisk) scheme.onSurface else scheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun PasswordDistributionCard(
-    healthyCount: Int,
-    oldCount: Int,
-    reusedCount: Int,
-    weakCount: Int,
-) {
-    val extended = LocalVetraExtendedColors.current
-    val total = (healthyCount + oldCount + reusedCount + weakCount).coerceAtLeast(1)
-    val segments = listOf(
-        Triple(stringResource(R.string.security_dist_strong), healthyCount, extended.strengthStrong),
-        Triple(stringResource(R.string.security_dist_old), oldCount, MaterialTheme.colorScheme.tertiary),
-        Triple(stringResource(R.string.security_dist_reused), reusedCount, extended.strengthFair),
-        Triple(stringResource(R.string.security_dist_weak), weakCount, extended.strengthWeak),
-    )
-
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.security_distribution_title),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                segments.forEach { (_, count, color) ->
-                    if (count > 0) {
-                        Box(
-                            modifier = Modifier
-                                .weight(count.toFloat() / total.toFloat())
-                                .fillMaxHeight()
-                                .background(color),
-                        )
-                    }
-                }
-            }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                segments.forEach { (label, count, color) ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .background(color, CircleShape),
-                        )
-                        Text(
-                            text = "$label $count",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                }
+            if (!hasRisk) {
+                Text(
+                    text = stringResource(R.string.security_risk_clear),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = extended.strengthStrong.copy(alpha = 0.80f),
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -215,7 +240,7 @@ internal fun SecurityMetricRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 40.dp),
+                .heightIn(min = 48.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -269,19 +294,18 @@ internal fun SecurityMetricRowCard(
             }
         }
         if (isExpanded && hasIssues) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 uuids.take(20).forEach { uuid ->
                     val summary = entryMap[uuid]
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable { onOpenEntry(uuid) }
                             .padding(horizontal = 6.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -299,12 +323,10 @@ internal fun SecurityMetricRowCard(
                         if (onIgnoreEntry != null) {
                             TextButton(
                                 onClick = { onIgnoreEntry(uuid) },
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             ) {
-                                Text(
-                                    text = ignoreActionLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
+                                Text(text = ignoreActionLabel, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                         Icon(

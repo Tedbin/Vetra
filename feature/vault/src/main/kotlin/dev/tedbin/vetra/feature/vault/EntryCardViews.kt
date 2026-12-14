@@ -1,19 +1,16 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -26,19 +23,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraEmvChipVector
+import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
+import dev.tedbin.vetra.core.designsystem.VetraTactileCardSurface
 import dev.tedbin.vetra.core.model.EntryDetail
 import java.text.DateFormat
 import java.util.Date
@@ -65,7 +62,7 @@ internal fun EntryDetail.plainFieldAny(vararg keys: String): String =
 internal fun EntryDetail.hasProtectedField(key: String): Boolean =
     customFields.any { it.key == key && it.isProtected }
 
-private enum class CardNetworkBrand(
+internal enum class CardNetworkBrand(
     val displayName: String,
     val startColor: Color,
     val endColor: Color,
@@ -79,7 +76,7 @@ private enum class CardNetworkBrand(
     GENERIC("CARD", Color(0xFF26334D), Color(0xFF3E4C6E)),
 }
 
-private fun detectCardBrand(explicitBrand: String, numberDigits: String): CardNetworkBrand {
+internal fun detectCardBrand(explicitBrand: String, numberDigits: String): CardNetworkBrand {
     val combined = explicitBrand.lowercase(Locale.ROOT)
     return when {
         "visa" in combined -> CardNetworkBrand.VISA
@@ -128,39 +125,43 @@ internal fun BankCardWalletView(
     val digitsOnly = remember(revealedNumber) { revealedNumber?.filter { it.isDigit() }.orEmpty() }
     val networkBrand = remember(explicitBrand, digitsOnly) { detectCardBrand(explicitBrand, digitsOnly) }
     val maskedFallback = remember(detail, networkBrand) {
-        val lastFour = extractMaskedLastFour(detail)
+        val groupedLastFour = extractMaskedLastFour(detail)
         when {
-            !lastFour.endsWith("••••") -> "•••• •••• •••• ${lastFour.takeLast(4)}"
+            !groupedLastFour.endsWith("••••") -> groupedLastFour
             networkBrand == CardNetworkBrand.AMEX -> "•••• •••••• •••••"
             else -> "•••• •••• •••• ••••"
         }
     }
-    val maskedNumber = when {
+    val displayNumber = when {
+        isScreenRecordingActive -> "•••• •••• •••• ••••"
         revealedNumber != null && digitsOnly.isNotEmpty() -> formatGroupedCardNumber(digitsOnly, networkBrand)
         revealedNumber != null -> revealedNumber
         else -> maskedFallback
     }
-    val gradient = Brush.linearGradient(colors = listOf(networkBrand.startColor, networkBrand.endColor))
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(ID1_CARD_ASPECT_RATIO)
-                .clip(RoundedCornerShape(22.dp))
-                .background(gradient)
-                .clickable {
-                    if (!isScreenRecordingActive && detail.hasProtectedField("CardNumber")) {
-                        onToggleRevealField("CardNumber")
-                    }
-                },
+        VetraTactileCardSurface(
+            gradientColors = listOf(networkBrand.startColor, networkBrand.endColor),
+            cornerRadius = 22.dp,
+            contentPadding = 20.dp,
+            modifier = Modifier.clickable(
+                enabled = !isScreenRecordingActive && detail.hasProtectedField("CardNumber"),
+            ) {
+                onToggleRevealField("CardNumber")
+            },
+            backgroundContent = if (cardPhotoBytes != null && cardPhotoBytes.isNotEmpty()) {
+                {
+                    CardPhotoBackgroundLayer(
+                        photoBytes = cardPhotoBytes,
+                        isScreenRecordingActive = isScreenRecordingActive,
+                    )
+                }
+            } else {
+                null
+            },
         ) {
-            CardPhotoBackgroundLayer(
-                photoBytes = cardPhotoBytes,
-                isScreenRecordingActive = isScreenRecordingActive,
-            )
             Column(
-                modifier = Modifier.fillMaxSize().padding(20.dp),
+                modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
@@ -173,26 +174,21 @@ internal fun BankCardWalletView(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.White.copy(alpha = 0.16f),
                     ) {
-                        if (expiryInfo != null) {
-                            CardExpiryStatusBadge(expiryInfo = expiryInfo)
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.White.copy(alpha = 0.16f),
-                        ) {
-                            Text(
-                                text = explicitBrand.ifBlank { networkBrand.displayName }.uppercase(Locale.ROOT),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
+                        Text(
+                            text = explicitBrand.ifBlank { networkBrand.displayName }.uppercase(Locale.ROOT),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
                     }
                 }
 
@@ -200,18 +196,22 @@ internal fun BankCardWalletView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    EmvChipGraphic()
+                    VetraEmvChipVector(width = 40.dp, height = 30.dp)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = maskedNumber,
-                            style = VetraSecretTypography.cardNumberMono,
-                            color = Color.White,
-                        )
-                        if (revealedNumber == null && !isScreenRecordingActive) {
+                        VetraForceLtr {
+                            Text(
+                                text = displayNumber,
+                                style = VetraSecretTypography.cardNumberMono,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (revealedNumber == null && !isScreenRecordingActive && detail.hasProtectedField("CardNumber")) {
                             Text(
                                 text = stringResource(R.string.card_tap_reveal),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.72f),
+                                color = Color.White.copy(alpha = 0.78f),
                             )
                         }
                     }
@@ -220,31 +220,44 @@ internal fun BankCardWalletView(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.card_holder),
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = Color.White.copy(alpha = 0.74f),
                         )
                         Text(
                             text = holder.ifBlank { "-" },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = stringResource(R.string.card_expiry),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f),
-                        )
-                        Text(
-                            text = expiry.ifBlank { "--/--" },
-                            style = VetraSecretTypography.otpInline,
-                            color = Color.White,
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = stringResource(R.string.card_expiry),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.74f),
+                            )
+                            VetraForceLtr {
+                                Text(
+                                    text = expiry.ifBlank { "--/--" },
+                                    style = VetraSecretTypography.otpInline,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                        if (expiryInfo != null) {
+                            CardExpiryStatusBadge(expiryInfo = expiryInfo)
+                        }
                     }
                 }
             }
@@ -253,7 +266,9 @@ internal fun BankCardWalletView(
         if (onImportCardPhoto != null) {
             OutlinedButton(
                 onClick = onImportCardPhoto,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
             ) {
                 Icon(VetraActionIcons.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.size(6.dp))
@@ -269,10 +284,10 @@ internal fun BankCardWalletView(
 
         if (hasNumber || hasCvv || hasPin || billing.isNotBlank()) {
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                tonalElevation = 1.dp,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
+                color = VetraM3eTokens.listCardContainerColor(),
+                tonalElevation = 0.dp,
+                border = VetraM3eTokens.cardBorderStroke(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column {
@@ -280,7 +295,9 @@ internal fun BankCardWalletView(
                     if (hasNumber) {
                         BankCardCopyRow(
                             label = stringResource(R.string.card_number),
-                            value = maskedNumber,
+                            value = displayNumber,
+                            isProtected = true,
+                            isScreenRecordingActive = isScreenRecordingActive,
                             canReveal = !isScreenRecordingActive,
                             isRevealed = revealedNumber != null,
                             onToggleReveal = { onToggleRevealField("CardNumber") },
@@ -293,6 +310,8 @@ internal fun BankCardWalletView(
                         BankCardCopyRow(
                             label = stringResource(R.string.card_cvv),
                             value = revealedCvv ?: "•••",
+                            isProtected = true,
+                            isScreenRecordingActive = isScreenRecordingActive,
                             canReveal = !isScreenRecordingActive,
                             isRevealed = revealedCvv != null,
                             onToggleReveal = { onToggleRevealField("CardCvv") },
@@ -305,6 +324,8 @@ internal fun BankCardWalletView(
                         BankCardCopyRow(
                             label = stringResource(R.string.card_pin),
                             value = revealedPin ?: "••••",
+                            isProtected = true,
+                            isScreenRecordingActive = isScreenRecordingActive,
                             canReveal = !isScreenRecordingActive,
                             isRevealed = revealedPin != null,
                             onToggleReveal = { onToggleRevealField("CardPin") },
@@ -317,6 +338,8 @@ internal fun BankCardWalletView(
                         BankCardCopyRow(
                             label = stringResource(R.string.card_billing),
                             value = billing,
+                            isProtected = false,
+                            isScreenRecordingActive = false,
                             canReveal = false,
                             isRevealed = true,
                             onToggleReveal = {},
@@ -330,46 +353,45 @@ internal fun BankCardWalletView(
 }
 
 @Composable
-private fun EmvChipGraphic(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.size(width = 40.dp, height = 30.dp)) {
-        val goldBrush = Brush.linearGradient(colors = listOf(Color(0xFFF3D58D), Color(0xFFD1A44B)))
-        drawRoundRect(brush = goldBrush, cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()))
-        val lineColor = Color(0xFF7B5B1C).copy(alpha = 0.55f)
-        val stroke = 1.dp.toPx()
-        drawLine(lineColor, Offset(size.width * 0.34f, 0f), Offset(size.width * 0.34f, size.height), stroke)
-        drawLine(lineColor, Offset(size.width * 0.66f, 0f), Offset(size.width * 0.66f, size.height), stroke)
-        drawLine(lineColor, Offset(0f, size.height * 0.5f), Offset(size.width * 0.34f, size.height * 0.5f), stroke)
-        drawLine(lineColor, Offset(size.width * 0.66f, size.height * 0.5f), Offset(size.width, size.height * 0.5f), stroke)
-        drawRoundRect(
-            color = lineColor,
-            topLeft = Offset(size.width * 0.25f, size.height * 0.25f),
-            size = Size(size.width * 0.5f, size.height * 0.5f),
-            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-            style = Stroke(width = stroke),
-        )
-    }
-}
-
-@Composable
 private fun BankCardCopyRow(
     label: String,
     value: String,
+    isProtected: Boolean,
+    isScreenRecordingActive: Boolean,
     canReveal: Boolean,
     isRevealed: Boolean,
     onToggleReveal: () -> Unit,
     onCopy: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(text = value, style = VetraSecretTypography.passwordMono)
+        if (isProtected && isScreenRecordingActive) {
+            VetraMaskedSecretBox(
+                label = label,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (isProtected) {
+                    VetraForceLtr {
+                        Text(text = value, style = VetraSecretTypography.passwordMono)
+                    }
+                } else {
+                    Text(text = value, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
         if (canReveal) {
-            FilledTonalIconButton(onClick = onToggleReveal) {
+            FilledTonalIconButton(
+                onClick = onToggleReveal,
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
                 Icon(
                     imageVector = VetraActionIcons.Visibility,
                     contentDescription = stringResource(if (isRevealed) R.string.detail_hide else R.string.detail_reveal),
@@ -377,7 +399,10 @@ private fun BankCardCopyRow(
                 )
             }
         }
-        FilledTonalIconButton(onClick = onCopy) {
+        FilledTonalIconButton(
+            onClick = onCopy,
+            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        ) {
             Icon(
                 imageVector = VetraIcons.Copy,
                 contentDescription = stringResource(R.string.detail_copy),

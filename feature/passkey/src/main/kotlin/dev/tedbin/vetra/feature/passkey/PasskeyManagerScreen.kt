@@ -6,18 +6,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -40,11 +43,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
+import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
+import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.PasskeyMatch
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
@@ -217,7 +226,10 @@ fun PasskeyManagerScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            FilledTonalIconButton(onClick = onBackClick) {
+            FilledTonalIconButton(
+                onClick = onBackClick,
+                modifier = Modifier.size(48.dp),
+            ) {
                 Icon(VetraIcons.Back, contentDescription = stringResource(R.string.passkey_manager_back))
             }
             Text(
@@ -229,16 +241,23 @@ fun PasskeyManagerScreen(
             )
         }
 
+        VetraScreenRecordingBanner(
+            visible = isScreenRecordingActive,
+            message = stringResource(R.string.hw_key_pin_screen_recording_notice),
+        )
+
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = activeTab == PasskeyManagerTab.VAULT_PASSKEYS,
                 onClick = { activeTab = PasskeyManagerTab.VAULT_PASSKEYS },
                 label = { Text(stringResource(R.string.passkey_tab_vault)) },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
             FilterChip(
                 selected = activeTab == PasskeyManagerTab.HARDWARE_KEYS,
                 onClick = { activeTab = PasskeyManagerTab.HARDWARE_KEYS },
                 label = { Text(stringResource(R.string.passkey_tab_hardware)) },
+                modifier = Modifier.heightIn(min = 48.dp),
             )
         }
 
@@ -260,33 +279,63 @@ fun PasskeyManagerScreen(
                 item { Spacer(modifier = Modifier.height(24.dp)) }
             }
         } else {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            VetraConnectedCard(
+                index = 0,
+                count = 1,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VetraStatusPill(text = stringResource(R.string.passkey_manager_count, passkeys.size))
-                    FilledTonalButton(enabled = !isBusy, onClick = { showCxfDialog = true }) {
+                    FilledTonalButton(
+                        enabled = !isBusy,
+                        onClick = { showCxfDialog = true },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.passkey_cxf_button))
                     }
                 }
             }
 
             if (passkeys.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.passkey_manager_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                VetraConnectedCard(
+                    index = 0,
+                    count = 1,
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        VetraEmptyIllustration(
+                            kind = VetraEmptyIllustrationKind.EMPTY_VAULT,
+                            size = 84.dp,
+                        )
+                        Text(
+                            text = stringResource(R.string.passkey_manager_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
             } else {
-                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(passkeys, key = { "${it.entryUuid}:${it.credentialIdB64Url}" }) { item ->
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+                ) {
+                    itemsIndexed(
+                        items = passkeys,
+                        key = { _, it -> "${it.entryUuid}:${it.credentialIdB64Url}" },
+                    ) { idx, item ->
                         VaultPasskeyCard(
                             item = item,
+                            index = idx,
+                            totalCount = passkeys.size,
                             isReadOnly = isReadOnly,
                             isBusy = isBusy,
                             onOpenEntry = { onOpenEntry(item.entryUuid) },
@@ -345,8 +394,12 @@ fun PasskeyManagerScreen(
             icon = VetraActionIcons.Delete,
             isDestructive = true,
             confirmButton = {
-                TextButton(
+                Button(
                     enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
                     onClick = {
                         isBusy = true
                         scope.launch {
@@ -362,7 +415,7 @@ fun PasskeyManagerScreen(
                         }
                     },
                 ) {
-                    Text(stringResource(R.string.passkey_manager_confirm_delete), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.passkey_manager_confirm_delete))
                 }
             },
             dismissButton = {

@@ -2,41 +2,29 @@ package dev.tedbin.vetra.feature.passkey
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
-import dev.tedbin.vetra.core.session.toZeroizableCharArray
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
+import dev.tedbin.vetra.core.designsystem.VetraHardwareKeyGuideVector
+import dev.tedbin.vetra.core.designsystem.VetraHardwareKeyTransport
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.feature.passkeyhardware.HardwareTransportType
 import java.nio.CharBuffer
 import java.nio.charset.StandardCharsets
@@ -159,250 +147,106 @@ fun HardwareKeyManagementSection(
     isScreenRecordingActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val guideTransport = when (state.activeTransport ?: state.deviceInfo?.transport) {
+        HardwareTransportType.NFC -> VetraHardwareKeyTransport.NFC
+        HardwareTransportType.USB_HID -> VetraHardwareKeyTransport.USB_C
+        null -> VetraHardwareKeyTransport.BOTH
+    }
+
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = stringResource(R.string.hw_key_title),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
-            text = stringResource(R.string.hw_key_subtitle),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                enabled = !state.isScanning && !state.isBusy,
-                onClick = { onScanHardwareKey(HardwareTransportType.NFC) },
-                modifier = Modifier.weight(1f),
-            ) { Text(stringResource(R.string.hw_key_scan_nfc)) }
-            OutlinedButton(
-                enabled = !state.isScanning && !state.isBusy,
-                onClick = { onScanHardwareKey(HardwareTransportType.USB_HID) },
-                modifier = Modifier.weight(1f),
-            ) { Text(stringResource(R.string.hw_key_scan_usb)) }
-        }
-        if (state.isScanning) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                Text(stringResource(R.string.hw_key_scanning), style = MaterialTheme.typography.bodySmall)
+        VetraConnectedCard(
+            index = 0,
+            count = 1,
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.hw_key_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.fillMaxWidth().semantics { heading() },
+                )
+                VetraHardwareKeyGuideVector(
+                    transport = guideTransport,
+                    animatePulse = state.isScanning,
+                    width = 160.dp,
+                    height = 112.dp,
+                )
+                Text(
+                    text = stringResource(R.string.hw_key_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        enabled = !state.isScanning && !state.isBusy,
+                        onClick = { onScanHardwareKey(HardwareTransportType.NFC) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.hw_key_scan_nfc))
+                    }
+                    OutlinedButton(
+                        enabled = !state.isScanning && !state.isBusy,
+                        onClick = { onScanHardwareKey(HardwareTransportType.USB_HID) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.hw_key_scan_usb))
+                    }
+                }
+                if (state.isScanning) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(stringResource(R.string.hw_key_scanning), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
         }
+
         state.statusMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
         val info = state.deviceInfo
         if (info == null) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            VetraConnectedCard(
+                index = 0,
+                count = 1,
+                contentPadding = PaddingValues(16.dp),
             ) {
                 Text(
                     text = stringResource(R.string.hw_key_no_device),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(14.dp),
                 )
             }
         } else {
-            HardwareDeviceInfoCard(info = info)
-            HardwarePinManagementCard(
-                info = info,
-                isBusy = state.isBusy || state.isScanning,
-                isScreenRecordingActive = isScreenRecordingActive,
-                onSetPin = onSetPin,
-                onChangePin = onChangePin,
-            )
-            HardwareResidentCredentialsCard(
-                credentials = state.residentCredentials,
-                isBusy = state.isBusy || state.isScanning,
-                onRefresh = onRefreshResidentCredentials,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HardwareDeviceInfoCard(info: HardwareKeyDeviceInfo) {
-    val transportLabel = stringResource(
-        if (info.transport == HardwareTransportType.NFC) R.string.hw_key_transport_nfc else R.string.hw_key_transport_usb,
-    )
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.hw_key_info_title), style = MaterialTheme.typography.titleSmall)
-            InfoGridRow(
-                stringResource(R.string.hw_key_label_transport), transportLabel,
-                stringResource(R.string.hw_key_label_firmware), info.firmwareVersion.ifBlank { "-" },
-            )
-            InfoGridRow(
-                stringResource(R.string.hw_key_label_aaguid), info.aaguidHex.ifBlank { "-" },
-                stringResource(R.string.hw_key_label_protocol), info.protocolVersions.joinToString(", ").ifBlank { "-" },
-            )
-            InfoGridRow(
-                stringResource(R.string.hw_key_label_pin_protocol), info.pinProtocols.joinToString(", ") { "v$it" }.ifBlank { "-" },
-                stringResource(R.string.hw_key_label_retries), info.pinRetriesRemaining?.toString() ?: stringResource(R.string.hw_key_retries_unknown),
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (info.supportsFido2) AssistChip(onClick = {}, label = { Text(stringResource(R.string.hw_key_cap_fido2)) })
-                if (info.hasClientPin) AssistChip(onClick = {}, label = { Text(stringResource(R.string.hw_key_cap_client_pin)) })
-                if (info.supportsResidentKey) AssistChip(onClick = {}, label = { Text(stringResource(R.string.hw_key_cap_rk)) })
-                if (info.supportsUserVerification) AssistChip(onClick = {}, label = { Text(stringResource(R.string.hw_key_cap_uv)) })
-                if (info.supportsHmacSecret) AssistChip(onClick = {}, label = { Text(stringResource(R.string.hw_key_cap_prf)) })
-                if (info.supportsCredMgmt) AssistChip(onClick = {}, label = { Text(stringResource(R.string.hw_key_cap_cred_mgmt)) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun InfoGridRow(leftLabel: String, leftValue: String, rightLabel: String, rightValue: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(leftLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(leftValue, style = MaterialTheme.typography.bodySmall)
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(rightLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(rightValue, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun HardwarePinManagementCard(
-    info: HardwareKeyDeviceInfo,
-    isBusy: Boolean,
-    isScreenRecordingActive: Boolean,
-    onSetPin: (CharArray) -> Unit,
-    onChangePin: (CharArray, CharArray) -> Unit,
-) {
-    var mode by remember(info.aaguidHex, info.hasClientPin) { mutableStateOf(HardwarePinPolicy.defaultModeFor(info)) }
-    val currentPinState = remember { TextFieldState() }
-    val newPinState = remember { TextFieldState() }
-    val confirmPinState = remember { TextFieldState() }
-    var validationError by remember { mutableStateOf<HardwarePinValidationError?>(null) }
-    val showLabel = stringResource(R.string.hw_key_pin_show)
-    val hideLabel = stringResource(R.string.hw_key_pin_hide)
-    DisposableEffect(Unit) {
-        onDispose { currentPinState.clearText(); newPinState.clearText(); confirmPinState.clearText() }
-    }
-
-    fun submit() {
-        val curChars = if (mode == HardwarePinMode.CHANGE_PIN) currentPinState.text.toZeroizableCharArray() else null
-        val newChars = newPinState.text.toZeroizableCharArray()
-        val confirmChars = confirmPinState.text.toZeroizableCharArray()
-        validationError = HardwarePinPolicy.submitValidatedPin(mode, curChars, newChars, confirmChars) { cur, next ->
-            currentPinState.clearText(); newPinState.clearText(); confirmPinState.clearText()
-            if (mode == HardwarePinMode.CHANGE_PIN && cur != null) onChangePin(cur.copyOf(), next.copyOf())
-            else onSetPin(next.copyOf())
-        }
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.hw_key_pin_title), style = MaterialTheme.typography.titleSmall)
-            if (isScreenRecordingActive) {
-                Text(
-                    text = stringResource(R.string.hw_key_pin_screen_recording_notice),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
+            Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
+                HardwareDeviceInfoCard(info = info, index = 0, totalCount = 3)
+                HardwarePinManagementCard(
+                    info = info,
+                    index = 1,
+                    totalCount = 3,
+                    isBusy = state.isBusy || state.isScanning,
+                    isScreenRecordingActive = isScreenRecordingActive,
+                    onSetPin = onSetPin,
+                    onChangePin = onChangePin,
                 )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = mode == HardwarePinMode.SET_PIN,
-                    onClick = { mode = HardwarePinMode.SET_PIN; validationError = null },
-                    label = { Text(stringResource(R.string.hw_key_pin_mode_set)) },
+                HardwareResidentCredentialsCard(
+                    credentials = state.residentCredentials,
+                    index = 2,
+                    totalCount = 3,
+                    isBusy = state.isBusy || state.isScanning,
+                    onRefresh = onRefreshResidentCredentials,
                 )
-                FilterChip(
-                    selected = mode == HardwarePinMode.CHANGE_PIN,
-                    onClick = { mode = HardwarePinMode.CHANGE_PIN; validationError = null },
-                    label = { Text(stringResource(R.string.hw_key_pin_mode_change)) },
-                )
-            }
-            if (mode == HardwarePinMode.CHANGE_PIN) {
-                VetraSecurePasswordField(
-                    state = currentPinState, label = stringResource(R.string.hw_key_pin_current),
-                    enabled = !isBusy, isScreenRecordingActive = isScreenRecordingActive,
-                    revealLabel = showLabel, hideLabel = hideLabel, imeAction = ImeAction.Next,
-                )
-            }
-            VetraSecurePasswordField(
-                state = newPinState, label = stringResource(R.string.hw_key_pin_new),
-                enabled = !isBusy, isScreenRecordingActive = isScreenRecordingActive,
-                revealLabel = showLabel, hideLabel = hideLabel, imeAction = ImeAction.Next,
-            )
-            VetraSecurePasswordField(
-                state = confirmPinState, label = stringResource(R.string.hw_key_pin_confirm),
-                enabled = !isBusy, isScreenRecordingActive = isScreenRecordingActive,
-                revealLabel = showLabel, hideLabel = hideLabel, imeAction = ImeAction.Done, onKeyboardAction = ::submit,
-            )
-            validationError?.let { err ->
-                val resId = when (err) {
-                    HardwarePinValidationError.CURRENT_PIN_REQUIRED -> R.string.hw_key_pin_err_current_required
-                    HardwarePinValidationError.NEW_PIN_TOO_SHORT -> R.string.hw_key_pin_err_too_short
-                    HardwarePinValidationError.NEW_PIN_TOO_LONG_UTF8 -> R.string.hw_key_pin_err_too_long
-                    HardwarePinValidationError.CONFIRM_MISMATCH -> R.string.hw_key_pin_err_mismatch
-                }
-                Text(stringResource(resId), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            Button(enabled = !isBusy, onClick = ::submit, modifier = Modifier.fillMaxWidth()) {
-                val labelRes = if (mode == HardwarePinMode.CHANGE_PIN) R.string.hw_key_pin_submit_change else R.string.hw_key_pin_submit_set
-                Text(stringResource(labelRes))
-            }
-        }
-    }
-}
-
-@Composable
-private fun HardwareResidentCredentialsCard(
-    credentials: List<HardwareResidentCredentialSummary>,
-    isBusy: Boolean,
-    onRefresh: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.hw_key_rk_title), style = MaterialTheme.typography.titleSmall)
-                TextButton(enabled = !isBusy, onClick = onRefresh) { Text(stringResource(R.string.hw_key_rk_refresh)) }
-            }
-            if (credentials.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.hw_key_rk_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                credentials.forEachIndexed { idx, cred ->
-                    if (idx > 0) HorizontalDivider()
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(cred.rpName?.takeIf { it.isNotBlank() } ?: cred.rpId, style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            text = "${cred.rpId} · ${cred.userName.ifBlank { cred.userDisplayName.orEmpty() }}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(R.string.hw_key_rk_cred_prefix, cred.credentialIdPrefix),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
             }
         }
     }

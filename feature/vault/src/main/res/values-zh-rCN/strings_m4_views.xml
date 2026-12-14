@@ -13,6 +13,8 @@
     <string name="wallet_open_detail">查看详情</string>
     <string name="wallet_photo_import_action">卡面照片</string>
     <string name="wallet_card_count">共 %1$d 张</string>
+    <string name="wallet_screen_recording_banner">检测到屏幕录制，敏感内容已自动隐藏</string>
+    <string name="wallet_doc_number_hidden">证件号已隐藏</string>
     <string name="expiry_badge_expired">已过期</string>
     <string name="expiry_badge_expiring_soon">剩 %1$d 天</string>
     <string name="expiry_badge_valid">有效</string>
@@ -21,6 +23,7 @@
     <string name="secure_notes_empty_title">暂无安全笔记</string>
     <string name="secure_notes_empty_subtitle">支持 Markdown 任务清单与纯文本加密存储于 KDBX 密码库。</string>
     <string name="secure_notes_tasks_progress">已完成 %1$d/%2$d</string>
+    <string name="secure_notes_redacted_preview">已加密安全笔记内容</string>
     <string name="card_crop_title">裁剪卡面照片 (1.586:1)</string>
     <string name="card_crop_hint">双指缩放或拖动图片，将卡片对齐至标准 ID-1 框线内。</string>
     <string name="card_crop_zoom">缩放</string>

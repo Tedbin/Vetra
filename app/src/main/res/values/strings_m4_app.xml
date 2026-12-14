@@ -6,4 +6,6 @@
     <string name="security_wallet_expiry_days_left">%1$d d left</string>
     <string name="security_action_wallet_cards">Wallet</string>
     <string name="security_action_secure_notes">Notes</string>
+    <string name="security_quick_actions_title">Quick Actions</string>
+    <string name="security_risk_clear">Clear</string>
 </resources>

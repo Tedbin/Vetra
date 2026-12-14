@@ -1,27 +1,22 @@
 package dev.tedbin.vetra
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,20 +28,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraGlassCard
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
+import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
-import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.VaultHealthReport
@@ -59,9 +53,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Top-level Security Center tab powered by zero-plaintext Rust `auditVaultHealth`
- * and `listAllPasskeys`, featuring a spring-animated score ring, 2-column risk overview grid,
- * horizontal stacked password health distribution bar, and drill-down segmented cards.
+ * Plan 1 "Crystalline Vault" Security Center tab powered by zero-plaintext Rust `auditVaultHealth`
+ * and `listAllPasskeys`, featuring a semi-circular 4-segment health gauge, 2x3 M3E connected risk
+ * tiles, expandable audit drill-down, 30-day wallet expiry alerts, and M3E quick shortcuts.
  */
 @Composable
 internal fun SecurityCenterTabScreen(
@@ -74,7 +68,6 @@ internal fun SecurityCenterTabScreen(
     onOpenEntry: (String) -> Unit,
     onPersistMutation: suspend () -> Unit,
 ) {
-    val reducedMotion = isVetraReducedMotionEnabled
     val extendedColors = LocalVetraExtendedColors.current
     val scope = rememberCoroutineScope()
     var report by remember(handle) { mutableStateOf<VaultHealthReport?>(null) }
@@ -100,276 +93,220 @@ internal fun SecurityCenterTabScreen(
         }
     }
 
-    val score = report?.score ?: 100
-    val animatedScoreFraction by animateFloatAsState(
-        targetValue = if (report != null) score.coerceIn(0, 100) / 100f else 0f,
-        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 240f),
-        label = "security_score_ring",
-    )
-    val ringColor = when {
-        score >= 80 -> extendedColors.strengthStrong
-        score >= 55 -> extendedColors.strengthFair
-        else -> MaterialTheme.colorScheme.error
+    val r = report
+    val reusedUuids = remember(r) { r?.reusedPasswordGroups?.flatten()?.distinct().orEmpty() }
+    val activeHttpUuids = remember(r, ignoredHttpUuids) {
+        filterActiveHttpUuids(r?.insecureHttpUuids.orEmpty(), ignoredHttpUuids)
     }
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val weakSet = remember(r) { r?.weakPasswordUuids?.toSet().orEmpty() }
+    val reusedOnly = remember(reusedUuids, weakSet) { reusedUuids.count { it !in weakSet } }
+    val oldOnly = remember(r, weakSet, reusedUuids) {
+        r?.oldPasswordUuids?.count { it !in weakSet && it !in reusedUuids } ?: 0
+    }
+    val healthyCount = remember(r, weakSet, reusedOnly, oldOnly) {
+        ((r?.totalLoginEntries ?: 0) - weakSet.size - reusedOnly - oldOnly).coerceAtLeast(0)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         VetraSimpleGlassTopBar(
             glassState = glassState,
             title = stringResource(R.string.security_center_title),
         )
 
-        VetraGlassCard(glassState = glassState, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier.size(86.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stroke = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
-                        drawArc(
-                            color = trackColor,
-                            startAngle = -90f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            style = stroke,
-                        )
-                        drawArc(
-                            color = ringColor,
-                            startAngle = -90f,
-                            sweepAngle = 360f * animatedScoreFraction,
-                            useCenter = false,
-                            style = stroke,
-                        )
-                    }
-                    Text(
-                        text = "$score",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = ringColor,
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.security_score_label),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    report?.let { r ->
-                        Text(
-                            text = stringResource(R.string.security_audited_logins, r.totalLoginEntries),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    VetraStatusPill(
-                        text = stringResource(R.string.security_passkeys_count, passkeyCount),
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-            }
-        }
+        SecurityHealthGaugeCard(
+            score = r?.score ?: 100,
+            totalAudited = r?.totalLoginEntries,
+            passkeyCount = passkeyCount,
+            strongCount = healthyCount,
+            goodCount = oldOnly,
+            fairCount = reusedOnly,
+            weakCount = weakSet.size,
+        )
 
-        val r = report
         if (r != null) {
-            val reusedUuids = remember(r) { r.reusedPasswordGroups.flatten().distinct() }
-            val activeHttpUuids = remember(r, ignoredHttpUuids) {
-                filterActiveHttpUuids(r.insecureHttpUuids, ignoredHttpUuids)
-            }
-            val weakCount = r.weakPasswordUuids.size
-            val reusedCount = reusedUuids.size
-            val oldCount = r.oldPasswordUuids.size
-            val no2faCount = r.missing2faUuids.size
-
-            // 2-column risk overview stat grid
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SecurityStatTile(
-                        label = stringResource(R.string.security_risk_weak),
-                        count = weakCount,
-                        accentColor = extendedColors.strengthWeak,
-                        onClick = { if (weakCount > 0) expandedMetricIndex = 0 },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SecurityStatTile(
-                        label = stringResource(R.string.security_risk_reused),
-                        count = reusedCount,
-                        accentColor = extendedColors.strengthFair,
-                        onClick = { if (reusedCount > 0) expandedMetricIndex = 1 },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SecurityStatTile(
-                        label = stringResource(R.string.security_risk_old),
-                        count = oldCount,
-                        accentColor = MaterialTheme.colorScheme.tertiary,
-                        onClick = { if (oldCount > 0) expandedMetricIndex = 2 },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SecurityStatTile(
-                        label = stringResource(R.string.security_risk_no_2fa),
-                        count = no2faCount,
-                        accentColor = MaterialTheme.colorScheme.secondary,
-                        onClick = { if (no2faCount > 0) expandedMetricIndex = 5 },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            // Horizontal stacked password strength distribution bar
-            if (r.totalLoginEntries > 0) {
-                val weakSet = r.weakPasswordUuids.toSet()
-                val reusedOnly = reusedUuids.count { it !in weakSet }
-                val oldOnly = r.oldPasswordUuids.count { it !in weakSet && it !in reusedUuids }
-                val healthyCount = (r.totalLoginEntries - weakSet.size - reusedOnly - oldOnly).coerceAtLeast(0)
-                PasswordDistributionCard(
-                    healthyCount = healthyCount,
-                    oldCount = oldOnly,
-                    reusedCount = reusedOnly,
-                    weakCount = weakSet.size,
-                )
-            }
+            val expiringUuids = remember(r) { (r.expiredUuids + r.expiringSoonUuids).distinct() }
+            val riskTiles = listOf(
+                SecurityRiskTileItem(0, stringResource(R.string.security_risk_weak), r.weakPasswordUuids.size, extendedColors.strengthWeak),
+                SecurityRiskTileItem(1, stringResource(R.string.security_risk_reused), reusedUuids.size, extendedColors.strengthFair),
+                SecurityRiskTileItem(2, stringResource(R.string.security_risk_old), r.oldPasswordUuids.size, MaterialTheme.colorScheme.tertiary),
+                SecurityRiskTileItem(3, stringResource(R.string.security_metric_expiring), expiringUuids.size, extendedColors.otpWarning),
+                SecurityRiskTileItem(4, stringResource(R.string.security_metric_http), activeHttpUuids.size, extendedColors.strengthWeak),
+                SecurityRiskTileItem(5, stringResource(R.string.security_risk_no_2fa), r.missing2faUuids.size, MaterialTheme.colorScheme.secondary),
+            )
+            SecurityRiskTileGrid(
+                tiles = riskTiles,
+                selectedMetricIndex = expandedMetricIndex,
+                onSelectMetric = { idx ->
+                    expandedMetricIndex = if (expandedMetricIndex == idx) null else idx
+                },
+            )
 
             val metrics = listOf(
                 R.string.security_metric_weak to r.weakPasswordUuids,
                 R.string.security_metric_reused to reusedUuids,
                 R.string.security_metric_old to r.oldPasswordUuids,
-                R.string.security_metric_expiring to (r.expiredUuids + r.expiringSoonUuids).distinct(),
+                R.string.security_metric_expiring to expiringUuids,
                 R.string.security_metric_http to activeHttpUuids,
                 R.string.security_metric_no_2fa to r.missing2faUuids,
             )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                metrics.forEachIndexed { idx, (labelRes, uuids) ->
-                    val isHttpMetric = labelRes == R.string.security_metric_http
-                    SecurityMetricRowCard(
-                        index = idx,
-                        totalCount = metrics.size,
-                        label = stringResource(labelRes),
-                        uuids = uuids,
-                        entryMap = entryMap,
-                        isExpanded = expandedMetricIndex == idx && uuids.isNotEmpty(),
-                        onToggleExpand = {
-                            expandedMetricIndex = if (expandedMetricIndex == idx) null else idx
-                        },
-                        onOpenEntry = onOpenEntry,
-                        onIgnoreEntry = if (canIgnoreHttpAuditEntry(isHttpMetric, handle.isReadOnlyLegacyKdbx3())) {
-                            { targetUuid ->
-                                ignoredHttpUuids = ignoredHttpUuids + targetUuid
-                                if (!handle.isLocked() && !handle.isReadOnlyLegacyKdbx3()) {
-                                    scope.launch {
-                                        val updated = withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                val detail = handle.getEntryDetail(targetUuid)
-                                                handle.updateEntry(targetUuid, buildIgnoreHttpEntryDraft(detail))
-                                                true
-                                            }.getOrDefault(false)
-                                        }
-                                        if (updated) {
-                                            runCatching { onPersistMutation() }
-                                            reloadTick += 1
-                                        }
+            val selectedIdx = expandedMetricIndex
+            val selectedMetric = selectedIdx?.let { metrics.getOrNull(it) }
+            if (selectedMetric != null && selectedMetric.second.isNotEmpty()) {
+                val (labelRes, uuids) = selectedMetric
+                val isHttpMetric = labelRes == R.string.security_metric_http
+                SecurityMetricRowCard(
+                    index = 0,
+                    totalCount = 1,
+                    label = stringResource(labelRes),
+                    uuids = uuids,
+                    entryMap = entryMap,
+                    isExpanded = true,
+                    onToggleExpand = { expandedMetricIndex = null },
+                    onOpenEntry = onOpenEntry,
+                    onIgnoreEntry = if (canIgnoreHttpAuditEntry(isHttpMetric, handle.isReadOnlyLegacyKdbx3())) {
+                        { targetUuid ->
+                            ignoredHttpUuids = ignoredHttpUuids + targetUuid
+                            if (!handle.isLocked() && !handle.isReadOnlyLegacyKdbx3()) {
+                                scope.launch {
+                                    val updated = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val detail = handle.getEntryDetail(targetUuid)
+                                            handle.updateEntry(targetUuid, buildIgnoreHttpEntryDraft(detail))
+                                            true
+                                        }.getOrDefault(false)
+                                    }
+                                    if (updated) {
+                                        runCatching { onPersistMutation() }
+                                        reloadTick += 1
                                     }
                                 }
                             }
-                        } else {
-                            null
-                        },
-                    )
-                }
+                        }
+                    } else {
+                        null
+                    },
+                )
             }
         }
 
         if (expiringWalletAlerts.isNotEmpty()) {
-            VetraGlassCard(glassState = glassState, modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WalletExpiryAlertsCard(
+                alerts = expiringWalletAlerts,
+                onOpenEntry = onOpenEntry,
+            )
+        }
+
+        SecurityQuickActionsGroup(
+            onOpenDedup = onOpenDedup,
+            onOpenPasskeyManager = onOpenPasskeyManager,
+            onOpenWalletCards = onOpenWalletCards,
+            onOpenSecureNotes = onOpenSecureNotes,
+        )
+
+        Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp))
+    }
+}
+
+@Composable
+private fun WalletExpiryAlertsCard(
+    alerts: List<WalletExpiryAlert>,
+    onOpenEntry: (String) -> Unit,
+) {
+    VetraConnectedCardGroup(
+        title = stringResource(R.string.security_wallet_expiry_title),
+        horizontalPadding = 0.dp,
+    ) {
+        val visible = alerts.take(6)
+        visible.forEachIndexed { idx, alert ->
+            VetraConnectedCard(
+                index = idx,
+                count = visible.size,
+                onClick = { onOpenEntry(alert.entryUuid) },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = stringResource(R.string.security_wallet_expiry_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.error,
+                        text = alert.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                    expiringWalletAlerts.take(6).forEach { alert ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable { onOpenEntry(alert.entryUuid) }.padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = alert.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            val badgeText = if (alert.expiryInfo.status == WalletExpiryStatus.EXPIRED) {
-                                stringResource(R.string.security_wallet_expiry_expired)
-                            } else {
-                                stringResource(R.string.security_wallet_expiry_days_left, alert.expiryInfo.daysRemaining.coerceAtLeast(0L))
-                            }
-                            VetraStatusPill(
-                                text = badgeText,
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            )
-                        }
+                    val badgeText = if (alert.expiryInfo.status == WalletExpiryStatus.EXPIRED) {
+                        stringResource(R.string.security_wallet_expiry_expired)
+                    } else {
+                        stringResource(R.string.security_wallet_expiry_days_left, alert.expiryInfo.daysRemaining.coerceAtLeast(0L))
                     }
+                    VetraStatusPill(
+                        text = badgeText,
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    )
                 }
             }
         }
+    }
+}
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onOpenWalletCards, modifier = Modifier.weight(1f)) {
-                Icon(VetraActionIcons.CreditCard, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.size(6.dp))
-                Text(stringResource(R.string.security_action_wallet_cards))
-            }
-            OutlinedButton(onClick = onOpenSecureNotes, modifier = Modifier.weight(1f)) {
-                Icon(VetraActionIcons.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.size(6.dp))
-                Text(stringResource(R.string.security_action_secure_notes))
+@Composable
+private fun SecurityQuickActionsGroup(
+    onOpenDedup: () -> Unit,
+    onOpenPasskeyManager: () -> Unit,
+    onOpenWalletCards: () -> Unit,
+    onOpenSecureNotes: () -> Unit,
+) {
+    val actions: List<Triple<ImageVector, Int, () -> Unit>> = listOf(
+        Triple(VetraActionIcons.Sync, R.string.security_action_dedup, onOpenDedup),
+        Triple(VetraIcons.Key, R.string.security_action_passkeys, onOpenPasskeyManager),
+        Triple(VetraActionIcons.CreditCard, R.string.security_action_wallet_cards, onOpenWalletCards),
+        Triple(VetraActionIcons.Description, R.string.security_action_secure_notes, onOpenSecureNotes),
+    )
+    VetraConnectedCardGroup(
+        title = stringResource(R.string.security_quick_actions_title),
+        horizontalPadding = 0.dp,
+    ) {
+        actions.forEachIndexed { idx, (icon, labelRes, onClick) ->
+            VetraConnectedCard(
+                index = idx,
+                count = actions.size,
+                onClick = onClick,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VetraIconBadge(icon = icon, size = 36.dp, iconSize = 18.dp)
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = VetraIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Button(
-                onClick = onOpenDedup,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(VetraActionIcons.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.size(6.dp))
-                Text(stringResource(R.string.security_action_dedup))
-            }
-            OutlinedButton(
-                onClick = onOpenPasskeyManager,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(VetraIcons.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.size(6.dp))
-                Text(stringResource(R.string.security_action_passkeys))
-            }
-        }
-
-        Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp))
     }
 }

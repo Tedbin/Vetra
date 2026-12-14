@@ -3,14 +3,18 @@ package dev.tedbin.vetra
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -28,14 +32,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
-import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
+import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
+import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
+import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.PasskeyMatch
@@ -57,31 +67,58 @@ internal fun AuthenticatorPasskeySection(
     onOpenCredentialProviderSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberVetraHaptics()
     var pendingDelete by remember { mutableStateOf<PasskeyMatch?>(null) }
 
     if (passkeys.isEmpty()) {
-        VetraEmptyStateCard(
-            icon = VetraIcons.Key,
-            title = stringResource(R.string.authenticator_passkey_empty_title),
-            subtitle = stringResource(R.string.authenticator_passkey_empty_desc),
-            actionLabel = stringResource(R.string.authenticator_passkey_open_settings),
-            onActionClick = onOpenCredentialProviderSettings,
+        VetraConnectedCard(
+            position = ConnectedCardPosition.Single,
             modifier = modifier,
-        )
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                VetraEmptyIllustration(kind = VetraEmptyIllustrationKind.EMPTY_AUTHENTICATOR)
+                Text(
+                    text = stringResource(R.string.authenticator_passkey_empty_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = stringResource(R.string.authenticator_passkey_empty_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Button(
+                    onClick = {
+                        haptics.confirm()
+                        onOpenCredentialProviderSettings()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.authenticator_passkey_open_settings))
+                }
+            }
+        }
     } else {
         LazyColumn(
             modifier = modifier,
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
         ) {
             itemsIndexed(
                 passkeys,
                 key = { _, item -> "${item.entryUuid}:${item.credentialIdB64Url}" },
             ) { idx, item ->
-                VetraSegmentedCard(
+                VetraConnectedCard(
                     index = idx,
                     count = passkeys.size,
                     onClick = { onOpenEntry(item.entryUuid) },
-                    contentPadding = 14.dp,
+                    contentPadding = PaddingValues(14.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -105,13 +142,15 @@ internal fun AuthenticatorPasskeySection(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = "${item.rpId} · ${item.userName.ifBlank { item.userDisplayName }}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            VetraForceLtr {
+                                Text(
+                                    text = "${item.rpId} · ${item.userName.ifBlank { item.userDisplayName }}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             if (item.createdAtEpochSec > 0L) {
                                 val formatted = remember(item.createdAtEpochSec) {
                                     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -127,7 +166,11 @@ internal fun AuthenticatorPasskeySection(
                         if (!isReadOnly) {
                             FilledTonalIconButton(
                                 enabled = !isBusy,
-                                onClick = { pendingDelete = item },
+                                onClick = {
+                                    haptics.segmentTick()
+                                    pendingDelete = item
+                                },
+                                modifier = Modifier.size(48.dp),
                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                                     containerColor = MaterialTheme.colorScheme.errorContainer,
                                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -136,7 +179,7 @@ internal fun AuthenticatorPasskeySection(
                                 Icon(
                                     imageVector = VetraActionIcons.Delete,
                                     contentDescription = stringResource(R.string.authenticator_passkey_delete),
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -154,17 +197,19 @@ internal fun AuthenticatorPasskeySection(
             icon = VetraActionIcons.Delete,
             isDestructive = true,
             confirmButton = {
-                TextButton(
+                Button(
                     enabled = !isBusy,
                     onClick = {
                         onDeletePasskey(target)
                         pendingDelete = null
                     },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.authenticator_passkey_delete),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    Text(text = stringResource(R.string.authenticator_passkey_delete))
                 }
             },
             dismissButton = {
@@ -296,17 +341,24 @@ internal fun AuthenticatorSegmentSelector(
     passkeyCount: Int,
     onSelectSegment: (Int) -> Unit,
 ) {
+    val haptics = rememberVetraHaptics()
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         SegmentedButton(
             selected = activeSegment == 0,
-            onClick = { onSelectSegment(0) },
+            onClick = {
+                haptics.tabSwitch()
+                onSelectSegment(0)
+            },
             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
         ) {
             Text(stringResource(R.string.authenticator_segment_otp, otpCount))
         }
         SegmentedButton(
             selected = activeSegment == 1,
-            onClick = { onSelectSegment(1) },
+            onClick = {
+                haptics.tabSwitch()
+                onSelectSegment(1)
+            },
             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
         ) {
             Text(stringResource(R.string.authenticator_segment_passkeys, passkeyCount))

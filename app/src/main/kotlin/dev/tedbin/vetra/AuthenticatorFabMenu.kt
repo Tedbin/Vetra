@@ -10,6 +10,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,11 +25,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraGlassFab
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 
 @Composable
 internal fun AuthenticatorExpandableFab(
@@ -39,16 +44,37 @@ internal fun AuthenticatorExpandableFab(
     onManualTotp: () -> Unit,
     onImportSteam: () -> Unit,
 ) {
-    BackHandler(enabled = expanded) { onToggle() }
+    val haptics = rememberVetraHaptics()
+    BackHandler(enabled = expanded) {
+        haptics.segmentTick()
+        onToggle()
+    }
     val dur = if (reducedMotion) 0 else VetraMotionTokens.FAST_MICRO_MS
+    val enterAnim = if (reducedMotion) {
+        fadeIn(tween(0))
+    } else {
+        fadeIn(tween(dur)) + expandVertically(
+            animationSpec = VetraMotionTokens.expressiveSpring(),
+            expandFrom = Alignment.Bottom,
+        )
+    }
+    val exitAnim = if (reducedMotion) {
+        fadeOut(tween(0))
+    } else {
+        fadeOut(tween(dur)) + shrinkVertically(
+            animationSpec = tween(dur),
+            shrinkTowards = Alignment.Bottom,
+        )
+    }
+
     Column(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         AnimatedVisibility(
             visible = expanded,
-            enter = fadeIn(tween(dur)) + expandVertically(tween(dur), expandFrom = Alignment.Bottom),
-            exit = fadeOut(tween(dur)) + shrinkVertically(tween(dur), shrinkTowards = Alignment.Bottom),
+            enter = enterAnim,
+            exit = exitAnim,
         ) {
             Column(
                 horizontalAlignment = Alignment.End,
@@ -57,24 +83,36 @@ internal fun AuthenticatorExpandableFab(
                 AuthFabMenuItem(
                     label = stringResource(R.string.authenticator_fab_scan_qr),
                     icon = VetraIcons.QrCode,
-                    onClick = onScanQr,
+                    onClick = {
+                        haptics.confirm()
+                        onScanQr()
+                    },
                 )
                 AuthFabMenuItem(
                     label = stringResource(R.string.authenticator_fab_manual_totp),
                     icon = VetraIcons.Key,
-                    onClick = onManualTotp,
+                    onClick = {
+                        haptics.confirm()
+                        onManualTotp()
+                    },
                 )
                 AuthFabMenuItem(
                     label = stringResource(R.string.authenticator_fab_import_steam),
                     icon = VetraIcons.Authenticator,
-                    onClick = onImportSteam,
+                    onClick = {
+                        haptics.confirm()
+                        onImportSteam()
+                    },
                 )
             }
         }
         val fabLabel = stringResource(R.string.nav_action_add_token)
         VetraGlassFab(
             glassState = glassState,
-            onClick = onToggle,
+            onClick = {
+                haptics.segmentTick()
+                onToggle()
+            },
             expanded = !expanded,
             icon = {
                 Icon(
@@ -96,23 +134,35 @@ private fun AuthFabMenuItem(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.heightIn(min = 48.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            onClick = onClick,
+            shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = VetraM3eTokens.cardBorderStroke(),
             tonalElevation = 4.dp,
             shadowElevation = 4.dp,
+            modifier = Modifier.heightIn(min = 48.dp),
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         SmallFloatingActionButton(
             onClick = onClick,
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
         ) {
             Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
         }

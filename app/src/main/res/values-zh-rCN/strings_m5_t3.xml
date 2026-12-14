@@ -8,4 +8,6 @@
     <string name="authenticator_live_notification_channel_name">实时 2FA 验证码</string>
     <string name="authenticator_live_notification_channel_desc">在通知栏常驻展示当前选中的验证码与剩余倒计时</string>
     <string name="authenticator_live_notification_text">%1$s · 剩余 %2$d 秒</string>
+    <string name="authenticator_screen_recording_banner">检测到屏幕录制，动态验证码已自动隐藏</string>
+    <string name="authenticator_masked_code_desc">录屏期间动态验证码已隐藏</string>
 </resources>

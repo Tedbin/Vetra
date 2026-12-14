@@ -1,21 +1,22 @@
 package dev.tedbin.vetra.feature.steam
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -36,13 +37,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
+import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
+import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraStatusPill
+import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -83,7 +87,13 @@ fun SteamGuardScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showBackButton) {
-                FilledTonalIconButton(onClick = onBackClick) {
+                FilledTonalIconButton(
+                    onClick = {
+                        haptics.segmentTick()
+                        onBackClick()
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(
                         imageVector = VetraIcons.Back,
                         contentDescription = stringResource(R.string.steam_back),
@@ -100,7 +110,11 @@ fun SteamGuardScreen(
             )
             FilledTonalIconButton(
                 enabled = !state.isBusy,
-                onClick = { pendingNetworkAction = PendingSteamNetworkAction.AlignTime },
+                onClick = {
+                    haptics.segmentTick()
+                    pendingNetworkAction = PendingSteamNetworkAction.AlignTime
+                },
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = VetraActionIcons.Sync,
@@ -108,7 +122,13 @@ fun SteamGuardScreen(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            Button(onClick = { showBindDialog = true }) {
+            Button(
+                onClick = {
+                    haptics.segmentTick()
+                    showBindDialog = true
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(
                     text = stringResource(R.string.steam_bind_action),
                     maxLines = 1,
@@ -117,6 +137,11 @@ fun SteamGuardScreen(
                 )
             }
         }
+
+        VetraScreenRecordingBanner(
+            visible = isScreenRecordingActive,
+            message = stringResource(R.string.steam_screen_recording_banner),
+        )
 
         state.statusMessage?.let { msg ->
             Surface(
@@ -148,13 +173,43 @@ fun SteamGuardScreen(
         }
 
         if (state.accounts.isEmpty()) {
-            VetraEmptyStateCard(
-                icon = VetraIcons.Authenticator,
-                title = stringResource(R.string.steam_empty_title),
-                subtitle = stringResource(R.string.steam_empty_desc),
-                actionLabel = stringResource(R.string.steam_bind_action),
-                onActionClick = { showBindDialog = true },
-            )
+            VetraConnectedCard(
+                position = ConnectedCardPosition.Single,
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    VetraEmptyIllustration(kind = VetraEmptyIllustrationKind.EMPTY_AUTHENTICATOR)
+                    Text(
+                        text = stringResource(R.string.steam_empty_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = stringResource(R.string.steam_empty_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Button(
+                        onClick = {
+                            haptics.confirm()
+                            showBindDialog = true
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.steam_bind_action),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
         } else {
             val selected = state.accounts.firstOrNull { it.entryUuid == state.selectedEntryUuid }
             val otp = selected?.let { state.codeByEntryUuid[it.entryUuid] }
@@ -215,8 +270,10 @@ fun SteamGuardScreen(
                             OutlinedButton(
                                 enabled = !state.isBusy,
                                 onClick = {
+                                    haptics.segmentTick()
                                     pendingNetworkAction = PendingSteamNetworkAction.RefreshConfirmations
                                 },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text(
                                     text = stringResource(R.string.steam_confirmations),
@@ -227,7 +284,11 @@ fun SteamGuardScreen(
                             }
                             OutlinedButton(
                                 enabled = !state.isBusy,
-                                onClick = { showQrLoginDialog = true },
+                                onClick = {
+                                    haptics.segmentTick()
+                                    showQrLoginDialog = true
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text(
                                     text = stringResource(R.string.steam_qr_login),
@@ -238,7 +299,11 @@ fun SteamGuardScreen(
                             }
                             OutlinedButton(
                                 enabled = !state.isBusy,
-                                onClick = { showTokenDialog = true },
+                                onClick = {
+                                    haptics.segmentTick()
+                                    showTokenDialog = true
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text(
                                     text = stringResource(R.string.steam_tokens),
@@ -249,7 +314,11 @@ fun SteamGuardScreen(
                             }
                             OutlinedButton(
                                 enabled = !state.isBusy,
-                                onClick = { onExportMaFileClick(selected.entryUuid) },
+                                onClick = {
+                                    haptics.segmentTick()
+                                    onExportMaFileClick(selected.entryUuid)
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text(
                                     text = stringResource(R.string.steam_export_mafile),
@@ -270,8 +339,14 @@ fun SteamGuardScreen(
                                 haptics.confirm()
                                 onCopyCode(value)
                             },
-                            onRequestRevealRecoveryCode = { showRecoveryConfirmDialog = true },
-                            onHideRecoveryCode = { onEvent(SteamGuardEvent.HideRecoveryCode) },
+                            onRequestRevealRecoveryCode = {
+                                haptics.segmentTick()
+                                showRecoveryConfirmDialog = true
+                            },
+                            onHideRecoveryCode = {
+                                haptics.segmentTick()
+                                onEvent(SteamGuardEvent.HideRecoveryCode)
+                            },
                         )
                     }
                 }
@@ -286,8 +361,10 @@ fun SteamGuardScreen(
                     }
                 }
 
-                items(state.confirmations, key = { it.id }) { item ->
+                itemsIndexed(state.confirmations, key = { _, item -> item.id }) { idx, item ->
                     SteamConfirmationCard(
+                        index = idx,
+                        count = state.confirmations.size,
                         item = item,
                         isBusy = state.isBusy,
                         onReject = {
@@ -353,81 +430,4 @@ fun SteamGuardScreen(
         onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker,
         onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
     )
-}
-
-@Composable
-private fun SteamConfirmationCard(
-    item: SteamConfirmationItem,
-    isBusy: Boolean,
-    onReject: () -> Unit,
-    onAllow: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = item.headline,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                VetraStatusPill(
-                    text = stringResource(R.string.steam_confirmation_badge),
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
-            if (item.summary.isNotBlank()) {
-                Text(
-                    text = item.summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    enabled = !isBusy,
-                    onClick = onReject,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = stringResource(R.string.steam_reject),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Button(
-                    enabled = !isBusy,
-                    onClick = onAllow,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = stringResource(R.string.steam_allow),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
 }

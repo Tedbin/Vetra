@@ -5,12 +5,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -23,8 +22,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
+import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
@@ -83,17 +84,23 @@ internal fun CxfExchangeDialog(
 @Composable
 internal fun VaultPasskeyCard(
     item: PasskeyMatch,
+    index: Int = 0,
+    totalCount: Int = 1,
     isReadOnly: Boolean,
     isBusy: Boolean,
     onOpenEntry: () -> Unit,
     onRequestDelete: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    VetraConnectedCard(
+        index = index,
+        count = totalCount,
+        contentPadding = PaddingValues(14.dp),
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 VetraEntryAvatar(
                     title = item.entryTitle.ifBlank { item.rpId },
                     urls = listOf("https://${item.rpId}"),
@@ -103,18 +110,20 @@ internal fun VaultPasskeyCard(
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        item.entryTitle.ifBlank { item.rpId },
+                        text = item.entryTitle.ifBlank { item.rpId },
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = "${item.rpId} · ${item.userName.ifBlank { item.userDisplayName }}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    VetraForceLtr {
+                        Text(
+                            text = "${item.rpId} · ${item.userName.ifBlank { item.userDisplayName }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (item.createdAtEpochSec > 0L) {
                         val formatted = remember(item.createdAtEpochSec) {
                             DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -129,11 +138,26 @@ internal fun VaultPasskeyCard(
                 }
             }
             VetraStatusPill(text = stringResource(R.string.passkey_badge_vault))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpenEntry) { Text(stringResource(R.string.passkey_manager_open_entry)) }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onOpenEntry,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.passkey_manager_open_entry))
+                }
                 if (!isReadOnly) {
-                    TextButton(enabled = !isBusy, onClick = onRequestDelete) {
-                        Text(stringResource(R.string.passkey_manager_delete), color = MaterialTheme.colorScheme.error)
+                    TextButton(
+                        enabled = !isBusy,
+                        onClick = onRequestDelete,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.passkey_manager_delete),
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
             }

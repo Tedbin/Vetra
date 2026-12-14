@@ -1,7 +1,5 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
@@ -24,7 +23,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,13 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.model.EntryDetail
@@ -110,7 +103,10 @@ fun SecureNotesScreen(
                     handle.listEntries(kindFilter = EntryKind.SecureNote)
                 }.getOrDefault(emptyList())
                 summaries
-                    .sortedWith(compareByDescending<dev.tedbin.vetra.core.model.EntrySummary> { it.isFavorite }.thenByDescending { it.updatedAtEpochSec })
+                    .sortedWith(
+                        compareByDescending<dev.tedbin.vetra.core.model.EntrySummary> { it.isFavorite }
+                            .thenByDescending { it.updatedAtEpochSec },
+                    )
                     .mapNotNull { s -> runCatching { handle.getEntryDetail(s.uuid) }.getOrNull() }
             }
         }
@@ -134,13 +130,19 @@ fun SecureNotesScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(
+                        onClick = onBackClick,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
                         Icon(VetraIcons.Back, contentDescription = null)
                     }
                     Text(stringResource(R.string.secure_notes_title), style = MaterialTheme.typography.titleLarge)
                 }
                 if (!isReadOnly) {
-                    IconButton(onClick = onCreateNote) {
+                    IconButton(
+                        onClick = onCreateNote,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
                         Icon(VetraIcons.Add, contentDescription = stringResource(R.string.edit_new_entry))
                     }
                 }
@@ -158,7 +160,10 @@ fun SecureNotesScreen(
                 leadingIcon = { Icon(VetraIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 trailingIcon = if (searchQuery.isNotEmpty()) {
                     {
-                        IconButton(onClick = { searchQuery = "" }) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
                             Icon(VetraIcons.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                     }
@@ -199,13 +204,13 @@ fun SecureNotesScreen(
                 isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                filteredNotes.isEmpty() -> Box(modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
-                    VetraEmptyStateCard(
-                        icon = VetraActionIcons.Description,
-                        title = stringResource(R.string.secure_notes_empty_title),
-                        subtitle = stringResource(R.string.secure_notes_empty_subtitle),
-                        actionLabel = if (!isReadOnly) stringResource(R.string.edit_new_entry) else null,
-                        onActionClick = if (!isReadOnly) onCreateNote else null,
+                filteredNotes.isEmpty() -> {
+                    val isFilteredEmpty = searchQuery.isNotBlank() || selectedTag != null
+                    SecureNotesEmptyState(
+                        isFilteredEmpty = isFilteredEmpty,
+                        canCreate = !isReadOnly && !isFilteredEmpty,
+                        onCreateNote = onCreateNote,
+                        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
                     )
                 }
                 else -> LazyVerticalStaggeredGrid(
@@ -224,89 +229,6 @@ fun SecureNotesScreen(
                             onClick = { onOpenNote(detail.summary.uuid) },
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SecureNoteGridCard(
-    detail: EntryDetail,
-    onClick: () -> Unit,
-) {
-    val isMarkdown = detail.plainField("VETRA_NOTE_FORMAT").equals("markdown", ignoreCase = true)
-    val taskProgress = remember(detail.notes) { countMarkdownTasks(detail.notes) }
-    val shape = RoundedCornerShape(18.dp)
-    Surface(
-        shape = shape,
-        color = VetraM3eTokens.listCardContainerColor(),
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .clickable(onClick = onClick),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (isMarkdown) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-                ) {
-                    Text(
-                        text = stringResource(if (isMarkdown) R.string.note_format_markdown else R.string.note_format_plain),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isMarkdown) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
-                if (detail.summary.isFavorite) {
-                    Icon(
-                        imageVector = VetraIcons.Star,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
-            Text(
-                text = detail.summary.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (detail.notes.isNotBlank()) {
-                Text(
-                    text = detail.notes.trim(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 5,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (taskProgress.total > 0) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
-                ) {
-                    Text(
-                        text = stringResource(
-                            R.string.secure_notes_tasks_progress,
-                            taskProgress.completed,
-                            taskProgress.total,
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
                 }
             }
         }
