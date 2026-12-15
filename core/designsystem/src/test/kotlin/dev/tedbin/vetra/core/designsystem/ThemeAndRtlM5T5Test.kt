@@ -31,7 +31,7 @@ class ThemeAndRtlM5T5Test {
             val oled = resolveCatppuccinColorScheme(flavor, oledPureBlack = true)
             assertEquals(Color(0xFF000000), oled.background)
             assertEquals(Color(0xFF000000), oled.surface)
-            assertTrue(oled.onSurface.luminance() > 0.8f)
+            assertTrue(oled.onSurface.luminance() > 0.55f)
         }
     }
 

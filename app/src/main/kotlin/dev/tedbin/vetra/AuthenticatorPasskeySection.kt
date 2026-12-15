@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,17 +17,16 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,7 +50,6 @@ import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
@@ -89,13 +89,13 @@ internal fun AuthenticatorPasskeySection(
         state = listState,
         modifier = modifier,
         contentPadding = resolvedPadding,
-        verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         headerContent?.invoke(this)
         if (passkeys.isEmpty()) {
             item(key = "passkeys_empty") {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = monicaTotpCardBorder(),
                     tonalElevation = 0.dp,
@@ -137,34 +137,36 @@ internal fun AuthenticatorPasskeySection(
                 passkeys,
                 key = { _, item -> "${item.entryUuid}:${item.credentialIdB64Url}" },
             ) { _, item ->
+                // Monica Pass PasskeyListItem: Surface(16.dp, surfaceContainerLow), 16.dp padding,
+                // 40.dp icon + 12.dp spacer + titleMedium Bold + bodySmall + trailing Delete / ArrowForward
                 Surface(
                     onClick = { onOpenEntry(item.entryUuid) },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = monicaTotpCardBorder(),
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         VetraEntryAvatar(
                             title = item.entryTitle.ifBlank { item.rpId },
                             urls = listOf("https://${item.rpId}"),
                             fallbackIcon = VetraIcons.Key,
-                            size = VetraAvatarTokens.ListRowSize,
+                            size = 40.dp,
                             cornerRadius = VetraAvatarTokens.ListRowCornerRadius,
                         )
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
                                 text = item.entryTitle.ifBlank { item.rpId },
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -206,6 +208,12 @@ internal fun AuthenticatorPasskeySection(
                                 )
                             }
                         }
+                        Icon(
+                            imageVector = VetraIcons.Forward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }

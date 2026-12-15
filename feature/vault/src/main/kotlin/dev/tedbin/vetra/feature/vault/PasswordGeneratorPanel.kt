@@ -2,20 +2,17 @@ package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,22 +20,24 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraPasswordStrengthBadge
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
+import dev.tedbin.vetra.core.designsystem.monicaFrostedCardBorder
+import dev.tedbin.vetra.core.designsystem.monicaFrostedCardColors
 import dev.tedbin.vetra.core.designsystem.rememberHighlightedPassword
 import dev.tedbin.vetra.core.session.PassphraseGeneratorConfig
 import dev.tedbin.vetra.core.session.PasswordGenerator
 import dev.tedbin.vetra.core.session.PasswordGeneratorConfig
-import kotlin.math.roundToInt
 
 /**
  * Inline CSPRNG password & diceware passphrase generator panel using non-saveable local state.
  * Applies the generated secret directly into the caller's [targetState] and zeroizes
  * the transient CharArray immediately.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PasswordGeneratorPanel(
     targetState: TextFieldState,
@@ -60,31 +59,20 @@ fun PasswordGeneratorPanel(
     var includeNumber by remember { mutableStateOf(true) }
     var preview by remember { mutableStateOf<String?>(null) }
 
-    fun currentRandomConfig(
-        nextLength: Int = length,
-        nextUpper: Boolean = includeUpper,
-        nextLower: Boolean = includeLower,
-        nextDigits: Boolean = includeDigits,
-        nextSymbols: Boolean = includeSymbols,
-        nextExcludeAmbiguous: Boolean = excludeAmbiguous,
-    ) = PasswordGeneratorConfig(
-        length = nextLength,
-        includeUppercase = nextUpper,
-        includeLowercase = nextLower,
-        includeDigits = nextDigits,
-        includeSymbols = nextSymbols,
-        excludeAmbiguous = nextExcludeAmbiguous,
+    fun currentRandomConfig() = PasswordGeneratorConfig(
+        length = length,
+        includeUppercase = includeUpper,
+        includeLowercase = includeLower,
+        includeDigits = includeDigits,
+        includeSymbols = includeSymbols,
+        excludeAmbiguous = excludeAmbiguous,
     )
 
-    fun currentPassphraseConfig(
-        nextWords: Int = wordCount,
-        nextCap: Boolean = capitalizeWords,
-        nextNum: Boolean = includeNumber,
-    ) = PassphraseGeneratorConfig(
-        wordCount = nextWords,
+    fun currentPassphraseConfig() = PassphraseGeneratorConfig(
+        wordCount = wordCount,
         separator = "-",
-        capitalize = nextCap,
-        includeNumber = nextNum,
+        capitalize = capitalizeWords,
+        includeNumber = includeNumber,
     )
 
     val entropyBits = remember(
@@ -96,6 +84,19 @@ fun PasswordGeneratorPanel(
         } else {
             PasswordGenerator.estimateEntropyBits(currentRandomConfig())
         }
+    }
+
+    val strengthTier = when {
+        entropyBits < 40 -> 0
+        entropyBits < 60 -> 1
+        entropyBits < 82 -> 2
+        else -> 3
+    }
+    val strengthLabelRes = when (strengthTier) {
+        0 -> R.string.strength_weak
+        1 -> R.string.strength_fair
+        2 -> R.string.strength_good
+        else -> R.string.strength_strong
     }
 
     fun regenerate(isPassphrase: Boolean = passphraseMode): String {
@@ -111,29 +112,36 @@ fun PasswordGeneratorPanel(
         }
     }
 
-    Card(
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(16.dp),
+        color = monicaFrostedCardColors(),
+        border = monicaFrostedCardBorder(),
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = stringResource(R.string.gen_title, entropyBits),
-                    style = MaterialTheme.typography.titleSmall,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.gen_title, entropyBits),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    VetraPasswordStrengthBadge(label = stringResource(strengthLabelRes), tier = strengthTier)
+                }
                 OutlinedButton(
                     enabled = enabled,
                     onClick = {
                         expanded = !expanded
-                        if (expanded && preview == null) {
-                            preview = regenerate()
-                        }
+                        if (expanded && preview == null) preview = regenerate()
                     },
                 ) {
                     Text(stringResource(if (expanded) R.string.detail_hide else R.string.gen_generate))
@@ -144,119 +152,120 @@ fun PasswordGeneratorPanel(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = !passphraseMode,
-                        onClick = {
-                            passphraseMode = false
-                            preview = regenerate(isPassphrase = false)
-                        },
+                        onClick = { passphraseMode = false; preview = regenerate(isPassphrase = false) },
                         label = { Text(stringResource(R.string.gen_mode_random)) },
                     )
                     FilterChip(
                         selected = passphraseMode,
-                        onClick = {
-                            passphraseMode = true
-                            preview = regenerate(isPassphrase = true)
-                        },
+                        onClick = { passphraseMode = true; preview = regenerate(isPassphrase = true) },
                         label = { Text(stringResource(R.string.gen_mode_passphrase)) },
                     )
                 }
 
-                if (isScreenRecordingActive) {
-                    Text("••••••••••••", style = VetraSecretTypography.passwordMono)
-                } else {
-                    Text(
-                        text = rememberHighlightedPassword(preview.orEmpty()),
-                        style = VetraSecretTypography.passwordMono,
-                    )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = monicaFrostedCardBorder(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (isScreenRecordingActive) {
+                        Text(
+                            text = "••••••••••••",
+                            style = VetraSecretTypography.passwordMono,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    } else {
+                        Text(
+                            text = rememberHighlightedPassword(preview.orEmpty()),
+                            style = VetraSecretTypography.passwordMono,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
                 }
 
                 if (passphraseMode) {
-                    Text(
-                        text = stringResource(R.string.gen_words_count, wordCount),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Slider(
-                        value = wordCount.toFloat(),
-                        onValueChange = { wordCount = it.roundToInt().coerceIn(3, 10) },
+                    MonicaIntegerSliderWithInput(
+                        label = stringResource(R.string.gen_words_count, wordCount),
+                        value = wordCount,
+                        valueRange = 3..10,
+                        enabled = enabled,
+                        onValueChange = { wordCount = it },
                         onValueChangeFinished = { preview = regenerate(isPassphrase = true) },
-                        valueRange = 3f..10f,
-                        enabled = enabled,
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = capitalizeWords,
-                            onClick = {
-                                capitalizeWords = !capitalizeWords
-                                preview = regenerate(isPassphrase = true)
-                            },
-                            label = { Text(stringResource(R.string.gen_capitalize)) },
-                        )
-                        FilterChip(
-                            selected = includeNumber,
-                            onClick = {
-                                includeNumber = !includeNumber
-                                preview = regenerate(isPassphrase = true)
-                            },
-                            label = { Text(stringResource(R.string.gen_include_number)) },
-                        )
-                    }
+                    MonicaGeneratorToggleRow(
+                        badge = "Aa",
+                        title = stringResource(R.string.gen_capitalize),
+                        checked = capitalizeWords,
+                        enabled = enabled,
+                        onCheckedChange = { capitalizeWords = it; preview = regenerate(isPassphrase = true) },
+                    )
+                    MonicaGeneratorToggleRow(
+                        badge = "09",
+                        title = stringResource(R.string.gen_include_number),
+                        checked = includeNumber,
+                        enabled = enabled,
+                        onCheckedChange = { includeNumber = it; preview = regenerate(isPassphrase = true) },
+                    )
                 } else {
-                    Text(text = stringResource(R.string.gen_length, length), style = MaterialTheme.typography.labelMedium)
-                    Slider(
-                        value = length.toFloat(),
-                        onValueChange = { length = it.roundToInt().coerceIn(8, 64) },
-                        onValueChangeFinished = { preview = regenerate(isPassphrase = false) },
-                        valueRange = 8f..64f,
+                    MonicaIntegerSliderWithInput(
+                        label = stringResource(R.string.gen_length, length),
+                        value = length,
+                        valueRange = 8..64,
                         enabled = enabled,
+                        onValueChange = { length = it },
+                        onValueChangeFinished = { preview = regenerate(isPassphrase = false) },
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        FilterChip(
-                            selected = includeUpper,
-                            onClick = {
-                                if (includeUpper && !includeLower && !includeDigits && !includeSymbols) return@FilterChip
-                                includeUpper = !includeUpper
-                                preview = regenerate(isPassphrase = false)
-                            },
-                            label = { Text("A-Z") },
-                        )
-                        FilterChip(
-                            selected = includeLower,
-                            onClick = {
-                                if (includeLower && !includeUpper && !includeDigits && !includeSymbols) return@FilterChip
-                                includeLower = !includeLower
-                                preview = regenerate(isPassphrase = false)
-                            },
-                            label = { Text("a-z") },
-                        )
-                        FilterChip(
-                            selected = includeDigits,
-                            onClick = {
-                                if (includeDigits && !includeUpper && !includeLower && !includeSymbols) return@FilterChip
-                                includeDigits = !includeDigits
-                                preview = regenerate(isPassphrase = false)
-                            },
-                            label = { Text("0-9") },
-                        )
-                        FilterChip(
-                            selected = includeSymbols,
-                            onClick = {
-                                if (includeSymbols && !includeUpper && !includeLower && !includeDigits) return@FilterChip
-                                includeSymbols = !includeSymbols
-                                preview = regenerate(isPassphrase = false)
-                            },
-                            label = { Text("!@#") },
-                        )
-                        FilterChip(
-                            selected = excludeAmbiguous,
-                            onClick = {
-                                excludeAmbiguous = !excludeAmbiguous
-                                preview = regenerate(isPassphrase = false)
-                            },
-                            label = { Text("No 0O1lI") },
-                        )
-                    }
+                    MonicaGeneratorToggleRow(
+                        badge = "AZ",
+                        title = "A-Z",
+                        checked = includeUpper,
+                        enabled = enabled,
+                        onCheckedChange = { next ->
+                            if (next || includeLower || includeDigits || includeSymbols) {
+                                includeUpper = next; preview = regenerate(false)
+                            }
+                        },
+                    )
+                    MonicaGeneratorToggleRow(
+                        badge = "az",
+                        title = "a-z",
+                        checked = includeLower,
+                        enabled = enabled,
+                        onCheckedChange = { next ->
+                            if (next || includeUpper || includeDigits || includeSymbols) {
+                                includeLower = next; preview = regenerate(false)
+                            }
+                        },
+                    )
+                    MonicaGeneratorToggleRow(
+                        badge = "09",
+                        title = "0-9",
+                        checked = includeDigits,
+                        enabled = enabled,
+                        onCheckedChange = { next ->
+                            if (next || includeUpper || includeLower || includeSymbols) {
+                                includeDigits = next; preview = regenerate(false)
+                            }
+                        },
+                    )
+                    MonicaGeneratorToggleRow(
+                        badge = "#!",
+                        title = "!@#",
+                        checked = includeSymbols,
+                        enabled = enabled,
+                        onCheckedChange = { next ->
+                            if (next || includeUpper || includeLower || includeDigits) {
+                                includeSymbols = next; preview = regenerate(false)
+                            }
+                        },
+                    )
+                    MonicaGeneratorToggleRow(
+                        badge = "0O",
+                        title = "No 0O1lI",
+                        checked = excludeAmbiguous,
+                        enabled = enabled,
+                        onCheckedChange = { excludeAmbiguous = it; preview = regenerate(false) },
+                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

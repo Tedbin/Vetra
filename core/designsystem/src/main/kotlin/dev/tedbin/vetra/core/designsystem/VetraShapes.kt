@@ -19,6 +19,9 @@ val VetraShapes: Shapes = Shapes(
  */
 val VetraCapsuleShape: RoundedCornerShape = RoundedCornerShape(50)
 
+/** ID-1 bank card corner shape (~3.18mm radius on 53.98mm short edge, matching Monica BankCardShape). */
+val MonicaBankCardShape: RoundedCornerShape = RoundedCornerShape(percent = 6)
+
 /**
  * Position of an item inside an M3E connected card group.
  */

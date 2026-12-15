@@ -4,4 +4,16 @@
     <string name="nav_tab_passkey">密钥</string>
     <string name="authenticator_live_notification_permission_missing">请先在系统设置中开启通知权限以固定实时验证码</string>
     <string name="common_more">更多</string>
+    <string name="authenticator_menu_copy">复制验证码</string>
+    <string name="authenticator_menu_edit">编辑</string>
+    <string name="authenticator_menu_show_qr">显示二维码</string>
+    <string name="authenticator_menu_delete">删除</string>
+    <string name="security_score_out_of_100">/100</string>
+    <string name="security_score_good">良好</string>
+    <string name="security_score_fair">一般</string>
+    <string name="security_score_needs_attention">需要关注</string>
+    <string name="security_risk_section_title">安全风险项</string>
+    <string name="security_issue_count_subtitle">%1$d 项需要处理</string>
+    <string name="security_issue_clear_subtitle">未发现风险</string>
+    <string name="security_scanning_vault">正在扫描密码库…</string>
 </resources>

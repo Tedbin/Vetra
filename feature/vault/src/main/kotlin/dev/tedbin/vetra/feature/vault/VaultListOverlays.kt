@@ -14,6 +14,12 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +37,6 @@ import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
-import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
@@ -136,7 +141,7 @@ internal fun VaultEntriesListBody(
                         if (slot.isExpanded) {
                             Column(
                                 modifier = itemAnimModifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 VaultDomainStackHeaderCard(
                                     domain = slot.domain,
@@ -145,22 +150,24 @@ internal fun VaultEntriesListBody(
                                     position = ConnectedCardPosition.First,
                                     onToggleExpand = { onToggleDomainExpand(slot.domain) },
                                 )
-                                slot.entries.forEachIndexed { childIdx, childEntry ->
-                                    VaultEntryRowItem(
-                                        entry = childEntry,
-                                        index = childIdx + 1,
-                                        totalCount = slot.entries.size + 1,
-                                        state = state,
-                                        density = listDensity,
-                                        isScreenRecordingActive = isScreenRecordingActive,
-                                        selectedUuids = selectedUuids,
-                                        onToggleSelection = onToggleSelection,
-                                        onEntryClick = onEntryClick,
-                                        onEvent = onEvent,
-                                        onRequestPermanentDelete = onRequestPermanentDelete,
-                                        onCopySensitive = onCopySensitive,
-                                        onCopiedSnackbar = onCopiedSnackbar,
-                                    )
+                                VaultExpandedStackChildrenContainer {
+                                    slot.entries.forEachIndexed { childIdx, childEntry ->
+                                        VaultEntryRowItem(
+                                            entry = childEntry,
+                                            index = childIdx + 1,
+                                            totalCount = slot.entries.size + 1,
+                                            state = state,
+                                            density = listDensity,
+                                            isScreenRecordingActive = isScreenRecordingActive,
+                                            selectedUuids = selectedUuids,
+                                            onToggleSelection = onToggleSelection,
+                                            onEntryClick = onEntryClick,
+                                            onEvent = onEvent,
+                                            onRequestPermanentDelete = onRequestPermanentDelete,
+                                            onCopySensitive = onCopySensitive,
+                                            onCopiedSnackbar = onCopiedSnackbar,
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -284,11 +291,13 @@ internal fun VaultFilterChipsSection(
         VetraFilterPill(
             label = stringResource(R.string.vault_filter_favorites),
             selected = state.favoritesOnly,
+            leadingIcon = Icons.Default.Favorite,
             onClick = { haptics.segmentTick(); onEvent(VaultListEvent.ToggleFavoritesOnly(!state.favoritesOnly)) },
         )
         VetraFilterPill(
             label = stringResource(R.string.vault_kind_login),
             selected = !walletFilterActive && state.selectedKind == EntryKind.Login,
+            leadingIcon = Icons.Default.Lock,
             onClick = {
                 haptics.segmentTick()
                 onWalletFilterChanged(false)
@@ -305,6 +314,7 @@ internal fun VaultFilterChipsSection(
             VetraFilterPill(
                 label = walletLabel,
                 selected = walletFilterActive,
+                leadingIcon = Icons.Default.CreditCard,
                 onClick = {
                     haptics.segmentTick()
                     if (!walletFilterActive) {
@@ -338,6 +348,7 @@ internal fun VaultFilterChipsSection(
         VetraFilterPill(
             label = stringResource(R.string.vault_kind_note),
             selected = !walletFilterActive && state.selectedKind == EntryKind.SecureNote,
+            leadingIcon = Icons.Default.Description,
             onClick = {
                 haptics.segmentTick()
                 onWalletFilterChanged(false)
@@ -347,6 +358,7 @@ internal fun VaultFilterChipsSection(
         VetraFilterPill(
             label = stringResource(R.string.vault_kind_passkey),
             selected = !walletFilterActive && state.selectedKind == EntryKind.Passkey,
+            leadingIcon = Icons.Default.Key,
             onClick = {
                 haptics.segmentTick()
                 onWalletFilterChanged(false)

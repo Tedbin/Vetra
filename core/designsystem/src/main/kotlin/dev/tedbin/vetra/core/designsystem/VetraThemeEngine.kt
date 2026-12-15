@@ -149,7 +149,7 @@ fun VetraTheme(
     }
     val effectivePalette = when (dynamicColor) {
         true -> VetraColorPalette.DYNAMIC_MONET
-        false -> if (colorPalette == VetraColorPalette.DYNAMIC_MONET) VetraColorPalette.VETRA_TEAL else colorPalette
+        false -> colorPalette
         null -> colorPalette
     }
     val effectiveOledPureBlack = useDarkTheme && (oledPureBlack ?: amoledBlack)
@@ -172,7 +172,7 @@ fun VetraTheme(
         basePolicy
     }
 
-    val dynamicScheme: ColorScheme? = if (catppuccinFlavor == null && effectivePalette == VetraColorPalette.DYNAMIC_MONET) {
+    val dynamicScheme: ColorScheme? = if (catppuccinFlavor == null && effectivePalette == VetraColorPalette.DYNAMIC_MONET && dynamicColor != false) {
         if (useDarkTheme) {
             runCatching { dynamicDarkColorScheme(context) }.getOrNull()
         } else {

@@ -30,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -54,13 +53,11 @@ import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraOledTokens
-import dev.tedbin.vetra.core.designsystem.VetraPalettePreview
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraSeedColor
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.designsystem.VetraUiScale
-import dev.tedbin.vetra.core.designsystem.previewSwatches
 import dev.tedbin.vetra.core.designsystem.resolveCatppuccinColorScheme
 import dev.tedbin.vetra.core.designsystem.resolveVetraColorScheme
 
@@ -312,100 +309,6 @@ internal fun AppearanceSeedColorSelector(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun AppearancePaletteGrid(
-    selectedPalette: VetraColorPalette,
-    selectedCatppuccin: VetraCatppuccinFlavor?,
-    selectedSeed: VetraSeedColor?,
-    oledPureBlack: Boolean,
-    onSelectPalette: (VetraColorPalette) -> Unit,
-    onSelectCatppuccin: (VetraCatppuccinFlavor) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val isDark = scheme.surface.luminance() < 0.5f
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = stringResource(R.string.settings_color_palette), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-        val curated = listOf(
-            VetraColorPalette.DYNAMIC_MONET to R.string.settings_palette_monet,
-            VetraColorPalette.VETRA_TEAL to R.string.settings_palette_teal,
-            VetraColorPalette.OBSIDIAN_INDIGO to R.string.settings_palette_indigo,
-            VetraColorPalette.AMBER_VAULT to R.string.settings_palette_amber,
-            VetraColorPalette.ROSE_QUARTZ to R.string.settings_palette_rose,
-        )
-        PaletteSwatchGrid(
-            items = curated.map { (palette, labelRes) ->
-                Triple(
-                    stringResource(labelRes),
-                    selectedCatppuccin == null && selectedPalette == palette,
-                    palette.previewSwatches(isDark = isDark, dynamicScheme = scheme, oledPureBlack = oledPureBlack, seedColor = selectedSeed),
-                ) to { onSelectPalette(palette) }
-            },
-        )
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = stringResource(R.string.appearance_catppuccin_section), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-        val catppuccin = listOf(
-            VetraCatppuccinFlavor.LATTE to R.string.appearance_catppuccin_latte,
-            VetraCatppuccinFlavor.FRAPPE to R.string.appearance_catppuccin_frappe,
-            VetraCatppuccinFlavor.MACCHIATO to R.string.appearance_catppuccin_macchiato,
-            VetraCatppuccinFlavor.MOCHA to R.string.appearance_catppuccin_mocha,
-        )
-        PaletteSwatchGrid(
-            items = catppuccin.map { (flavor, labelRes) ->
-                Triple(
-                    stringResource(labelRes),
-                    selectedCatppuccin == flavor,
-                    flavor.previewSwatches(oledPureBlack = oledPureBlack, seedColor = selectedSeed),
-                ) to { onSelectCatppuccin(flavor) }
-            },
-        )
-    }
-}
-
-@Composable
-private fun PaletteSwatchGrid(
-    items: List<Pair<Triple<String, Boolean, VetraPalettePreview>, () -> Unit>>,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val restingBorder = VetraM3eTokens.cardBorderStroke()
-    val restingElevation = VetraM3eTokens.listCardShadowElevation()
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.chunked(2).forEach { rowItems ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                rowItems.forEach { (meta, onClick) ->
-                    val (label, selected, swatches) = meta
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = swatches.surfaceContainerHigh,
-                        border = if (selected) BorderStroke(2.dp, scheme.primary) else restingBorder,
-                        shadowElevation = restingElevation,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(20.dp).clip(CircleShape).background(swatches.primary))
-                                Box(Modifier.size(16.dp).clip(CircleShape).background(swatches.secondary))
-                                Box(Modifier.size(16.dp).clip(CircleShape).background(swatches.primaryContainer))
-                            }
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (swatches.surfaceContainerHigh.luminance() < 0.45f) Color(0xFFF3F6FA) else Color(0xFF161D1D),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
         }
     }

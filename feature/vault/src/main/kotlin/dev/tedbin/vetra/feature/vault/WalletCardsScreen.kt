@@ -321,7 +321,7 @@ fun WalletCardsScreen(
                     }
                     if (identityDocs.isNotEmpty()) {
                         item(key = "wallet_identity_section") {
-                            Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 VetraConnectedGroupHeader(title = stringResource(R.string.wallet_category_identity))
                                 if (identityDocs.size > 1 && !isIdentityStackExpanded) {
                                     WalletIdentityStackCard(

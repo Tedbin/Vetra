@@ -56,7 +56,6 @@ import dev.tedbin.vetra.core.designsystem.VetraCatppuccinFlavor
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
-import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
@@ -67,6 +66,8 @@ import dev.tedbin.vetra.core.designsystem.VetraSettingsActionRow
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
+import dev.tedbin.vetra.core.designsystem.monicaPullToSearch
+import dev.tedbin.vetra.core.designsystem.rememberMonicaPullToSearchState
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 import dev.tedbin.vetra.core.designsystem.vetraGlassScrollSource
 import dev.tedbin.vetra.core.model.CsvImportFormat
@@ -124,6 +125,7 @@ data class SettingsSearchEntry(
     val subtitle: String,
     val keywords: List<String>,
     val icon: ImageVector = VetraIcons.Settings,
+    val section: String = "",
     val onClick: () -> Unit = {},
 )
 
@@ -133,6 +135,7 @@ fun filterSettingsSearchEntries(entries: List<SettingsSearchEntry>, query: Strin
     return entries.filter { item ->
         item.title.lowercase().contains(needle) ||
             item.subtitle.lowercase().contains(needle) ||
+            item.section.lowercase().contains(needle) ||
             item.keywords.any { it.lowercase().contains(needle) }
     }
 }
@@ -247,34 +250,32 @@ fun SettingsScreen(
             VetraCatppuccinFlavor.MACCHIATO -> "Catppuccin Macchiato"
             VetraCatppuccinFlavor.MOCHA -> "Catppuccin Mocha"
         }
-    } ?: stringResource(when (state.colorPalette) {
-        VetraColorPalette.DYNAMIC_MONET -> R.string.settings_palette_monet
-        VetraColorPalette.VETRA_TEAL -> R.string.settings_palette_teal
-        VetraColorPalette.OBSIDIAN_INDIGO -> R.string.settings_palette_indigo
-        VetraColorPalette.AMBER_VAULT -> R.string.settings_palette_amber
-        VetraColorPalette.ROSE_QUARTZ -> R.string.settings_palette_rose
-    })
+    } ?: stringResource(paletteDisplayNameRes(state.colorPalette))
 
+    val secAppearance = stringResource(R.string.settings_section_appearance)
+    val secSystem = stringResource(R.string.settings_section_system)
+    val secVault = stringResource(R.string.settings_section_vault)
+    val secDiag = stringResource(R.string.settings_section_diagnostics)
     val appearanceAction: () -> Unit = { onOpenAppearanceScreen?.invoke() ?: run { showAppearanceSheet = true } }
     val dockAction: () -> Unit = { onOpenDockCustomization?.invoke() ?: run { showDockSheet = true } }
     val searchIndex = listOf(
-        SettingsSearchEntry("appearance", stringResource(R.string.settings_appearance_title), stringResource(R.string.settings_appearance_summary, themeModeLabel, paletteLabel), listOf("theme", "appearance", "color", "oled", "catppuccin", "contrast", "solid", "外观", "主题", "配色", "缩放", "触觉", "对比度", "纯色"), VetraIcons.Palette, appearanceAction),
-        SettingsSearchEntry("dock", stringResource(R.string.m5_t4_settings_dock_title), stringResource(R.string.m5_t4_settings_dock_desc, state.dockTabIds.size), listOf("dock", "bottom", "navigation", "tabs", "底栏", "导航", "排序"), VetraActionIcons.Tune, dockAction),
-        SettingsSearchEntry("autofill", stringResource(R.string.settings_autofill), stringResource(R.string.settings_autofill_desc), listOf("autofill", "自动填充"), VetraActionIcons.Tune, onOpenAutofillSettings),
-        SettingsSearchEntry("passkey", stringResource(R.string.settings_passkeys), stringResource(R.string.settings_passkeys_desc), listOf("passkey", "credential", "webauthn", "通行密钥"), VetraIcons.Key, onOpenCredentialProviderSettings),
-        SettingsSearchEntry("autofill_rules", stringResource(R.string.settings_autofill_rules_title), stringResource(R.string.settings_autofill_rules_sheet_desc), listOf("subdomain", "totp", "blacklist", "规则", "子域名"), VetraActionIcons.Tune) { showAutofillRulesSheet = true },
-        SettingsSearchEntry("permissions", stringResource(R.string.m5_t4_settings_permissions_title), stringResource(R.string.m5_t4_settings_permissions_desc), listOf("permission", "diagnostics", "battery", "nfc", "usb", "saf", "权限", "诊断", "电池", "通知"), VetraIcons.Security, onOpenPermissionDiagnostics),
-        SettingsSearchEntry("recycle_bin", stringResource(R.string.m5_t4_settings_recycle_bin_title), stringResource(R.string.m5_t4_settings_recycle_bin_desc, state.recycleBinRetentionDays), listOf("recycle", "trash", "retention", "回收站", "保留"), VetraActionIcons.Delete, onOpenRecycleBin),
-        SettingsSearchEntry("immediate_flush", stringResource(R.string.m5_t4_settings_immediate_flush_title), stringResource(R.string.m5_t4_settings_immediate_flush_desc), listOf("flush", "sync", "saf", "跨端", "立即刷盘", "同步"), VetraExtraIcons.FlashOn) { onImmediateFlushChanged(!state.immediateFlushEnabled) },
-        SettingsSearchEntry("steam", stringResource(R.string.settings_steam_guard), stringResource(R.string.settings_steam_guard_desc), listOf("steam", "guard", "令牌"), VetraIcons.Authenticator, onOpenSteamGuard),
-        SettingsSearchEntry("dedup", stringResource(R.string.settings_dedup), stringResource(R.string.settings_dedup_desc), listOf("dedup", "duplicate", "去重"), VetraActionIcons.Sync, onOpenDedup),
-        SettingsSearchEntry("wal", stringResource(R.string.settings_wal_recovery), stringResource(R.string.settings_wal_recovery_desc), listOf("wal", "recovery", "恢复", "灾难"), VetraIcons.Security, onOpenWalRecovery),
-        SettingsSearchEntry("export", stringResource(R.string.settings_export_kdbx), stringResource(R.string.settings_export_kdbx_desc), listOf("export", "kdbx", "backup", "导出", "备份"), VetraActionIcons.Upload, onExportStandardKdbx),
-        SettingsSearchEntry("switch_vault", stringResource(R.string.settings_switch_vault), stringResource(R.string.settings_switch_vault_desc), listOf("vault", "switch", "切换", "密码库"), VetraIcons.Folder, onSwitchVaultFile),
-        SettingsSearchEntry("csv_import", stringResource(R.string.settings_csv_import_title), stringResource(R.string.settings_lossless_import_desc), listOf("csv", "json", "bitwarden", "stratum", "otpauth", "import", "导入"), VetraActionIcons.Upload) { if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) showCsvImportSheet = true },
-        SettingsSearchEntry("auto_backup", stringResource(R.string.settings_auto_backup_title), stringResource(R.string.settings_auto_backup_desc), listOf("backup", "schedule", "auto", "定时", "自动备份", "滚存"), VetraIcons.Security) { showAutoBackupSheet = true },
-        SettingsSearchEntry("onboarding", stringResource(R.string.m5_t4_settings_rerun_onboarding_title), stringResource(R.string.m5_t4_settings_rerun_onboarding_desc), listOf("onboarding", "wizard", "preset", "向导", "初始化", "预设"), VetraExtraIcons.AutoAwesome, onRerunOnboarding),
-        SettingsSearchEntry("diagnostics", stringResource(R.string.settings_diagnostics_title, diagnosticSizeLabel), stringResource(R.string.settings_about_line), listOf("log", "bug", "diagnostic", "日志", "诊断"), VetraActionIcons.BugReport) { showDiagnosticsSheet = true },
+        SettingsSearchEntry("appearance", stringResource(R.string.settings_appearance_title), stringResource(R.string.settings_appearance_summary, themeModeLabel, paletteLabel), listOf("theme", "appearance", "color", "oled", "catppuccin", "contrast", "solid", "外观", "主题", "配色", "缩放", "触觉", "对比度", "纯色"), VetraIcons.Palette, secAppearance, appearanceAction),
+        SettingsSearchEntry("dock", stringResource(R.string.m5_t4_settings_dock_title), stringResource(R.string.m5_t4_settings_dock_desc, state.dockTabIds.size), listOf("dock", "bottom", "navigation", "tabs", "底栏", "导航", "排序"), VetraActionIcons.Tune, secAppearance, dockAction),
+        SettingsSearchEntry("autofill", stringResource(R.string.settings_autofill), stringResource(R.string.settings_autofill_desc), listOf("autofill", "自动填充"), VetraActionIcons.Tune, secSystem, onOpenAutofillSettings),
+        SettingsSearchEntry("passkey", stringResource(R.string.settings_passkeys), stringResource(R.string.settings_passkeys_desc), listOf("passkey", "credential", "webauthn", "通行密钥"), VetraIcons.Key, secSystem, onOpenCredentialProviderSettings),
+        SettingsSearchEntry("autofill_rules", stringResource(R.string.settings_autofill_rules_title), stringResource(R.string.settings_autofill_rules_sheet_desc), listOf("subdomain", "totp", "blacklist", "规则", "子域名"), VetraActionIcons.Tune, secSystem) { showAutofillRulesSheet = true },
+        SettingsSearchEntry("permissions", stringResource(R.string.m5_t4_settings_permissions_title), stringResource(R.string.m5_t4_settings_permissions_desc), listOf("permission", "diagnostics", "battery", "nfc", "usb", "saf", "权限", "诊断", "电池", "通知"), VetraIcons.Security, secSystem, onOpenPermissionDiagnostics),
+        SettingsSearchEntry("recycle_bin", stringResource(R.string.m5_t4_settings_recycle_bin_title), stringResource(R.string.m5_t4_settings_recycle_bin_desc, state.recycleBinRetentionDays), listOf("recycle", "trash", "retention", "回收站", "保留"), VetraActionIcons.Delete, secVault, onOpenRecycleBin),
+        SettingsSearchEntry("immediate_flush", stringResource(R.string.m5_t4_settings_immediate_flush_title), stringResource(R.string.m5_t4_settings_immediate_flush_desc), listOf("flush", "sync", "saf", "跨端", "立即刷盘", "同步"), VetraExtraIcons.FlashOn, secVault) { onImmediateFlushChanged(!state.immediateFlushEnabled) },
+        SettingsSearchEntry("steam", stringResource(R.string.settings_steam_guard), stringResource(R.string.settings_steam_guard_desc), listOf("steam", "guard", "令牌"), VetraIcons.Authenticator, secVault, onOpenSteamGuard),
+        SettingsSearchEntry("dedup", stringResource(R.string.settings_dedup), stringResource(R.string.settings_dedup_desc), listOf("dedup", "duplicate", "去重"), VetraActionIcons.Sync, secVault, onOpenDedup),
+        SettingsSearchEntry("wal", stringResource(R.string.settings_wal_recovery), stringResource(R.string.settings_wal_recovery_desc), listOf("wal", "recovery", "恢复", "灾难"), VetraIcons.Security, secVault, onOpenWalRecovery),
+        SettingsSearchEntry("export", stringResource(R.string.settings_export_kdbx), stringResource(R.string.settings_export_kdbx_desc), listOf("export", "kdbx", "backup", "导出", "备份"), VetraActionIcons.Upload, secVault, onExportStandardKdbx),
+        SettingsSearchEntry("switch_vault", stringResource(R.string.settings_switch_vault), stringResource(R.string.settings_switch_vault_desc), listOf("vault", "switch", "切换", "密码库"), VetraIcons.Folder, secVault, onSwitchVaultFile),
+        SettingsSearchEntry("csv_import", stringResource(R.string.settings_csv_import_title), stringResource(R.string.settings_lossless_import_desc), listOf("csv", "json", "bitwarden", "stratum", "otpauth", "import", "导入"), VetraActionIcons.Upload, secVault) { if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) showCsvImportSheet = true },
+        SettingsSearchEntry("auto_backup", stringResource(R.string.settings_auto_backup_title), stringResource(R.string.settings_auto_backup_desc), listOf("backup", "schedule", "auto", "定时", "自动备份", "滚存"), VetraIcons.Security, secVault) { showAutoBackupSheet = true },
+        SettingsSearchEntry("onboarding", stringResource(R.string.m5_t4_settings_rerun_onboarding_title), stringResource(R.string.m5_t4_settings_rerun_onboarding_desc), listOf("onboarding", "wizard", "preset", "向导", "初始化", "预设"), VetraExtraIcons.AutoAwesome, secDiag, onRerunOnboarding),
+        SettingsSearchEntry("diagnostics", stringResource(R.string.settings_diagnostics_title, diagnosticSizeLabel), stringResource(R.string.settings_about_line), listOf("log", "bug", "diagnostic", "日志", "诊断"), VetraActionIcons.BugReport, secDiag) { showDiagnosticsSheet = true },
     )
     val filteredSearch = remember(searchIndex, searchQuery) { filterSettingsSearchEntries(searchIndex, searchQuery) }
 
@@ -284,12 +285,18 @@ fun SettingsScreen(
         modifier = modifier.fillMaxSize(),
     ) {
         val scrollState = rememberScrollState()
+        val pullToSecurityState = rememberMonicaPullToSearchState(
+            isSearchExpanded = isSearchExpanded || searchQuery.isNotBlank() || onOpenSecurityCenter == null,
+            onSearchTriggered = { onOpenSecurityCenter?.invoke() },
+            searchTriggerDistance = 72.dp,
+            maxDragDistance = 112.dp,
+        )
         Box(modifier = Modifier.fillMaxSize()) {
-            // Scrollable body is the SOLE Haze sampling source; glass top bar sits as an overlay above.
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .vetraGlassScrollSource(glassState)
+                    .monicaPullToSearch(pullToSecurityState, applyContentOffset = false)
                     .imePadding()
                     .verticalScroll(scrollState)
                     .padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
@@ -300,11 +307,16 @@ fun SettingsScreen(
                     SettingsSearchResultsSection(results = filteredSearch, highlightQuery = searchQuery)
                 } else {
                     if (onOpenSecurityCenter != null) {
-                        SettingsSecurityHeroCard(onClick = onOpenSecurityCenter)
+                        SettingsSecurityHeroCard(
+                            onClick = onOpenSecurityCenter,
+                            pullOffset = pullToSecurityState.contentPullOffsetPx,
+                            triggerDistance = pullToSecurityState.triggerDistancePx,
+                            isArmed = pullToSecurityState.isReadyToTrigger,
+                        )
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SettingsSectionHeader(stringResource(R.string.settings_section_appearance))
+                        SettingsSectionHeader(secAppearance)
                         Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                             VetraSegmentedCard(index = 0, count = 2, onClick = appearanceAction) {
                                 VetraSettingsActionRow(VetraIcons.Palette, stringResource(R.string.settings_appearance_title), stringResource(R.string.settings_appearance_summary, themeModeLabel, paletteLabel))
@@ -318,7 +330,7 @@ fun SettingsScreen(
                     SettingsSecuritySection(state, onEnrollBiometric, onDisableBiometric, onRekeyMasterPassword, onScreenCaptureProtectionChanged, onPickRekeyKeyfile, onClearRekeyKeyfile, onClipboardDelayChanged, onAutoLockTimeoutChanged, onRunArgon2Benchmark, onGenerateXmlV2Keyx)
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SettingsSectionHeader(stringResource(R.string.settings_section_system))
+                        SettingsSectionHeader(secSystem)
                         Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                             VetraSegmentedCard(0, 4, onClick = onOpenAutofillSettings) { VetraSettingsActionRow(VetraActionIcons.Tune, stringResource(R.string.settings_autofill), stringResource(R.string.settings_autofill_desc)) }
                             VetraSegmentedCard(1, 4, onClick = onOpenCredentialProviderSettings) { VetraSettingsActionRow(VetraIcons.Key, stringResource(R.string.settings_passkeys), stringResource(R.string.settings_passkeys_desc)) }
@@ -328,30 +340,18 @@ fun SettingsScreen(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingsSectionHeader(stringResource(R.string.settings_section_vault))
+                        SettingsSectionHeader(secVault)
                         if (state.recentVaults.isNotEmpty()) {
-                            SettingsRecentVaultsCard(
-                                activeVaultId = state.activeVaultId,
-                                recentVaults = state.recentVaults,
-                                isSwitchingVault = state.isSwitchingVault,
-                                onSelectRecentVault = onSelectRecentVault,
-                            )
+                            SettingsRecentVaultsCard(state.activeVaultId, state.recentVaults, state.isSwitchingVault, onSelectRecentVault)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                             VetraSegmentedCard(0, 10) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    VetraIconBadge(icon = VetraIcons.Vault)
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(state.activeVaultName, style = MaterialTheme.typography.titleSmall)
-                                        Text(
-                                            text = readableSafBinding?.let { stringResource(R.string.settings_saf_binding, it) } ?: stringResource(R.string.settings_local_storage),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
+                                VetraSettingsActionRow(
+                                    icon = VetraIcons.Vault,
+                                    title = state.activeVaultName,
+                                    subtitle = readableSafBinding?.let { stringResource(R.string.settings_saf_binding, it) } ?: stringResource(R.string.settings_local_storage),
+                                    trailing = {},
+                                )
                             }
                             VetraSegmentedCard(1, 10, onClick = onOpenRecycleBin) { VetraSettingsActionRow(VetraActionIcons.Delete, stringResource(R.string.m5_t4_settings_recycle_bin_title), stringResource(R.string.m5_t4_settings_recycle_bin_desc, state.recycleBinRetentionDays)) }
                             VetraSegmentedCard(2, 10) {
@@ -370,7 +370,7 @@ fun SettingsScreen(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SettingsSectionHeader(stringResource(R.string.settings_section_diagnostics))
+                        SettingsSectionHeader(secDiag)
                         Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                             VetraSegmentedCard(0, 2, onClick = { showDiagnosticsSheet = true }) { VetraSettingsActionRow(VetraActionIcons.BugReport, stringResource(R.string.settings_diagnostics_title, diagnosticSizeLabel), stringResource(R.string.settings_about_line)) }
                             VetraSegmentedCard(1, 2, onClick = onRerunOnboarding) { VetraSettingsActionRow(VetraExtraIcons.AutoAwesome, stringResource(R.string.m5_t4_settings_rerun_onboarding_title), stringResource(R.string.m5_t4_settings_rerun_onboarding_desc)) }
@@ -407,9 +407,7 @@ fun SettingsScreen(
     if (showAppearanceSheet) {
         AppearanceSettingsSheet(themeMode = state.themeMode, amoledBlack = state.amoledBlack, colorPalette = state.colorPalette, glassEffectEnabled = state.glassEffectEnabled, solidHighContrastMode = state.solidHighContrastMode, languageTag = state.languageTag, faviconFetchEnabled = state.faviconFetchEnabled, onThemeModeChanged = onThemeModeChanged, onAmoledBlackChanged = onAmoledBlackChanged, onColorPaletteChanged = onColorPaletteChanged, onGlassEffectChanged = onGlassEffectChanged, onSolidHighContrastModeChanged = onSolidHighContrastModeChanged, onLanguageTagChanged = onLanguageTagChanged, onFaviconFetchChanged = onFaviconFetchChanged, onDismiss = { showAppearanceSheet = false })
     }
-    if (showDockSheet) {
-        DockCustomizationSheet(state.dockTabIds, onDockTabIdsChanged) { showDockSheet = false }
-    }
+    if (showDockSheet) DockCustomizationSheet(state.dockTabIds, onDockTabIdsChanged) { showDockSheet = false }
     if (showAutofillRulesSheet) {
         VetraSheet(onDismissRequest = { showAutofillRulesSheet = false }) {
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

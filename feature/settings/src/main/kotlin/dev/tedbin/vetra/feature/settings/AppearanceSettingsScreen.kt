@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +40,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraHapticsLevel
@@ -52,6 +56,7 @@ import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSeedColor
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
+import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
@@ -102,7 +107,6 @@ fun AppearanceSettingsScreen(
 
     VetraAmbientBackdrop(modifier = modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Scrollable body is the SOLE Haze sampling source; glass top bar sits as an overlay above.
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -192,6 +196,7 @@ internal fun AppearanceSettingsContent(
     onFaviconFetchChanged: (Boolean) -> Unit,
 ) {
     val view = LocalView.current
+    var showTuneSheet by remember { mutableStateOf(false) }
 
     AppearanceDualPreviewRow(
         colorPalette = colorPalette,
@@ -251,6 +256,7 @@ internal fun AppearanceSettingsContent(
             performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
             onCatppuccinFlavorChanged(flavor)
         },
+        onTunePalette = { showTuneSheet = true },
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -353,6 +359,33 @@ internal fun AppearanceSettingsContent(
             onCheckedChange = onFaviconFetchChanged,
         )
     }
+
+    if (showTuneSheet) {
+        VetraSheet(onDismissRequest = { showTuneSheet = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.appearance_palette_tune),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.semantics { heading() },
+                )
+                AppearanceDualPreviewRow(colorPalette, catppuccinFlavor, seedColor, amoledBlack)
+                AppearanceSeedColorSelector(
+                    selectedSeed = seedColor,
+                    onSelectSeed = { seed ->
+                        performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                        onSeedColorChanged(seed)
+                    },
+                )
+                Button(onClick = { showTuneSheet = false }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.settings_done))
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+    }
 }
 
 @Composable
@@ -372,7 +405,7 @@ internal fun AppearanceToggleRow(
             Text(text = title, style = MaterialTheme.typography.bodyLarge)
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

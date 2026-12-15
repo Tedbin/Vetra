@@ -34,4 +34,5 @@
     <string name="steam_screen_recording_banner">检测到屏幕录制，Steam 令牌与恢复码已自动隐藏</string>
     <string name="steam_masked_code_desc">录屏期间 Steam 令牌已隐藏</string>
     <string name="steam_masked_recovery_desc">录屏期间恢复码已隐藏</string>
+    <string name="steam_next_code_label">下一个</string>
 </resources>

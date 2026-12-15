@@ -43,7 +43,7 @@ enum class VetraGlassSurfaceRole {
  */
 @Immutable
 object VetraCardElevationTokens {
-    val LightRestingShadowElevation: Dp = 1.5.dp
+    val LightRestingShadowElevation: Dp = 0.dp
     val LightPressedShadowElevation: Dp = 4.dp
     val HighContrastBorderWidth: Dp = 1.dp
     const val OLED_BORDER_ALPHA: Float = 0.55f

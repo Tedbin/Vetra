@@ -36,6 +36,7 @@ import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
+import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
@@ -57,14 +58,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Security Center tab powered by zero-plaintext Rust `auditVaultHealth` and `listAllPasskeys`.
- *
- * Layering & state contract:
- * - Large-title [VetraSimpleGlassTopBar] sits in a [Box] overlay above the [LazyColumn],
- *   with [vetraGlassScrollSource] attached strictly to the scrollable body.
- * - While the async audit is running, [SecurityHealthGaugeCard] renders an M3E `LoadingIndicator`
- *   with `"…"` and NEVER flashes a fake `100` score.
- * - Bottom clearance is driven dynamically by [LocalVetraBottomDockClearance].
+ * Security Center tab powered by zero-plaintext Rust `auditVaultHealth` and `listAllPasskeys`,
+ * aligned 1:1 with Monica Pass `SecurityAnalysisScreen`:
+ * - [SecurityHealthGaugeCard] (`20.dp` card with M3E gauge + rating label + `/100`)
+ * - [SecurityStrengthDistributionCard] (`22.dp` card with `18.dp` segmented bar + 2×2 counts)
+ * - [SecurityIssueGrid] (`>= 72.dp` flat clickable issue rows with `40.dp` `12.dp`-rounded icon box)
  */
 @Composable
 internal fun SecurityCenterTabScreen(
@@ -154,34 +152,46 @@ internal fun SecurityCenterTabScreen(
                 top = topBarClearance + 8.dp,
                 bottom = bottomDockClearance + 8.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "security_gauge") {
                 SecurityHealthGaugeCard(
                     score = r?.score,
                     totalAudited = r?.totalLoginEntries,
                     passkeyCount = passkeyCount,
-                    strongCount = healthyCount,
-                    goodCount = oldOnly,
-                    fairCount = reusedOnly,
-                    weakCount = weakSet.size,
                     isLoading = isAuditing || r == null,
                 )
             }
 
             if (r != null) {
-                val expiringUuids = (r.expiredUuids + r.expiringSoonUuids).distinct()
-                item(key = "risk_grid") {
-                    val riskTiles = listOf(
-                        SecurityRiskTileItem(0, stringResource(R.string.security_risk_weak), r.weakPasswordUuids.size, extendedColors.strengthWeak),
-                        SecurityRiskTileItem(1, stringResource(R.string.security_risk_reused), reusedUuids.size, extendedColors.strengthFair),
-                        SecurityRiskTileItem(2, stringResource(R.string.security_risk_old), r.oldPasswordUuids.size, MaterialTheme.colorScheme.tertiary),
-                        SecurityRiskTileItem(3, stringResource(R.string.security_metric_expiring), expiringUuids.size, extendedColors.otpWarning),
-                        SecurityRiskTileItem(4, stringResource(R.string.security_metric_http), activeHttpUuids.size, extendedColors.strengthWeak),
-                        SecurityRiskTileItem(5, stringResource(R.string.security_risk_no_2fa), r.missing2faUuids.size, MaterialTheme.colorScheme.secondary),
+                item(key = "strength_distribution") {
+                    SecurityStrengthDistributionCard(
+                        weakCount = weakSet.size,
+                        reusedCount = reusedOnly,
+                        oldCount = oldOnly,
+                        strongCount = healthyCount,
                     )
-                    SecurityRiskTileGrid(
-                        tiles = riskTiles,
+                }
+
+                val expiringUuids = (r.expiredUuids + r.expiringSoonUuids).distinct()
+                item(key = "risk_issues") {
+                    @Composable
+                    fun subtitleFor(count: Int): String = if (count == 0) {
+                        stringResource(R.string.security_issue_clear_subtitle)
+                    } else {
+                        stringResource(R.string.security_issue_count_subtitle, count)
+                    }
+
+                    val issueRows = listOf(
+                        SecurityIssueRowItem(0, VetraActionIcons.Warning, stringResource(R.string.security_metric_weak), subtitleFor(r.weakPasswordUuids.size), r.weakPasswordUuids.size, MaterialTheme.colorScheme.error),
+                        SecurityIssueRowItem(1, VetraIcons.Copy, stringResource(R.string.security_metric_reused), subtitleFor(reusedUuids.size), reusedUuids.size, extendedColors.strengthFair),
+                        SecurityIssueRowItem(2, VetraExtraIcons.History, stringResource(R.string.security_metric_old), subtitleFor(r.oldPasswordUuids.size), r.oldPasswordUuids.size, MaterialTheme.colorScheme.tertiary),
+                        SecurityIssueRowItem(3, VetraIcons.Authenticator, stringResource(R.string.security_metric_expiring), subtitleFor(expiringUuids.size), expiringUuids.size, extendedColors.otpWarning),
+                        SecurityIssueRowItem(4, VetraExtraIcons.Globe, stringResource(R.string.security_metric_http), subtitleFor(activeHttpUuids.size), activeHttpUuids.size, MaterialTheme.colorScheme.error),
+                        SecurityIssueRowItem(5, VetraIcons.Security, stringResource(R.string.security_metric_no_2fa), subtitleFor(r.missing2faUuids.size), r.missing2faUuids.size, MaterialTheme.colorScheme.secondary),
+                    )
+                    SecurityIssueGrid(
+                        items = issueRows,
                         selectedMetricIndex = expandedMetricIndex,
                         onSelectMetric = { idx ->
                             haptics.segmentTick()

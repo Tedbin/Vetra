@@ -240,4 +240,5 @@
     <string name="group_policy_exclude_security_audit">Exclude from Security Center Audit</string>
     <string name="unlock_biometric_invalidated_hint">System biometric credentials changed. Unlock with your master password first, then re-enroll biometrics in Security Settings.</string>
     <string name="unlock_keyfile_reselect_hint">.keyx permission expired or file moved. Tap to select your keyfile again</string>
+    <string name="wallet_stack_card_count">%1$d cards</string>
 </resources>

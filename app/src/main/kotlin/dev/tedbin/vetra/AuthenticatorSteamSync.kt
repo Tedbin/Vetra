@@ -93,8 +93,9 @@ internal fun filterAuthenticatorEntries(
 }
 
 /**
- * Formats OTP code for single-line display: 5-char uppercase for Steam Guard, grouped digits
- * (`123 456` / `1234 5678`) for standard TOTP.
+ * Formats OTP code for single-line display matching Monica Pass:
+ * `2+3` uppercase for 5-char Steam Guard (`"2B C4X"`), grouped digits (`123 456` / `1234 5678`)
+ * for standard TOTP.
  */
 internal fun formatAuthenticatorDisplayCode(
     rawCode: String,
@@ -102,5 +103,10 @@ internal fun formatAuthenticatorDisplayCode(
 ): String {
     val clean = rawCode.trim()
     if (clean.isEmpty()) return ""
-    return if (isSteam) clean.uppercase(Locale.ROOT) else formatOtpCode(clean)
+    return if (isSteam) {
+        val upper = clean.uppercase(Locale.ROOT)
+        if (upper.length == 5) "${upper.substring(0, 2)} ${upper.substring(2)}" else upper
+    } else {
+        formatOtpCode(clean)
+    }
 }

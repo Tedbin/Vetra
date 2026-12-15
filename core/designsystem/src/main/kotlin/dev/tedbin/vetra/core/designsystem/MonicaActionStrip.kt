@@ -32,26 +32,29 @@ data class MonicaActionStripItem(
 )
 
 /**
- * Monica Pass floating action strip (`56.dp` tall, [CircleShape], `tertiaryContainer`,
- * `6.dp` shadow elevation) for Detail screens.
+ * Monica Pass neutral LiquidGlass floating action strip (`56.dp` tall, [CircleShape],
+ * `surfaceContainerHigh@0.88f` + specular glass border, `onSurface` content, `0.dp` shadow;
+ * falls back to solid `surfaceContainerHigh` + `6.dp` shadow in high-contrast / power-save mode).
  */
 @Composable
 fun MonicaActionStrip(
     actions: List<MonicaActionStripItem>,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.tertiaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onTertiaryContainer,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     if (actions.isEmpty()) return
     val haptics = rememberVetraHaptics()
+    val policy = LocalVetraVisualPolicy.current
+    val isSolidFallback = policy.isSolidSurfaceForced || policy.isPowerSaveMode
     Surface(
         modifier = modifier.height(56.dp),
         shape = CircleShape,
-        color = containerColor,
+        color = if (isSolidFallback) MaterialTheme.colorScheme.surfaceContainerHigh else containerColor,
         contentColor = contentColor,
-        shadowElevation = 6.dp,
+        shadowElevation = if (isSolidFallback) 6.dp else 0.dp,
         tonalElevation = 0.dp,
-        border = VetraM3eTokens.chromeBorderStroke(),
+        border = if (isSolidFallback) VetraM3eTokens.chromeBorderStroke() else monicaFrostedCardBorder(),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp),

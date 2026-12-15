@@ -17,4 +17,16 @@
     <string name="dedup_wizard_fields_summary">互补合并：%1$d 个自定义字段 · %2$d 个附件 · %3$d 个网址</string>
     <string name="dedup_wizard_confirm">确认无损合并</string>
     <string name="dedup_wizard_cancel">取消</string>
+    <string name="dedup_summary_clusters">问题分组</string>
+    <string name="dedup_summary_mergeable">可合并</string>
+    <string name="dedup_summary_reused">密码复用</string>
+    <string name="dedup_summary_hero_title">共发现 %1$d 组重复或复用项</string>
+    <string name="dedup_summary_hero_clean">密码库状态良好</string>
+    <string name="dedup_setup_duplicates_title">重复账号</string>
+    <string name="dedup_setup_duplicates_value">%1$d 组可无损合并</string>
+    <string name="dedup_setup_reused_title">复用密码</string>
+    <string name="dedup_setup_reused_value">%1$d 组密码复用</string>
+    <string name="dedup_setup_mode_title">合并策略</string>
+    <string name="dedup_setup_mode_writable">无损合并并归档历史密码</string>
+    <string name="dedup_setup_mode_readonly">只读 KDBX 3.1（仅预览）</string>
 </resources>

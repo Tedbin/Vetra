@@ -21,6 +21,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
@@ -211,5 +212,61 @@ fun VetraOtpLinearProgress(
                 .clip(shape)
                 .background(barColor),
         )
+    }
+}
+
+/**
+ * Monica Pass M3E disconnected linear progress indicator (`height = 12.dp`, `height * 0.6f` stroke,
+ * rounded caps, `8.dp` disconnected gap between filled elapsed track and remaining
+ * `surfaceVariant@0.3f` track, `error` color when [isWarning] else `primary`).
+ */
+@Composable
+fun MonicaM3eProgressIndicator(
+    progress: Float,
+    isWarning: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val progressColor = if (isWarning) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+    val clampedProgress = progress.coerceIn(0f, 1f)
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(12.dp),
+    ) {
+        val width = size.width
+        val height = size.height
+        if (width <= 0f || height <= 0f) return@Canvas
+
+        val strokeWidth = height * 0.6f
+        val centerY = height / 2f
+        val progressWidth = width * clampedProgress
+        val gap = 8.dp.toPx()
+
+        if (progressWidth > strokeWidth) {
+            drawLine(
+                color = progressColor,
+                start = Offset(strokeWidth / 2f, centerY),
+                end = Offset(progressWidth, centerY),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round,
+            )
+        }
+
+        val trackStartX = progressWidth + gap
+        if (trackStartX < width - strokeWidth / 2f) {
+            drawLine(
+                color = trackColor,
+                start = Offset(trackStartX, centerY),
+                end = Offset(width - strokeWidth / 2f, centerY),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round,
+            )
+        }
     }
 }

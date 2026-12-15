@@ -29,12 +29,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.tedbin.vetra.core.designsystem.VetraAvatarTokens
+import dev.tedbin.vetra.core.designsystem.MonicaItemCard
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
@@ -42,8 +43,6 @@ import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
-import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
-import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
@@ -142,9 +141,12 @@ internal fun AuthenticatorTotpTileGrid(
     onCardClick: (EntrySummary) -> Unit,
     onCopyResolved: (EntrySummary, CopyableOtpResolution) -> Unit,
     onPinLiveNotification: ((EntrySummary) -> Unit)? = null,
+    onEditEntry: ((EntrySummary) -> Unit)? = null,
+    onShowQrEntry: ((EntrySummary) -> Unit)? = null,
+    onDeleteEntry: ((EntrySummary) -> Unit)? = null,
     modifier: Modifier = Modifier,
     gridState: LazyGridState = rememberLazyGridState(),
-    contentPadding: PaddingValues = PaddingValues(0.dp),
+    contentPadding: PaddingValues = PaddingValues(12.dp),
     headerContent: (LazyGridScope.() -> Unit)? = null,
 ) {
     LazyVerticalGrid(
@@ -152,8 +154,8 @@ internal fun AuthenticatorTotpTileGrid(
         state = gridState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = contentPadding,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         headerContent?.invoke(this)
         items(
@@ -170,11 +172,20 @@ internal fun AuthenticatorTotpTileGrid(
                 onCardClick = { onCardClick(entry) },
                 onCopyResolved = { resolution -> onCopyResolved(entry, resolution) },
                 onPinLiveNotification = onPinLiveNotification?.let { cb -> { cb(entry) } },
+                onEditClick = onEditEntry?.let { cb -> { cb(entry) } },
+                onShowQrClick = onShowQrEntry?.let { cb -> { cb(entry) } },
+                onDeleteClick = onDeleteEntry?.let { cb -> { cb(entry) } },
             )
         }
     }
 }
 
+/**
+ * Monica Pass `TotpCodeCard(compactTile = true)` 1:1 port:
+ * - `MonicaItemCard(shape = RoundedCornerShape(8.dp))`, `heightIn(min = 142.dp)`, `12.dp` padding
+ * - `30.dp` avatar + `titleSmall` Bold + `labelSmall` subtitle + trailing Pin / `MoreVert`
+ * - `28.sp` (`24.sp` Steam) monospace code + scaled next code, no countdown bar inside compact tile
+ */
 @Composable
 internal fun AuthenticatorTotpTileCard(
     entry: EntrySummary,
@@ -185,6 +196,9 @@ internal fun AuthenticatorTotpTileCard(
     onCardClick: () -> Unit,
     onCopyResolved: (CopyableOtpResolution) -> Unit,
     onPinLiveNotification: (() -> Unit)? = null,
+    onEditClick: (() -> Unit)? = null,
+    onShowQrClick: (() -> Unit)? = null,
+    onDeleteClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     isSteam: Boolean = entry.kind == EntryKind.SteamGuard,
 ) {
@@ -193,7 +207,8 @@ internal fun AuthenticatorTotpTileCard(
     val period = (snapshot?.periodSec ?: 30).coerceAtLeast(1)
     val isWarning = remaining in 1..5
     val displayCode = formatAuthenticatorDisplayCode(code, isSteam)
-    val placeholderCode = if (isSteam) "•••••" else "••• •••"
+    val placeholderCode = if (isSteam) "•• •••" else "••• •••"
+    val codeFontSize = if (isSteam) 24.sp else 28.sp
     val codeColor = when {
         isWarning -> MaterialTheme.colorScheme.error
         isSteam -> MaterialTheme.colorScheme.tertiary
@@ -202,29 +217,28 @@ internal fun AuthenticatorTotpTileCard(
 
     ExpiringOtpVibrationEffect(isWarning && code.isNotBlank(), period, remaining)
 
-    Surface(
-        onClick = {
-            val resolved = resolveCopyableOtpCode(code, nextSnapshot?.code, remaining)
-            if (resolved.code.isNotBlank()) onCopyResolved(resolved) else onCardClick()
-        },
-        enabled = !isScreenRecordingActive,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = monicaTotpCardBorder(),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+    val handleCopy: () -> Unit = {
+        val resolved = resolveCopyableOtpCode(code, nextSnapshot?.code, remaining)
+        if (resolved.code.isNotBlank()) onCopyResolved(resolved) else onCardClick()
+    }
+
+    MonicaItemCard(
+        shape = RoundedCornerShape(8.dp),
+        onClick = if (isScreenRecordingActive) null else handleCopy,
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 142.dp)
             .vetraSharedEntryBounds(entry.uuid),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VetraEntryAvatar(
@@ -232,49 +246,50 @@ internal fun AuthenticatorTotpTileCard(
                     urls = entry.urls,
                     iconKey = entry.iconKey,
                     fallbackIcon = if (isSteam) VetraIcons.Authenticator else null,
-                    size = 40.dp,
-                    cornerRadius = VetraAvatarTokens.ListRowCornerRadius,
+                    size = 30.dp,
+                    cornerRadius = 8.dp,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    VetraForceLtr {
-                        Text(
-                            text = "${remaining}s",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFeatureSettings = "tnum, zero",
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = if (isWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    if (onPinLiveNotification != null) {
-                        PinLiveNotificationButton(isPinnedLiveNotification, onPinLiveNotification, iconSize = 16.dp)
-                    }
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = entry.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (entry.subtitle.isNotBlank()) {
                     Text(
-                        text = entry.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = entry.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (entry.subtitle.isNotBlank()) {
+                        Text(
+                            text = entry.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+                if (onPinLiveNotification != null) {
+                    PinLiveNotificationButton(
+                        isPinned = isPinnedLiveNotification,
+                        onClick = onPinLiveNotification,
+                        iconSize = 16.dp,
+                        buttonSize = 32.dp,
+                    )
+                }
+                AuthenticatorTotpQuickActionMenu(
+                    canCopy = !isScreenRecordingActive && code.isNotBlank(),
+                    onCopy = handleCopy,
+                    onEdit = onEditClick,
+                    onShowQr = onShowQrClick,
+                    onDelete = onDeleteClick,
+                    buttonSize = 32.dp,
+                    iconSize = 18.dp,
+                )
             }
+
             if (isScreenRecordingActive) {
                 VetraMaskedSecretBox(
                     maskText = placeholderCode,
@@ -285,19 +300,21 @@ internal fun AuthenticatorTotpTileCard(
                     VetraForceLtr {
                         BasicText(
                             text = displayCode.ifBlank { placeholderCode },
-                            style = VetraSecretTypography.otpInline.copy(
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = FontFamily.Monospace,
                                 color = codeColor,
-                                fontSize = 28.sp,
-                                lineHeight = 32.sp,
+                                fontSize = codeFontSize,
+                                lineHeight = (codeFontSize.value + 4).sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.2.sp,
+                                fontFeatureSettings = "tnum, zero",
+                                letterSpacing = 1.0.sp,
                             ),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Visible,
                             autoSize = TextAutoSize.StepBased(
                                 minFontSize = 12.sp,
-                                maxFontSize = 28.sp,
+                                maxFontSize = codeFontSize,
                                 stepSize = 1.sp,
                             ),
                             modifier = Modifier
@@ -306,22 +323,17 @@ internal fun AuthenticatorTotpTileCard(
                         )
                     }
                 }
-            }
-            val nextFormatted = nextSnapshot?.code
-                ?.takeIf { it.isNotBlank() }
-                ?.let { formatAuthenticatorDisplayCode(it, isSteam) }
-                ?: placeholderCode
-            if (!isScreenRecordingActive) {
+                val nextFormatted = nextSnapshot?.code
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { formatAuthenticatorDisplayCode(it, isSteam) }
+                    ?: placeholderCode
                 DisableSelection {
                     VetraForceLtr {
                         BasicText(
-                            text = stringResource(R.string.authenticator_next_code, nextFormatted),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (isWarning) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                            text = nextFormatted,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontFeatureSettings = "tnum, zero",
                             ),
                             maxLines = 1,
@@ -337,11 +349,6 @@ internal fun AuthenticatorTotpTileCard(
                     }
                 }
             }
-            VetraOtpLinearProgress(
-                remainingSeconds = remaining,
-                periodSeconds = period,
-                height = 3.dp,
-            )
         }
     }
 }

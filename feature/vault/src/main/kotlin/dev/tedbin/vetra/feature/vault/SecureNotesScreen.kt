@@ -15,12 +15,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -42,9 +48,7 @@ import dev.tedbin.vetra.core.designsystem.VetraGlassOverlayScaffold
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
-import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 import dev.tedbin.vetra.core.model.EntryDetail
@@ -100,7 +104,9 @@ fun SecureNotesScreen(
     modifier: Modifier = Modifier,
 ) {
     val isReadOnly = remember(handle) { handle.isReadOnlyLegacyKdbx3() }
-    val gridState = rememberLazyStaggeredGridState()
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+    var isGridLayout by remember { mutableStateOf(true) }
     var isLoading by remember { mutableStateOf(true) }
     var notes by remember { mutableStateOf<List<EntryDetail>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
@@ -139,6 +145,7 @@ fun SecureNotesScreen(
     val dockClearance = LocalVetraBottomDockClearance.current
     val topContentPadding = statusBarTop + VetraTopBarTokens.ContentHeight + 8.dp
     val bottomContentPadding = maxOf(dockClearance, navBarBottom) + 16.dp
+    val isScrolled = if (isGridLayout) gridState.canScrollBackward else listState.canScrollBackward
 
     VetraGlassOverlayScaffold(
         glassState = glassState,
@@ -157,20 +164,26 @@ fun SecureNotesScreen(
                 searchPlaceholder = stringResource(R.string.secure_notes_search_hint),
                 searchContentDescription = stringResource(R.string.secure_notes_search_hint),
                 clearSearchContentDescription = stringResource(R.string.vault_clear_search),
-                scrolled = gridState.canScrollBackward,
+                scrolled = isScrolled,
                 navigationIcon = {
                     IconButton(
                         onClick = onBackClick,
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
+                        Icon(VetraIcons.Back, contentDescription = null, modifier = Modifier.size(VetraIconSize.Action))
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { isGridLayout = !isGridLayout },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
                         Icon(
-                            imageVector = VetraIcons.Back,
+                            imageVector = if (isGridLayout) Icons.Default.ViewAgenda else Icons.Default.GridView,
                             contentDescription = null,
                             modifier = Modifier.size(VetraIconSize.Action),
                         )
                     }
-                },
-                actions = {
                     if (!isReadOnly) {
                         IconButton(
                             onClick = onCreateNote,
@@ -187,65 +200,81 @@ fun SecureNotesScreen(
             )
         },
     ) {
+        val tagRow: @Composable () -> Unit = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = selectedTag == null,
+                    onClick = { selectedTag = null },
+                    label = { Text(stringResource(R.string.vault_tag_all)) },
+                )
+                allTags.forEach { tag ->
+                    FilterChip(
+                        selected = selectedTag.equals(tag, ignoreCase = true),
+                        onClick = { selectedTag = if (selectedTag == tag) null else tag },
+                        label = { Text("#$tag") },
+                    )
+                }
+            }
+        }
         when {
             isLoading -> Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = topContentPadding, bottom = bottomContentPadding),
                 contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator()
-            }
-            else -> LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Fixed(2),
+            ) { CircularProgressIndicator() }
+
+            isGridLayout -> LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = VetraM3eTokens.ListHorizontalPadding,
-                    end = VetraM3eTokens.ListHorizontalPadding,
-                    top = topContentPadding,
-                    bottom = bottomContentPadding,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
-                verticalItemSpacing = VetraSpacing.CardGap,
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topContentPadding, bottom = bottomContentPadding),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (allTags.isNotEmpty()) {
-                    item(key = "secure_notes_tags", span = StaggeredGridItemSpan.FullLine) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            FilterChip(
-                                selected = selectedTag == null,
-                                onClick = { selectedTag = null },
-                                label = { Text(stringResource(R.string.vault_tag_all)) },
-                            )
-                            allTags.forEach { tag ->
-                                FilterChip(
-                                    selected = selectedTag.equals(tag, ignoreCase = true),
-                                    onClick = { selectedTag = if (selectedTag == tag) null else tag },
-                                    label = { Text("#$tag") },
-                                )
-                            }
-                        }
-                    }
+                    item(key = "secure_notes_tags", span = { GridItemSpan(maxLineSpan) }) { tagRow() }
                 }
-
                 if (filteredNotes.isEmpty()) {
-                    item(key = "secure_notes_empty", span = StaggeredGridItemSpan.FullLine) {
+                    item(key = "secure_notes_empty", span = { GridItemSpan(maxLineSpan) }) {
                         val isFilteredEmpty = searchQuery.isNotBlank() || selectedTag != null
-                        SecureNotesEmptyState(
-                            isFilteredEmpty = isFilteredEmpty,
-                            canCreate = !isReadOnly && !isFilteredEmpty,
-                            onCreateNote = onCreateNote,
-                        )
+                        SecureNotesEmptyState(isFilteredEmpty, !isReadOnly && !isFilteredEmpty, onCreateNote)
                     }
                 } else {
                     items(filteredNotes, key = { it.summary.uuid }) { detail ->
                         SecureNoteGridCard(
                             detail = detail,
+                            isTileMode = true,
+                            onClick = { onOpenNote(detail.summary.uuid) },
+                        )
+                    }
+                }
+            }
+
+            else -> LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topContentPadding, bottom = bottomContentPadding),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (allTags.isNotEmpty()) {
+                    item(key = "secure_notes_tags") { tagRow() }
+                }
+                if (filteredNotes.isEmpty()) {
+                    item(key = "secure_notes_empty") {
+                        val isFilteredEmpty = searchQuery.isNotBlank() || selectedTag != null
+                        SecureNotesEmptyState(isFilteredEmpty, !isReadOnly && !isFilteredEmpty, onCreateNote)
+                    }
+                } else {
+                    items(filteredNotes, key = { it.summary.uuid }) { detail ->
+                        SecureNoteGridCard(
+                            detail = detail,
+                            isTileMode = false,
                             onClick = { onOpenNote(detail.summary.uuid) },
                         )
                     }

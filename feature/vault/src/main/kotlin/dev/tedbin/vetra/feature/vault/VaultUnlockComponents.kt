@@ -1,12 +1,11 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -50,12 +49,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraOledPureBlack
 import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
-import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraCrystalShieldEmblem
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.KdfPreset
@@ -74,23 +71,23 @@ internal fun VaultUnlockAmbientEmblem(modifier: Modifier = Modifier) {
     val primaryGlow = scheme.primary.copy(
         alpha = when {
             policy.isSolidSurfaceForced -> 0f
-            isOled -> 0.16f
-            isDark -> 0.22f
-            else -> 0.16f
+            isOled -> 0.14f
+            isDark -> 0.20f
+            else -> 0.14f
         },
     )
     val tertiaryGlow = scheme.tertiary.copy(
         alpha = when {
             policy.isSolidSurfaceForced -> 0f
-            isOled -> 0.10f
-            isDark -> 0.14f
-            else -> 0.11f
+            isOled -> 0.08f
+            isDark -> 0.12f
+            else -> 0.10f
         },
     )
 
     Box(
         modifier = modifier
-            .size(104.dp)
+            .size(72.dp)
             .drawBehind {
                 if (primaryGlow.alpha > 0f) {
                     val r = size.minDimension * 0.52f
@@ -116,63 +113,7 @@ internal fun VaultUnlockAmbientEmblem(modifier: Modifier = Modifier) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        VetraCrystalShieldEmblem(size = 62.dp)
-    }
-}
-
-@Composable
-internal fun VaultUnlockBiometricHero(
-    enabled: Boolean,
-    onUnlockWithBiometric: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val policy = LocalVetraVisualPolicy.current
-    val haptics = rememberVetraHaptics()
-    val isLightTheme = scheme.background.luminance() >= 0.5f
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(84.dp)
-                .clip(CircleShape)
-                .background(scheme.primary.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = scheme.primaryContainer,
-                contentColor = scheme.onPrimaryContainer,
-                border = policy.cardBorderStroke(scheme),
-                shadowElevation = policy.cardShadowElevation(isLightTheme = isLightTheme),
-                tonalElevation = 0.dp,
-                modifier = Modifier
-                    .size(68.dp)
-                    .clip(CircleShape)
-                    .clickable(enabled = enabled, role = Role.Button) {
-                        haptics.confirm()
-                        onUnlockWithBiometric()
-                    },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = VetraActionIcons.Fingerprint,
-                        contentDescription = stringResource(R.string.unlock_biometric_hero),
-                        modifier = Modifier.size(34.dp),
-                    )
-                }
-            }
-        }
-        Text(
-            text = stringResource(R.string.unlock_biometric_hero),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = scheme.primary,
-        )
+        VetraCrystalShieldEmblem(size = 48.dp)
     }
 }
 
@@ -260,17 +201,17 @@ internal fun VaultUnlockSecondaryActionsCard(
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        UnlockSecondaryActionPill(
+        UnlockSecondaryActionButton(
             icon = VetraIcons.Folder,
             label = stringResource(R.string.unlock_open_external),
             enabled = enabled,
             onClick = onPickVaultFile,
             modifier = Modifier.weight(1f),
         )
-        UnlockSecondaryActionPill(
+        UnlockSecondaryActionButton(
             icon = VetraIcons.Add,
             label = stringResource(R.string.unlock_create_new),
             enabled = enabled,
@@ -281,47 +222,30 @@ internal fun VaultUnlockSecondaryActionsCard(
 }
 
 @Composable
-private fun UnlockSecondaryActionPill(
+private fun UnlockSecondaryActionButton(
     icon: ImageVector,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val policy = LocalVetraVisualPolicy.current
     val haptics = rememberVetraHaptics()
-    val isLightTheme = scheme.background.luminance() >= 0.5f
-    val pillRadius = VetraM3eTokens.ConnectedCardOuterRadius - 6.dp
-
-    Surface(
-        shape = RoundedCornerShape(pillRadius),
-        color = policy.cardContainerColor(scheme),
-        contentColor = scheme.onSurfaceVariant,
-        border = policy.cardBorderStroke(scheme),
-        shadowElevation = policy.cardShadowElevation(isLightTheme = isLightTheme),
-        tonalElevation = 0.dp,
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(pillRadius))
-            .clickable(enabled = enabled, role = Role.Button) {
-                haptics.segmentTick()
-                onClick()
-            },
+    TextButton(
+        enabled = enabled,
+        onClick = {
+            haptics.segmentTick()
+            onClick()
+        },
+        modifier = modifier.heightIn(min = 44.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.size(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

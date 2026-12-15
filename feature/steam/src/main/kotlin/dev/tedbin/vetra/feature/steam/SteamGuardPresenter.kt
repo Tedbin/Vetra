@@ -26,6 +26,7 @@ data class SteamGuardUiState(
     val accounts: List<SteamGuardMetadata> = emptyList(),
     val selectedEntryUuid: String? = null,
     val codeByEntryUuid: Map<String, OtpCodeSnapshot> = emptyMap(),
+    val nextCodeByEntryUuid: Map<String, String> = emptyMap(),
     val timeOffsetSec: Long = 0L,
     val confirmations: List<SteamConfirmationItem> = emptyList(),
     val recoveryCodeMasked: Boolean = true,
@@ -93,6 +94,7 @@ fun SteamGuardPresenter(
     var accounts by remember(handle) { mutableStateOf<List<SteamGuardMetadata>>(emptyList()) }
     var selectedUuid by remember(handle) { mutableStateOf<String?>(null) }
     var codes by remember(handle) { mutableStateOf<Map<String, OtpCodeSnapshot>>(emptyMap()) }
+    var nextCodes by remember(handle) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var timeOffsetSec by remember(handle) { mutableStateOf(0L) }
     var confirmations by remember(handle) { mutableStateOf<List<SteamConfirmationItem>>(emptyList()) }
     var recoveryCodeMasked by remember(handle) { mutableStateOf(true) }
@@ -137,18 +139,16 @@ fun SteamGuardPresenter(
 
     LaunchedEffect(handle, accounts, nowEpochSec, timeOffsetSec) {
         if (handle.isLocked() || accounts.isEmpty()) {
-            codes = emptyMap()
-            return@LaunchedEffect
+            codes = emptyMap(); nextCodes = emptyMap(); return@LaunchedEffect
         }
         runCatching {
-            val snapshots = withContext(ioDispatcher) {
-                handle.computeOtpBatch(
-                    entryUuids = accounts.map { it.entryUuid },
-                    nowEpochSec = nowEpochSec,
-                    steamTimeOffsetSec = timeOffsetSec,
-                )
+            val uuids = accounts.map { it.entryUuid }
+            val (cur, nxt) = withContext(ioDispatcher) {
+                handle.computeOtpBatch(uuids, nowEpochSec, timeOffsetSec) to
+                    handle.computeOtpBatch(uuids, nowEpochSec + 30L, timeOffsetSec)
             }
-            codes = snapshots.associateBy { it.entryUuid }
+            codes = cur.associateBy { it.entryUuid }
+            nextCodes = nxt.associate { it.entryUuid to it.code }
         }
     }
 
@@ -431,6 +431,7 @@ fun SteamGuardPresenter(
         accounts = accounts,
         selectedEntryUuid = selectedUuid,
         codeByEntryUuid = codes,
+        nextCodeByEntryUuid = nextCodes,
         timeOffsetSec = timeOffsetSec,
         confirmations = confirmations,
         recoveryCodeMasked = recoveryCodeMasked,

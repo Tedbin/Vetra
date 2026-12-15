@@ -29,13 +29,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.MonicaDetailGroupItem
 import dev.tedbin.vetra.core.designsystem.MonicaDetailSectionLayout
+import dev.tedbin.vetra.core.designsystem.MonicaM3eProgressIndicator
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
@@ -43,7 +44,6 @@ import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
-import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.formatOtpCode
 import dev.tedbin.vetra.core.model.CustomFieldMeta
@@ -67,7 +67,8 @@ internal fun EntryDetailTopBar(
 
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
+            scrolledContainerColor = Color.Transparent,
             titleContentColor = MaterialTheme.colorScheme.onBackground,
         ),
         navigationIcon = {
@@ -137,6 +138,8 @@ internal fun EntryDetailTotpCard(
     val formattedCode = remember(otp.code) { formatOtpCode(otp.code) }
     val baseStyle = VetraSecretTypography.otpHero
     var resolvedFontSize by remember(formattedCode) { mutableStateOf(baseStyle.fontSize) }
+    val safePeriod = otp.periodSec.coerceAtLeast(1)
+    val elapsedProgress = (1f - (otp.remainingSec.toFloat() / safePeriod.toFloat())).coerceIn(0f, 1f)
 
     MonicaDetailSectionLayout(
         title = stringResource(R.string.detail_section_totp),
@@ -160,7 +163,7 @@ internal fun EntryDetailTotpCard(
                             Text(
                                 text = formattedCode,
                                 style = baseStyle.copy(fontSize = resolvedFontSize),
-                                color = if (expiringSoon) LocalVetraExtendedColors.current.otpWarning else MaterialTheme.colorScheme.primary,
+                                color = if (expiringSoon) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Clip,
@@ -201,10 +204,9 @@ internal fun EntryDetailTotpCard(
                     }
                 }
             }
-            VetraOtpLinearProgress(
-                remainingSeconds = otp.remainingSec,
-                periodSeconds = otp.periodSec,
-                height = 3.dp,
+            MonicaM3eProgressIndicator(
+                progress = elapsedProgress,
+                isWarning = expiringSoon,
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             )
         }

@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.feature.settings
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,25 +28,29 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.LocalVetraHapticsLevel
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraHapticIntent
-import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSheet
+import dev.tedbin.vetra.core.designsystem.monicaFrostedCardColors
 import dev.tedbin.vetra.core.designsystem.performReliableVetraHaptic
 import java.net.URLDecoder
 import java.util.Locale
@@ -178,9 +184,11 @@ internal fun <T> SettingsSingleChoicePickerSheet(
     selectedValue: T,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
+    iconProvider: ((T) -> ImageVector)? = null,
 ) {
     val view = LocalView.current
     val hapticsLevel = LocalVetraHapticsLevel.current
+    val scheme = MaterialTheme.colorScheme
     VetraSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -196,9 +204,18 @@ internal fun <T> SettingsSingleChoicePickerSheet(
             Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                 options.forEachIndexed { idx, (value, label) ->
                     val isSelected = value == selectedValue
+                    val rowColor by animateColorAsState(
+                        targetValue = if (isSelected && iconProvider != null) {
+                            scheme.secondaryContainer
+                        } else {
+                            monicaFrostedCardColors()
+                        },
+                        label = "picker_option_fill",
+                    )
                     VetraSegmentedCard(
                         index = idx,
                         count = options.size,
+                        containerColor = rowColor,
                         onClick = {
                             performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
                             onSelect(value)
@@ -208,60 +225,47 @@ internal fun <T> SettingsSingleChoicePickerSheet(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
+                            if (iconProvider != null) {
+                                Icon(
+                                    imageVector = iconProvider(value),
+                                    contentDescription = null,
+                                    tint = if (isSelected) scheme.primary else scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(VetraIconSize.Standard),
+                                )
+                            }
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isSelected && iconProvider != null) scheme.onSecondaryContainer else scheme.onSurface,
                                 modifier = Modifier.weight(1f),
                             )
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = {
-                                    performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
-                                    onSelect(value)
-                                    onDismiss()
-                                },
-                            )
+                            if (iconProvider != null) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = VetraActionIcons.Check,
+                                        contentDescription = null,
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(VetraIconSize.Action),
+                                    )
+                                }
+                            } else {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = {
+                                        performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                                        onSelect(value)
+                                        onDismiss()
+                                    },
+                                )
+                            }
                         }
                     }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
-        }
-    }
-}
-
-@Composable
-internal fun SettingsSearchResultsSection(results: List<SettingsSearchEntry>, highlightQuery: String) {
-    val highlightBg = MaterialTheme.colorScheme.primaryContainer
-    val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
-    if (results.isEmpty()) {
-        VetraSegmentedCard(index = 0, count = 1) {
-            Text(
-                text = stringResource(R.string.m5_t4_settings_search_empty, highlightQuery.trim()),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
-        results.forEachIndexed { idx, item ->
-            VetraSegmentedCard(index = idx, count = results.size, onClick = item.onClick) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    VetraIconBadge(icon = item.icon)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(buildHighlightedSettingsText(item.title, highlightQuery, highlightBg, highlightFg), style = MaterialTheme.typography.titleSmall)
-                        Text(buildHighlightedSettingsText(item.subtitle, highlightQuery, highlightBg, highlightFg), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(VetraIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(VetraIconSize.Action))
-                }
-            }
         }
     }
 }
@@ -309,13 +313,18 @@ fun SettingsRecentVaultsCard(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        VetraIconBadge(icon = if (item.isSafBacked) VetraIcons.Folder else VetraIcons.Vault)
+                        Icon(
+                            imageVector = if (item.isSafBacked) VetraIcons.Folder else VetraIcons.Vault,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(VetraIconSize.Standard),
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = item.displayName,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -325,12 +334,13 @@ fun SettingsRecentVaultsCard(
                                         if (item.isSafBacked) R.string.settings_recent_vault_saf else R.string.settings_recent_vault_local,
                                     )
                                 },
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         if (isActive) {
                             AssistChip(
                                 onClick = {},

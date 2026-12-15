@@ -9,14 +9,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,16 +23,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
 import dev.tedbin.vetra.core.designsystem.VetraGlassFab
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
+import dev.tedbin.vetra.core.designsystem.monicaFrostedCardBorder
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 
+/**
+ * Monica Pass expandable FAB menu (`MainScreenFab.kt:1017-1112`):
+ * - Primary FAB: `56.dp × 56.dp` `RoundedCornerShape(16.dp)` icon-only `VetraGlassFab`.
+ * - Menu items: unified `RoundedCornerShape(22.dp)` glass pills (`widthIn(min = 168.dp)`,
+ *   `padding(18.dp, 14.dp)`, `spacedBy(12.dp)`, `surfaceContainerHigh@0.88f` + specular border,
+ *   `20.dp` `primary` icon + `labelLarge` Medium text) over a transparent click-to-dismiss backdrop.
+ */
 @Composable
 internal fun AuthenticatorExpandableFab(
     glassState: VetraGlassState,
@@ -109,14 +118,14 @@ internal fun AuthenticatorExpandableFab(
                 haptics.segmentTick()
                 onToggle()
             },
-            expanded = !expanded,
+            expanded = false,
             icon = {
                 Icon(
                     imageVector = if (expanded) VetraIcons.Close else VetraIcons.Add,
                     contentDescription = fabLabel,
                 )
             },
-            label = fabLabel,
+            label = null,
         )
     }
 }
@@ -127,39 +136,51 @@ private fun AuthFabMenuItem(
     icon: ImageVector,
     onClick: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.heightIn(min = 48.dp),
+    val policy = LocalVetraVisualPolicy.current
+    val isSolidFallback = policy.isSolidSurfaceForced || policy.isPowerSaveMode
+    val containerColor = if (isSolidFallback) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+    }
+    val border = if (isSolidFallback) {
+        VetraM3eTokens.chromeBorderStroke()
+    } else {
+        monicaFrostedCardBorder()
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = containerColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = border,
+        tonalElevation = 0.dp,
+        shadowElevation = if (isSolidFallback) 4.dp else 0.dp,
+        modifier = Modifier
+            .widthIn(min = 168.dp)
+            .heightIn(min = 48.dp),
     ) {
-        Surface(
-            onClick = onClick,
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = VetraM3eTokens.cardBorderStroke(),
-            shadowElevation = VetraM3eTokens.listCardShadowElevation(),
-            modifier = Modifier.heightIn(min = 48.dp),
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        SmallFloatingActionButton(
-            onClick = onClick,
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-        ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

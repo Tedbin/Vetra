@@ -84,7 +84,7 @@ class AuthenticatorSteamSyncTest {
 
     @Test
     fun formatAuthenticatorDisplayCodePreservesFiveCharUppercaseSteamAndGroupsTotp() {
-        assertEquals("N7Q2K", formatAuthenticatorDisplayCode("n7q2k", isSteam = true))
+        assertEquals("N7 Q2K", formatAuthenticatorDisplayCode("n7q2k", isSteam = true))
         assertEquals("123 456", formatAuthenticatorDisplayCode("123456", isSteam = false))
         assertEquals("1234 5678", formatAuthenticatorDisplayCode("12345678", isSteam = false))
         assertEquals("", formatAuthenticatorDisplayCode("   ", isSteam = true))

@@ -36,4 +36,8 @@
     <string name="passkey_host_status_unlocked">Vault unlocked</string>
     <string name="passkey_host_status_signing">Verifying caller and signing WebAuthn assertion…</string>
     <string name="passkey_host_status_saving">Verifying caller and generating P-256 passkey…</string>
+    <string name="passkey_search_placeholder">Search passkeys…</string>
+    <string name="passkey_search_action">Search passkeys</string>
+    <string name="passkey_search_clear">Clear search</string>
+    <string name="passkey_search_empty">No passkeys match "%1$s".</string>
 </resources>

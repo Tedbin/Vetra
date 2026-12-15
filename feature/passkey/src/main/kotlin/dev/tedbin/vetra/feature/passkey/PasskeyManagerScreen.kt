@@ -15,22 +15,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,16 +46,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
-import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
-import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
-import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
+import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
@@ -73,8 +67,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Arrays
-
-private enum class PasskeyManagerTab { VAULT_PASSKEYS, HARDWARE_KEYS }
 
 /**
  * Unified Passkey Manager distinguishing Vault Passkeys (`KPEX_PASSKEY_*`, FIDO CXF/CXP)
@@ -101,6 +93,8 @@ fun PasskeyManagerScreen(
     val scope = rememberCoroutineScope()
     var activeTab by remember { mutableStateOf(PasskeyManagerTab.VAULT_PASSKEYS) }
     var passkeys by remember(handle) { mutableStateOf<List<PasskeyMatch>>(emptyList()) }
+    var searchQuery by remember { mutableStateOf("") }
+    var isSearchExpanded by remember { mutableStateOf(false) }
     var reloadTick by remember(handle) { mutableIntStateOf(0) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -111,6 +105,20 @@ fun PasskeyManagerScreen(
     val isReadOnly = remember(handle) { runCatching { handle.isReadOnlyLegacyKdbx3() }.getOrDefault(false) }
     val deletedLabel = stringResource(R.string.passkey_manager_deleted)
     val cxfPassRequiredMsg = stringResource(R.string.passkey_cxf_passphrase_required)
+
+    val filteredPasskeys = remember(passkeys, searchQuery) {
+        val needle = searchQuery.trim().lowercase()
+        if (needle.isEmpty()) {
+            passkeys
+        } else {
+            passkeys.filter { item ->
+                item.entryTitle.lowercase().contains(needle) ||
+                    item.rpId.lowercase().contains(needle) ||
+                    item.userName.lowercase().contains(needle) ||
+                    item.userDisplayName.lowercase().contains(needle)
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose { cxfPassphraseState.clearText() }
@@ -249,9 +257,7 @@ fun PasskeyManagerScreen(
         if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) {
             LazyColumn(
                 state = hwListState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .vetraGlassScrollSource(glassState),
+                modifier = Modifier.fillMaxSize().vetraGlassScrollSource(glassState),
                 contentPadding = listContentPadding,
                 verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
             ) {
@@ -263,22 +269,9 @@ fun PasskeyManagerScreen(
                         )
                     }
                 }
-                item(key = "tab_selector") {
-                    PasskeyTabRow(
-                        activeTab = activeTab,
-                        onSelectTab = { activeTab = it },
-                    )
-                }
-                statusMsg?.let { msg ->
-                    item(key = "status_msg") {
-                        Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                errorMsg?.let { msg ->
-                    item(key = "error_msg") {
-                        Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+                item(key = "tab_selector") { PasskeyTabRow(activeTab) { activeTab = it } }
+                statusMsg?.let { msg -> item(key = "status_msg") { Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) } }
+                errorMsg?.let { msg -> item(key = "error_msg") { Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
                 item(key = "hardware_key_section") {
                     HardwareKeyManagementSection(
                         state = hardwareKeyState,
@@ -293,11 +286,9 @@ fun PasskeyManagerScreen(
         } else {
             LazyColumn(
                 state = vaultListState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .vetraGlassScrollSource(glassState),
+                modifier = Modifier.fillMaxSize().vetraGlassScrollSource(glassState),
                 contentPadding = listContentPadding,
-                verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (isScreenRecordingActive) {
                     item(key = "screen_recording_banner") {
@@ -307,48 +298,30 @@ fun PasskeyManagerScreen(
                         )
                     }
                 }
-                item(key = "tab_selector") {
-                    PasskeyTabRow(
-                        activeTab = activeTab,
-                        onSelectTab = { activeTab = it },
-                    )
-                }
-                statusMsg?.let { msg ->
-                    item(key = "status_msg") {
-                        Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                errorMsg?.let { msg ->
-                    item(key = "error_msg") {
-                        Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+                item(key = "tab_selector") { PasskeyTabRow(activeTab) { activeTab = it } }
+                statusMsg?.let { msg -> item(key = "status_msg") { Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) } }
+                errorMsg?.let { msg -> item(key = "error_msg") { Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
                 item(key = "cxf_summary_card") {
                     VetraConnectedCard(
                         position = ConnectedCardPosition.Single,
-                        contentPadding = PaddingValues(
-                            horizontal = VetraSpacing.CardPaddingHorizontal,
-                            vertical = 10.dp,
-                        ),
+                        contentPadding = PaddingValues(horizontal = VetraSpacing.CardPaddingHorizontal, vertical = 10.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            VetraStatusPill(text = stringResource(R.string.passkey_manager_count, passkeys.size))
+                            VetraStatusPill(text = stringResource(R.string.passkey_manager_count, filteredPasskeys.size))
                             FilledTonalButton(
                                 enabled = !isBusy,
                                 onClick = { showCxfDialog = true },
                                 modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text(stringResource(R.string.passkey_cxf_button))
-                            }
+                            ) { Text(stringResource(R.string.passkey_cxf_button)) }
                         }
                     }
                 }
 
-                if (passkeys.isEmpty()) {
+                if (filteredPasskeys.isEmpty()) {
                     item(key = "empty_passkeys") {
                         VetraConnectedCard(
                             position = ConnectedCardPosition.Single,
@@ -360,11 +333,15 @@ fun PasskeyManagerScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 VetraEmptyIllustration(
-                                    kind = VetraEmptyIllustrationKind.EMPTY_VAULT,
+                                    kind = if (searchQuery.isNotBlank()) VetraEmptyIllustrationKind.NO_SEARCH_RESULTS else VetraEmptyIllustrationKind.EMPTY_VAULT,
                                     size = 84.dp,
                                 )
                                 Text(
-                                    text = stringResource(R.string.passkey_manager_empty),
+                                    text = if (searchQuery.isNotBlank()) {
+                                        stringResource(R.string.passkey_search_empty, searchQuery.trim())
+                                    } else {
+                                        stringResource(R.string.passkey_manager_empty)
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
@@ -373,14 +350,14 @@ fun PasskeyManagerScreen(
                         }
                     }
                 } else {
-                    items(
-                        items = passkeys,
-                        key = { "${it.entryUuid}:${it.credentialIdB64Url}" },
-                    ) { item ->
+                    itemsIndexed(
+                        items = filteredPasskeys,
+                        key = { _, item -> "${item.entryUuid}:${item.credentialIdB64Url}" },
+                    ) { index, item ->
                         VaultPasskeyCard(
                             item = item,
-                            index = 0,
-                            totalCount = 1,
+                            index = index,
+                            totalCount = filteredPasskeys.size,
                             isReadOnly = isReadOnly,
                             isBusy = isBusy,
                             onOpenEntry = { onOpenEntry(item.entryUuid) },
@@ -391,9 +368,16 @@ fun PasskeyManagerScreen(
             }
         }
 
-        VetraSimpleGlassTopBar(
+        VetraSearchableGlassTopBar(
             glassState = glassState,
             title = stringResource(R.string.passkey_manager_title),
+            searchQuery = searchQuery,
+            isSearchExpanded = isSearchExpanded,
+            onSearchExpandedChange = { isSearchExpanded = it },
+            onSearchQueryChange = { searchQuery = it },
+            searchPlaceholder = stringResource(R.string.passkey_search_placeholder),
+            searchContentDescription = stringResource(R.string.passkey_search_action),
+            clearSearchContentDescription = stringResource(R.string.passkey_search_clear),
             scrolled = if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) {
                 hwListState.canScrollBackward
             } else {
@@ -403,7 +387,7 @@ fun PasskeyManagerScreen(
                 .align(Alignment.TopCenter)
                 .onSizeChanged { topBarHeightPx = it.height },
             navigationIcon = {
-                FilledTonalIconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) {
                     Icon(
                         imageVector = VetraIcons.Back,
                         contentDescription = stringResource(R.string.passkey_manager_back),
@@ -421,97 +405,42 @@ fun PasskeyManagerScreen(
             isBusy = isBusy,
             isScreenRecordingActive = isScreenRecordingActive,
             onExportClick = {
-                if (cxfPassphraseState.text.isEmpty()) {
-                    errorMsg = cxfPassRequiredMsg
-                    return@CxfExchangeDialog
-                }
+                if (cxfPassphraseState.text.isEmpty()) { errorMsg = cxfPassRequiredMsg; return@CxfExchangeDialog }
                 onBeforeLaunchExternalPicker()
                 runCatching { cxfExportLauncher.launch("vetra_exchange.cxf.json") }
-                    .onFailure { err ->
-                        onExternalPickerLaunchFailed()
-                        errorMsg = err.message
-                    }
+                    .onFailure { err -> onExternalPickerLaunchFailed(); errorMsg = err.message }
             },
             onImportClick = {
-                if (cxfPassphraseState.text.isEmpty()) {
-                    errorMsg = cxfPassRequiredMsg
-                    return@CxfExchangeDialog
-                }
+                if (cxfPassphraseState.text.isEmpty()) { errorMsg = cxfPassRequiredMsg; return@CxfExchangeDialog }
                 onBeforeLaunchExternalPicker()
                 runCatching { cxfImportLauncher.launch(arrayOf("application/json", "*/*")) }
-                    .onFailure { err ->
-                        onExternalPickerLaunchFailed()
-                        errorMsg = err.message
-                    }
+                    .onFailure { err -> onExternalPickerLaunchFailed(); errorMsg = err.message }
             },
             onDismiss = {
-                if (!isBusy) {
-                    cxfPassphraseState.clearText()
-                    showCxfDialog = false
-                }
+                if (!isBusy) { cxfPassphraseState.clearText(); showCxfDialog = false }
             },
         )
     }
 
     pendingDelete?.let { target ->
-        VetraDialog(
-            onDismissRequest = { if (!isBusy) pendingDelete = null },
-            title = stringResource(R.string.passkey_manager_delete_title),
-            icon = VetraActionIcons.Delete,
-            isDestructive = true,
-            confirmButton = {
-                Button(
-                    enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                    onClick = {
-                        isBusy = true
-                        scope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { handle.deletePasskey(target.entryUuid) }
-                                persistMutation()
-                                statusMsg = deletedLabel
-                                errorMsg = null
-                                reloadTick += 1
-                            }.onFailure { err -> errorMsg = err.message }
-                            isBusy = false
-                            pendingDelete = null
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.passkey_manager_confirm_delete))
+        PasskeyDeleteDialog(
+            target = target,
+            isBusy = isBusy,
+            onConfirmDelete = {
+                isBusy = true
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) { handle.deletePasskey(target.entryUuid) }
+                        persistMutation()
+                        statusMsg = deletedLabel
+                        errorMsg = null
+                        reloadTick += 1
+                    }.onFailure { err -> errorMsg = err.message }
+                    isBusy = false
+                    pendingDelete = null
                 }
             },
-            dismissButton = {
-                TextButton(enabled = !isBusy, onClick = { pendingDelete = null }) {
-                    Text(stringResource(R.string.passkey_manager_cancel))
-                }
-            },
-        ) {
-            Text(stringResource(R.string.passkey_manager_delete_body, target.rpId, target.userName.ifBlank { target.entryTitle }))
-        }
-    }
-}
-
-@Composable
-private fun PasskeyTabRow(
-    activeTab: PasskeyManagerTab,
-    onSelectTab: (PasskeyManagerTab) -> Unit,
-) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(
-            selected = activeTab == PasskeyManagerTab.VAULT_PASSKEYS,
-            onClick = { onSelectTab(PasskeyManagerTab.VAULT_PASSKEYS) },
-            label = { Text(stringResource(R.string.passkey_tab_vault)) },
-            modifier = Modifier.heightIn(min = 48.dp),
-        )
-        FilterChip(
-            selected = activeTab == PasskeyManagerTab.HARDWARE_KEYS,
-            onClick = { onSelectTab(PasskeyManagerTab.HARDWARE_KEYS) },
-            label = { Text(stringResource(R.string.passkey_tab_hardware)) },
-            modifier = Modifier.heightIn(min = 48.dp),
+            onDismiss = { pendingDelete = null },
         )
     }
 }

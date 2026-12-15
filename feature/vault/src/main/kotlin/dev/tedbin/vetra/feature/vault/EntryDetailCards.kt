@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,34 +68,43 @@ internal fun EntryDetailCredentialsGroup(
         }
     }
 
+    val totalCards = (if (hasUsername) 1 else 0) + 1 + inlineUrls.size
+    var cardIndex = 0
+
     MonicaDetailSectionLayout(
         title = stringResource(R.string.detail_section_credentials),
         modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
     ) {
-        MonicaDetailGroupItem(
-            index = 0,
-            count = 1,
-            contentPadding = PaddingValues(vertical = 4.dp),
-        ) {
-            if (hasUsername) {
+        if (hasUsername) {
+            MonicaDetailGroupItem(
+                index = cardIndex++,
+                count = totalCards,
+                contentPadding = PaddingValues(vertical = 4.dp),
+            ) {
                 VetraGroupedFieldRow(
                     label = stringResource(R.string.detail_username),
                     value = username,
                     leadingIcon = VetraActionIcons.Badge,
                     forceLtrValue = true,
-                    showBottomDivider = true,
+                    showBottomDivider = false,
                     onRowClick = onCopyUsername,
                     trailingActionIcon = VetraIcons.Copy,
                     trailingActionContentDescription = stringResource(R.string.detail_copy),
                     onTrailingActionClick = onCopyUsername,
                 )
             }
+        }
 
+        MonicaDetailGroupItem(
+            index = cardIndex++,
+            count = totalCards,
+            contentPadding = PaddingValues(vertical = 4.dp),
+        ) {
             VetraGroupedFieldRow(
                 label = stringResource(R.string.detail_password),
                 value = "",
                 leadingIcon = VetraIcons.Key,
-                showBottomDivider = inlineUrls.isNotEmpty() && (isScreenRecordingActive || revealed.isNullOrEmpty()),
+                showBottomDivider = false,
                 onRowClick = onCopyPassword,
                 valueContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -202,23 +210,22 @@ internal fun EntryDetailCredentialsGroup(
                         )
                     }
                 }
-                if (inlineUrls.isNotEmpty()) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 48.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                    )
-                }
             }
+        }
 
-            inlineUrls.forEachIndexed { idx, url ->
-                val launchable = remember(url) { normalizeLaunchableHttpUrl(url) }
+        inlineUrls.forEach { url ->
+            val launchable = remember(url) { normalizeLaunchableHttpUrl(url) }
+            MonicaDetailGroupItem(
+                index = cardIndex++,
+                count = totalCards,
+                contentPadding = PaddingValues(vertical = 4.dp),
+            ) {
                 VetraGroupedFieldRow(
                     label = stringResource(R.string.detail_urls),
                     value = url,
                     leadingIcon = VetraExtraIcons.Globe,
                     forceLtrValue = true,
-                    showBottomDivider = idx < inlineUrls.lastIndex,
+                    showBottomDivider = false,
                     onRowClick = { onCopyUrl(url) },
                     trailingContent = {
                         if (launchable != null) {

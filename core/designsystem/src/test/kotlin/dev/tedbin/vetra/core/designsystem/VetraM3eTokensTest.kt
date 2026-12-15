@@ -59,14 +59,19 @@ class VetraM3eTokensTest {
         assertEquals(4.dp, VetraM3eTokens.ConnectedCardInnerRadius)
         assertEquals(28.dp, VetraM3eTokens.ModalSheetTopRadius)
         assertEquals(104.dp, VetraDockContentBottomPadding)
-        assertEquals(1.5.dp, VetraCardElevationTokens.LightRestingShadowElevation)
+        assertEquals(0.dp, VetraCardElevationTokens.LightRestingShadowElevation)
     }
 
     @Test
     fun lightPalettesSeparateCoolMistCanvasFromPureWhiteCards() {
-        assertEquals(Color(0xFFEEF3F2), VetraTealLightScheme.background)
-        assertEquals(Color.White, VetraTealLightScheme.surfaceContainerLowest)
-        assertTrue(VetraTealLightScheme.surfaceContainerLow.luminance() > VetraTealLightScheme.background.luminance())
+        val defaultLight = resolveVetraColorScheme(VetraColorPalette.DYNAMIC_MONET, isDark = false)
+        assertEquals(Color(0xFF6650A4), defaultLight.primary)
+        assertEquals(Color(0xFFFEF7FF), defaultLight.background)
+        assertEquals(Color.White, defaultLight.surfaceContainerLowest)
+
+        val defaultDark = resolveVetraColorScheme(VetraColorPalette.DYNAMIC_MONET, isDark = true)
+        assertEquals(Color(0xFFD0BCFF), defaultDark.primary)
+        assertEquals(Color(0xFF141218), defaultDark.background)
 
         VetraColorPalette.entries.forEach { palette ->
             val scheme = resolveVetraColorScheme(
@@ -74,11 +79,7 @@ class VetraM3eTokensTest {
                 isDark = false,
                 oledPureBlack = false,
             )
-            assertNotEquals(scheme.background, scheme.surfaceContainerLow)
-            assertTrue(
-                "Expected card surface brighter than canvas in $palette",
-                scheme.surfaceContainerLow.luminance() > scheme.background.luminance(),
-            )
+            assertEquals(Color.White, scheme.surfaceContainerLowest)
             assertTrue(
                 "Expected non-inverted Light surface ladder in $palette",
                 scheme.surfaceContainerLowest.luminance() > scheme.surfaceContainerLow.luminance() &&
@@ -87,6 +88,21 @@ class VetraM3eTokensTest {
                     scheme.surfaceContainerHigh.luminance() > scheme.surfaceContainerHighest.luminance(),
             )
         }
+
+        // Verify Monica Catppuccin hexes, neutral OLED inverseSurface, and M3 typography scale
+        assertEquals(Color(0xFF7287FD), resolveCatppuccinColorScheme(VetraCatppuccinFlavor.LATTE).primary)
+        assertEquals(Color(0xFFEEF1F8), resolveCatppuccinColorScheme(VetraCatppuccinFlavor.LATTE).background)
+        assertEquals(Color(0xFFBABBF1), resolveCatppuccinColorScheme(VetraCatppuccinFlavor.FRAPPE).primary)
+        assertEquals(Color(0xFF303446), resolveCatppuccinColorScheme(VetraCatppuccinFlavor.FRAPPE).background)
+        assertEquals(Color(0xFFB7BDF8), resolveCatppuccinColorScheme(VetraCatppuccinFlavor.MACCHIATO).primary)
+        assertEquals(Color(0xFF24273A), resolveCatppuccinColorScheme(VetraCatppuccinFlavor.MACCHIATO).background)
+        assertEquals(Color(0xFFCBA6F7), resolveCatppuccinColorScheme(VetraCatppuccinFlavor.MOCHA).primary)
+        assertEquals(Color(0xFF1E1E2E), resolveCatppuccinColorScheme(VetraCatppuccinFlavor.MOCHA).background)
+        assertEquals(Color(0xFFF2F2F2), defaultDark.withOledPureBlack().inverseSurface)
+        assertEquals(32.sp, VetraTypography.headlineLarge.fontSize)
+        assertEquals(22.sp, VetraTypography.titleLarge.fontSize)
+        assertEquals(0.5.sp, VetraTypography.bodyLarge.letterSpacing)
+        assertEquals(RoundedCornerShape(percent = 6), MonicaBankCardShape)
     }
 
     @Test

@@ -1,8 +1,8 @@
 package dev.tedbin.vetra.core.designsystem
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -23,87 +23,67 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.hazeGlass
 
 /**
- * Floating LiquidGlass action button with smooth scroll-driven label collapse.
+ * Floating Monica Pass LiquidGlass action button:
+ * - Icon-only / compact (`label == null` or `!expanded`): `56.dp × 56.dp` `RoundedCornerShape(16.dp)`,
+ *   neutral LiquidGlass fill (`surfaceContainerHigh@0.88f` + specular border), `primary` content, `0.dp` shadow.
+ * - Extended (`label != null && expanded`): `RoundedCornerShape(16.dp)` neutral LiquidGlass pill with icon + label.
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun VetraGlassFab(
     glassState: VetraGlassState,
     onClick: () -> Unit,
     expanded: Boolean = true,
     icon: @Composable () -> Unit,
-    label: String,
+    label: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val policy = LocalVetraVisualPolicy.current
-    val view = LocalView.current
-    val isHardwareAccelerated = !view.isAttachedToWindow || view.isHardwareAccelerated
-    val effectiveGlass = isVetraInAppGlassAllowed(
-        policy = policy,
-        role = VetraGlassSurfaceRole.FLOATING_CHROME,
-        isHardwareAccelerated = isHardwareAccelerated,
-    )
-    val oledPureBlack = LocalVetraOledPureBlack.current || policy.isOledPureBlack
-    val oledChromeBorder = LocalVetraExtendedColors.current.oledChromeBorder
     val scheme = MaterialTheme.colorScheme
-    val isDark = scheme.surface.luminance() < 0.5f
-    val tintAlpha = VetraLiquidGlassTokens.resolveTintAlpha(
-        isDark = isDark,
-        isOledPureBlack = oledPureBlack,
-        isSolidFallback = !effectiveGlass,
-    )
-    val shape = CircleShape
+    val isSolidFallback = policy.isSolidSurfaceForced || policy.isPowerSaveMode
+    val showLabel = !label.isNullOrBlank() && expanded
+    val shape = RoundedCornerShape(16.dp)
+    val containerColor = if (isSolidFallback) {
+        scheme.primaryContainer
+    } else {
+        scheme.surfaceContainerHigh.copy(alpha = 0.88f)
+    }
+    val contentColor = if (isSolidFallback) scheme.onPrimaryContainer else scheme.primary
+    val border = if (isSolidFallback) VetraM3eTokens.chromeBorderStroke() else monicaFrostedCardBorder()
+    val shadowElevation = if (isSolidFallback) 6.dp else 0.dp
+
     Surface(
         onClick = onClick,
         shape = shape,
-        color = if (effectiveGlass) Color.Transparent else scheme.primaryContainer,
-        contentColor = scheme.onPrimaryContainer,
+        color = containerColor,
+        contentColor = contentColor,
         tonalElevation = 0.dp,
-        border = BorderStroke(
-            width = when {
-                oledPureBlack && !policy.isSolidSurfaceForced -> 0.5.dp
-                effectiveGlass -> 0.75.dp
-                else -> 1.dp
-            },
-            color = when {
-                policy.isSolidSurfaceForced -> scheme.outline
-                oledPureBlack -> oledChromeBorder
-                effectiveGlass -> Color.White.copy(alpha = 0.32f)
-                else -> scheme.outlineVariant
-            },
-        ),
-        shadowElevation = if (oledPureBlack) 0.dp else 6.dp,
-        modifier = modifier.then(
-            if (effectiveGlass) {
-                Modifier.clip(shape).hazeGlass(
-                    input = HazeInput.Sources(glassState.hazeState),
-                    style = GlassStyle.regular.then {
-                        tint(scheme.primaryContainer.copy(alpha = tintAlpha))
-                        shape(shape)
-                    },
-                )
-            } else {
-                Modifier
-            },
-        ),
+        border = border,
+        shadowElevation = shadowElevation,
+        modifier = if (showLabel) modifier else modifier.size(56.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            icon()
-            AnimatedVisibility(visible = expanded) {
-                Text(text = label, style = MaterialTheme.typography.labelLarge)
+        if (showLabel) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                icon()
+                AnimatedVisibility(visible = expanded) {
+                    Text(text = label, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier.size(56.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                icon()
             }
         }
     }

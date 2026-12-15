@@ -4,11 +4,9 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
+import kotlin.math.pow
 
 enum class VetraThemeMode {
     SYSTEM, LIGHT, DARK;
@@ -20,7 +18,18 @@ enum class VetraThemeMode {
 }
 
 enum class VetraColorPalette {
-    DYNAMIC_MONET, VETRA_TEAL, OBSIDIAN_INDIGO, AMBER_VAULT, ROSE_QUARTZ;
+    DYNAMIC_MONET,
+    VETRA_TEAL,
+    OBSIDIAN_INDIGO,
+    AMBER_VAULT,
+    ROSE_QUARTZ,
+    OCEAN_BLUE,
+    SUNSET_ORANGE,
+    FOREST_GREEN,
+    TECH_PURPLE,
+    BLACK_MAMBA,
+    GREY_STYLE,
+    ;
 
     companion object {
         fun fromStored(value: String?): VetraColorPalette =
@@ -179,10 +188,10 @@ fun resolveCatppuccinColorScheme(
         VetraCatppuccinFlavor.MOCHA -> CatppuccinMochaScheme
     }
     val seeded = seedColor?.let { base.withSeedColor(it, isDark = flavor.isDarkFlavor) } ?: base
-    return if (flavor.isDarkFlavor) {
-        if (oledPureBlack) seeded.withOledPureBlack() else seeded.enforceDarkMonotonicLadder()
+    return if (flavor.isDarkFlavor && oledPureBlack) {
+        seeded.withOledPureBlack()
     } else {
-        seeded.enforceLightCanvasContrast()
+        seeded.copy(surfaceTint = seeded.primary)
     }
 }
 
@@ -198,17 +207,23 @@ fun resolveVetraColorScheme(
         return resolveCatppuccinColorScheme(catppuccinFlavor, oledPureBlack = oledPureBlack, seedColor = seedColor)
     }
     val base = when (palette) {
-        VetraColorPalette.DYNAMIC_MONET -> dynamicScheme ?: if (isDark) VetraTealDarkScheme else VetraTealLightScheme
+        VetraColorPalette.DYNAMIC_MONET -> dynamicScheme ?: if (isDark) MonicaDefaultDarkScheme else MonicaDefaultLightScheme
         VetraColorPalette.VETRA_TEAL -> if (isDark) VetraTealDarkScheme else VetraTealLightScheme
         VetraColorPalette.OBSIDIAN_INDIGO -> if (isDark) ObsidianIndigoDarkScheme else ObsidianIndigoLightScheme
         VetraColorPalette.AMBER_VAULT -> if (isDark) AmberVaultDarkScheme else AmberVaultLightScheme
         VetraColorPalette.ROSE_QUARTZ -> if (isDark) RoseQuartzDarkScheme else RoseQuartzLightScheme
+        VetraColorPalette.OCEAN_BLUE -> if (isDark) OceanBlueDarkScheme else OceanBlueLightScheme
+        VetraColorPalette.SUNSET_ORANGE -> if (isDark) SunsetOrangeDarkScheme else SunsetOrangeLightScheme
+        VetraColorPalette.FOREST_GREEN -> if (isDark) ForestGreenDarkScheme else ForestGreenLightScheme
+        VetraColorPalette.TECH_PURPLE -> if (isDark) TechPurpleDarkScheme else TechPurpleLightScheme
+        VetraColorPalette.BLACK_MAMBA -> if (isDark) BlackMambaDarkScheme else BlackMambaLightScheme
+        VetraColorPalette.GREY_STYLE -> if (isDark) GreyStyleDarkScheme else GreyStyleLightScheme
     }
     val seeded = seedColor?.let { base.withSeedColor(it, isDark = isDark) } ?: base
-    return if (isDark) {
-        if (oledPureBlack) seeded.withOledPureBlack() else seeded.enforceDarkMonotonicLadder()
+    return if (isDark && oledPureBlack) {
+        seeded.withOledPureBlack()
     } else {
-        seeded.enforceLightCanvasContrast()
+        seeded.copy(surfaceTint = seeded.primary)
     }
 }
 
@@ -285,113 +300,41 @@ val DarkVetraExtendedColors = VetraExtendedColors(
 val LocalVetraExtendedColors = staticCompositionLocalOf { LightVetraExtendedColors }
 
 /**
- * Applies true-black (`#000000`) OLED canvas and a strictly monotonic, hue-matched surface
- * container ladder (`background < surfaceContainerLowest < ... < surfaceContainerHighest`).
+ * Applies Monica Pass's neutral CIELAB grayscale OLED pure-black surface ladder
+ * (`Theme.kt:913-929`: `#000000` background/surface/surfaceDim, neutral gray `Lowest..Highest`,
+ * `inverseSurface = #F2F2F2`).
  */
-fun ColorScheme.withOledPureBlack(): ColorScheme {
-    val (hue, sourceSat) = primary.extractHueAndSaturation()
-    val tintSat = if (sourceSat < 0.05f) 0f else 0.14f
-    val outlineSat = if (sourceSat < 0.05f) 0f else 0.16f
-    val fgSat = if (sourceSat < 0.05f) 0f else 0.10f
-    return copy(
-        background = Color(0xFF000000), surface = Color(0xFF000000),
-        surfaceDim = Color(0xFF000000), scrim = Color(0xFF000000), surfaceTint = primary,
-        onBackground = hslToColor(hue, fgSat, 0.95f), onSurface = hslToColor(hue, fgSat, 0.95f),
-        onSurfaceVariant = hslToColor(hue, fgSat, 0.78f),
-        inverseSurface = hslToColor(hue, fgSat, 0.92f), inverseOnSurface = hslToColor(hue, tintSat, 0.12f),
-        outline = hslToColor(hue, outlineSat, 0.54f), outlineVariant = hslToColor(hue, outlineSat, 0.28f),
-        surfaceContainerLowest = hslToColor(hue, tintSat, 0.035f),
-        surfaceContainerLow = hslToColor(hue, tintSat, 0.065f),
-        surfaceContainer = hslToColor(hue, tintSat, 0.100f),
-        surfaceContainerHigh = hslToColor(hue, tintSat, 0.140f),
-        surfaceContainerHighest = hslToColor(hue, tintSat, 0.185f),
-        surfaceBright = hslToColor(hue, tintSat, 0.230f),
-    )
-}
+fun ColorScheme.withOledPureBlack(): ColorScheme = copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = labGrayTone(8),
+    surfaceContainerLow = labGrayTone(13),
+    surfaceContainer = labGrayTone(14),
+    surfaceContainerHigh = labGrayTone(15),
+    surfaceContainerHighest = labGrayTone(16),
+    surfaceBright = labGrayTone(19),
+    surfaceVariant = labGrayTone(16),
+    inverseSurface = Color(0xFFF2F2F2),
+    outlineVariant = labGrayTone(29),
+    scrim = Color.Black,
+    surfaceTint = primary,
+)
 
 internal fun ColorScheme.withAmoledBlack(): ColorScheme = withOledPureBlack()
 
-/**
- * Guarantees Light mode (including Dynamic Monet) separates pure/near-white foreground cards
- * (`surfaceContainerLowest`) from a distinctly tinted canvas without inverting `surfaceContainerLow`
- * against `surfaceContainer`.
- */
-internal fun ColorScheme.enforceLightCanvasContrast(): ColorScheme {
-    val cardSurface = if (surfaceContainerLowest.luminance() >= 0.96f) surfaceContainerLowest else Color(0xFFFFFFFF)
-    if (cardSurface.luminance() - background.luminance() >= 0.045f) {
-        val lowSurface = if (surfaceContainerLow.luminance() > surfaceContainer.luminance()) {
-            surfaceContainerLow
-        } else {
-            lerp(cardSurface, surfaceContainer, 0.45f)
-        }
-        return copy(surfaceContainerLowest = cardSurface, surfaceContainerLow = lowSurface, surfaceTint = primary)
-    }
-    val tintedCanvas = if (cardSurface.luminance() - surfaceContainer.luminance() >= 0.045f) {
-        surfaceContainer
+private fun labGrayTone(lStar: Int): Color {
+    val l = lStar.toDouble().coerceIn(0.0, 100.0)
+    val y = if (l > 8.0) {
+        val fy = (l + 16.0) / 116.0
+        fy * fy * fy
     } else {
-        lerp(background, surfaceVariant, 0.45f)
+        l / 903.2962962962963
     }
-    return copy(
-        background = tintedCanvas, surface = tintedCanvas,
-        surfaceContainerLowest = cardSurface,
-        surfaceContainerLow = lerp(cardSurface, tintedCanvas, 0.35f),
-        surfaceTint = primary,
-    )
-}
-
-/**
- * Strictly enforces the Dark mode monotonic M3 surface container luminance ladder
- * (`background < surfaceContainerLowest < ... < surfaceContainerHighest`) with zero inversion.
- */
-internal fun ColorScheme.enforceDarkMonotonicLadder(): ColorScheme {
-    val ladder = listOf(
-        background.luminance(), surfaceContainerLowest.luminance(), surfaceContainerLow.luminance(),
-        surfaceContainer.luminance(), surfaceContainerHigh.luminance(), surfaceContainerHighest.luminance(),
-    )
-    if ((0 until ladder.lastIndex).all { ladder[it] < ladder[it + 1] }) return copy(surfaceTint = primary)
-    val (hue, sourceSat) = primary.extractHueAndSaturation()
-    val tintSat = if (sourceSat < 0.05f) 0f else 0.14f
-    val canvas = hslToColor(hue, tintSat, 0.055f)
-    return copy(
-        background = canvas, surface = canvas, surfaceDim = canvas, surfaceTint = primary,
-        surfaceContainerLowest = hslToColor(hue, tintSat, 0.080f),
-        surfaceContainerLow = hslToColor(hue, tintSat, 0.110f),
-        surfaceContainer = hslToColor(hue, tintSat, 0.145f),
-        surfaceContainerHigh = hslToColor(hue, tintSat, 0.185f),
-        surfaceContainerHighest = hslToColor(hue, tintSat, 0.230f),
-        surfaceBright = hslToColor(hue, tintSat, 0.270f),
-    )
-}
-
-private fun Color.extractHueAndSaturation(): Pair<Float, Float> {
-    val maxC = maxOf(red, green, blue)
-    val minC = minOf(red, green, blue)
-    val delta = maxC - minC
-    val l = (maxC + minC) * 0.5f
-    if (delta < 1e-5f) return 0f to 0f
-    val s = delta / (1f - abs(2f * l - 1f)).coerceAtLeast(1e-5f)
-    val rawHue = when (maxC) {
-        red -> ((green - blue) / delta) % 6f
-        green -> ((blue - red) / delta) + 2f
-        else -> ((red - green) / delta) + 4f
-    }
-    return (((rawHue * 60f) + 360f) % 360f) to s.coerceIn(0f, 1f)
-}
-
-private fun hslToColor(hue: Float, saturation: Float, lightness: Float): Color {
-    val h = ((hue % 360f) + 360f) % 360f
-    val s = saturation.coerceIn(0f, 1f)
-    val l = lightness.coerceIn(0f, 1f)
-    val c = (1f - abs(2f * l - 1f)) * s
-    val x = c * (1f - abs((h / 60f) % 2f - 1f))
-    val m = l - c * 0.5f
-    val (r1, g1, b1) = when {
-        h < 60f -> Triple(c, x, 0f)
-        h < 120f -> Triple(x, c, 0f)
-        h < 180f -> Triple(0f, c, x)
-        h < 240f -> Triple(0f, x, c)
-        h < 300f -> Triple(x, 0f, c)
-        else -> Triple(c, 0f, x)
-    }
-    return Color((r1 + m).coerceIn(0f, 1f), (g1 + m).coerceIn(0f, 1f), (b1 + m).coerceIn(0f, 1f), 1f)
+    val srgb = if (y <= 0.0031308) {
+        12.92 * y
+    } else {
+        1.055 * y.pow(1.0 / 2.4) - 0.055
+    }.coerceIn(0.0, 1.0).toFloat()
+    return Color(red = srgb, green = srgb, blue = srgb, alpha = 1f)
 }

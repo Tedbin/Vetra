@@ -153,4 +153,20 @@
     <string name="settings_auto_backup_keep_n">保留 %1$d 份</string>
     <string name="settings_auto_backup_charging_only">仅在充电时备份</string>
     <string name="settings_auto_backup_run_now">立即创建本地加密备份</string>
+    <string name="settings_timeout_10m">10 分钟</string>
+    <string name="settings_timeout_1h">1 小时</string>
+    <string name="settings_timeout_5h">5 小时</string>
+    <string name="settings_timeout_24h">24 小时</string>
+    <string name="appearance_palette_classic">经典配色</string>
+    <string name="appearance_palette_vetra">Vetra 精选</string>
+    <string name="settings_palette_default">默认</string>
+    <string name="settings_palette_ocean_blue">海洋蓝</string>
+    <string name="settings_palette_sunset_orange">落日橙</string>
+    <string name="settings_palette_forest_green">森林绿</string>
+    <string name="settings_palette_tech_purple">科技紫</string>
+    <string name="settings_palette_black_mamba">黑曼巴</string>
+    <string name="settings_palette_grey_style">极简灰</string>
+    <string name="appearance_palette_tune">调整配色</string>
+    <string name="settings_security_pull_hint">下拉打开安全中心</string>
+    <string name="settings_security_pull_release">松开打开安全中心</string>
 </resources>

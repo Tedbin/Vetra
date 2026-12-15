@@ -211,6 +211,7 @@ fun SteamGuardScreen(
                             timeOffsetSec = state.timeOffsetSec,
                             isScreenRecordingActive = isScreenRecordingActive,
                             onCopyCode = { code -> haptics.confirm(); onCopyCode(code) },
+                            nextCode = state.nextCodeByEntryUuid[selected.entryUuid],
                         )
                     }
                     item(key = "action_buttons") {

@@ -48,8 +48,8 @@ import dev.tedbin.vetra.core.model.EntryDetail
 /**
  * Unboxed editorial Monica `HeaderSection`: `52.dp` [VetraEntryAvatar] inside
  * `Surface(RoundedCornerShape(20.dp), surfaceContainerHigh, padding = 8.dp)` + `16.dp` gap +
- * `headlineSmall` Bold title + `bodyMedium` primary website/subtitle directly on canvas.
- * Secondary metadata (tags, group, expiry, timestamps, UUID) is sunk into [EntryDetailMetadataFooter].
+ * `headlineSmall` Bold title + `bodyMedium` primary website (+ `+N` `secondaryContainer` `4.dp` badge)
+ * directly on canvas. Secondary metadata is sunk into [EntryDetailMetadataFooter].
  */
 @Composable
 internal fun EntryDetailLightweightHeroCard(
@@ -63,8 +63,12 @@ internal fun EntryDetailLightweightHeroCard(
 ) {
     val displayTitle = resolveEntryDisplayTitle(detail.summary, stringResource(R.string.vault_entry_untitled))
     val kindLabel = stringResource(entryKindLabelRes(detail.summary.kind))
-    val primarySubtitle = remember(detail.summary.urls, detail.username, detail.summary.subtitle, groupName, kindLabel) {
-        detail.summary.urls.firstOrNull { it.isNotBlank() }?.trim()
+    val cleanUrls = remember(detail.summary.urls) {
+        splitMultiLineUrls(detail.summary.urls).filter { it.isNotBlank() }
+    }
+    val extraUrlCount = (cleanUrls.size - 1).coerceAtLeast(0)
+    val primarySubtitle = remember(cleanUrls, detail.username, detail.summary.subtitle, groupName, kindLabel) {
+        cleanUrls.firstOrNull()
             ?: detail.username.trim()
                 .ifBlank { detail.summary.subtitle.trim() }
                 .ifBlank { "$groupName · $kindLabel" }
@@ -109,13 +113,33 @@ internal fun EntryDetailLightweightHeroCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
-                Text(
-                    text = primarySubtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = primarySubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (extraUrlCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            Text(
+                                text = "+$extraUrlCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
         if (!isReadOnly && isInRecycleBin) {

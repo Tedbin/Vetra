@@ -3,14 +3,11 @@ package dev.tedbin.vetra.feature.vault
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -29,7 +26,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,25 +53,21 @@ import dev.tedbin.vetra.core.designsystem.VetraPasswordStrengthBadge
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
+import dev.tedbin.vetra.core.designsystem.monicaFrostedCardBorder
+import dev.tedbin.vetra.core.designsystem.monicaFrostedCardColors
 import dev.tedbin.vetra.core.designsystem.rememberHighlightedPassword
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.session.PassphraseGeneratorConfig
 import dev.tedbin.vetra.core.session.PasswordGenerator
 import dev.tedbin.vetra.core.session.PasswordGeneratorConfig
-import kotlin.math.roundToInt
 
-private enum class GeneratorPreset {
-    STRONG,
-    MEMORABLE,
-    PIN,
-}
+private enum class GeneratorPreset { STRONG, MEMORABLE, PIN }
 
 /**
  * Standalone reusable CSPRNG password & passphrase generator modal bottom sheet.
- * Includes live preview, animated strength bar, estimated crack time, quick presets,
- * length/character sliders, and ephemeral session history.
+ * Aligned to Monica's colorized monospace result card, strength badge,
+ * [MonicaIntegerSliderWithInput] slider, and [MonicaGeneratorToggleRow] monogram toggles.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GeneratorSheet(
     targetState: TextFieldState? = null,
@@ -125,31 +117,17 @@ fun GeneratorSheet(
         } else {
             PasswordGenerator.generate(currentRandomConfig())
         }
-        val next = try {
-            String(chars)
-        } finally {
-            chars.fill('\u0000')
-        }
+        val next = try { String(chars) } finally { chars.fill('\u0000') }
         if (recordHistory && preview.isNotEmpty() && preview != next) {
             sessionHistory.remove(preview)
             sessionHistory.add(0, preview)
-            while (sessionHistory.size > 5) {
-                sessionHistory.removeAt(sessionHistory.lastIndex)
-            }
+            while (sessionHistory.size > 5) sessionHistory.removeAt(sessionHistory.lastIndex)
         }
         preview = next
     }
 
-    LaunchedEffect(Unit) {
-        regenerate(isPassphrase = false, recordHistory = false)
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            preview = ""
-            sessionHistory.clear()
-        }
-    }
+    LaunchedEffect(Unit) { regenerate(isPassphrase = false, recordHistory = false) }
+    DisposableEffect(Unit) { onDispose { preview = ""; sessionHistory.clear() } }
 
     val entropyBits = remember(
         passphraseMode, length, includeUpper, includeLower, includeDigits, includeSymbols,
@@ -180,20 +158,18 @@ fun GeneratorSheet(
         entropyBits < 78 -> R.string.gen_crack_years
         else -> R.string.gen_crack_centuries
     }
-    val targetFraction = (entropyBits / 100f).coerceIn(0.12f, 1f)
     val animatedFraction by animateFloatAsState(
-        targetValue = targetFraction,
+        targetValue = (entropyBits / 100f).coerceIn(0.12f, 1f),
         animationSpec = tween(if (reducedMotion) 0 else VetraMotionTokens.SHARED_AXIS_DURATION_MS),
         label = "gen_strength_fraction",
     )
-    val targetBarColor = when (strengthTier) {
-        0 -> extended.strengthWeak
-        1 -> extended.strengthFair
-        2 -> extended.strengthGood
-        else -> extended.strengthStrong
-    }
     val animatedBarColor by animateColorAsState(
-        targetValue = targetBarColor,
+        targetValue = when (strengthTier) {
+            0 -> extended.strengthWeak
+            1 -> extended.strengthFair
+            2 -> extended.strengthGood
+            else -> extended.strengthStrong
+        },
         animationSpec = tween(if (reducedMotion) 0 else VetraMotionTokens.SHARED_AXIS_DURATION_MS),
         label = "gen_strength_color",
     )
@@ -222,21 +198,18 @@ fun GeneratorSheet(
                         modifier = Modifier.semantics { heading() },
                     )
                 }
-                VetraPasswordStrengthBadge(
-                    label = stringResource(strengthLabelRes),
-                    tier = strengthTier,
-                )
+                VetraPasswordStrengthBadge(label = stringResource(strengthLabelRes), tier = strengthTier)
             }
 
-            // Live generated preview card
+            // Monica-style colorized monospace result card
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                color = monicaFrostedCardColors(),
+                border = monicaFrostedCardBorder(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
@@ -254,20 +227,10 @@ fun GeneratorSheet(
                                 )
                             }
                         }
-                        FilledTonalIconButton(
-                            onClick = {
-                                haptics.segmentTick()
-                                regenerate()
-                            },
-                        ) {
-                            Icon(
-                                imageVector = VetraActionIcons.Sync,
-                                contentDescription = stringResource(R.string.gen_regenerate),
-                                modifier = Modifier.size(18.dp),
-                            )
+                        FilledTonalIconButton(onClick = { haptics.segmentTick(); regenerate() }) {
+                            Icon(VetraActionIcons.Sync, stringResource(R.string.gen_regenerate), Modifier.size(18.dp))
                         }
                     }
-                    // Animated strength progress bar
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -341,49 +304,85 @@ fun GeneratorSheet(
             }
 
             if (passphraseMode) {
-                Text(stringResource(R.string.gen_words_count, wordCount), style = MaterialTheme.typography.labelMedium)
-                Slider(
-                    value = wordCount.toFloat(),
-                    onValueChange = { wordCount = it.roundToInt().coerceIn(3, 10) },
+                MonicaIntegerSliderWithInput(
+                    label = stringResource(R.string.gen_words_count, wordCount),
+                    value = wordCount,
+                    valueRange = 3..10,
+                    onValueChange = { wordCount = it },
                     onValueChangeFinished = { regenerate(isPassphrase = true) },
-                    valueRange = 3f..10f,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = capitalizeWords,
-                        onClick = { capitalizeWords = !capitalizeWords; regenerate(isPassphrase = true) },
-                        label = { Text(stringResource(R.string.gen_capitalize)) },
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MonicaGeneratorToggleRow(
+                        badge = "Aa",
+                        title = stringResource(R.string.gen_capitalize),
+                        checked = capitalizeWords,
+                        onCheckedChange = { capitalizeWords = it; regenerate(isPassphrase = true) },
                     )
-                    FilterChip(
-                        selected = includeNumber,
-                        onClick = { includeNumber = !includeNumber; regenerate(isPassphrase = true) },
-                        label = { Text(stringResource(R.string.gen_include_number)) },
+                    MonicaGeneratorToggleRow(
+                        badge = "09",
+                        title = stringResource(R.string.gen_include_number),
+                        checked = includeNumber,
+                        onCheckedChange = { includeNumber = it; regenerate(isPassphrase = true) },
                     )
                 }
             } else {
-                Text(stringResource(R.string.gen_length, length), style = MaterialTheme.typography.labelMedium)
-                Slider(
-                    value = length.toFloat(),
-                    onValueChange = { length = it.roundToInt().coerceIn(4, 64) },
+                MonicaIntegerSliderWithInput(
+                    label = stringResource(R.string.gen_length, length),
+                    value = length,
+                    valueRange = 4..64,
+                    onValueChange = { length = it },
                     onValueChangeFinished = { regenerate(isPassphrase = false) },
-                    valueRange = 4f..64f,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    listOf(
-                        Triple("A-Z", includeUpper) { if (!includeUpper || includeLower || includeDigits || includeSymbols) { includeUpper = !includeUpper; regenerate(false) } },
-                        Triple("a-z", includeLower) { if (!includeLower || includeUpper || includeDigits || includeSymbols) { includeLower = !includeLower; regenerate(false) } },
-                        Triple("0-9", includeDigits) { if (!includeDigits || includeUpper || includeLower || includeSymbols) { includeDigits = !includeDigits; regenerate(false) } },
-                        Triple("!@#", includeSymbols) { if (!includeSymbols || includeUpper || includeLower || includeDigits) { includeSymbols = !includeSymbols; regenerate(false) } },
-                    ).forEach { (lbl, sel, toggle) ->
-                        FilterChip(selected = sel, onClick = toggle, label = { Text(lbl) })
-                    }
-                    FilterChip(
-                        selected = excludeAmbiguous,
-                        onClick = { excludeAmbiguous = !excludeAmbiguous; regenerate(isPassphrase = false) },
-                        label = { Text("No 0O1lI") },
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MonicaGeneratorToggleRow(
+                        badge = "AZ",
+                        title = "A-Z",
+                        checked = includeUpper,
+                        onCheckedChange = { next ->
+                            if (next || includeLower || includeDigits || includeSymbols) {
+                                includeUpper = next
+                                regenerate(false)
+                            }
+                        },
+                    )
+                    MonicaGeneratorToggleRow(
+                        badge = "az",
+                        title = "a-z",
+                        checked = includeLower,
+                        onCheckedChange = { next ->
+                            if (next || includeUpper || includeDigits || includeSymbols) {
+                                includeLower = next
+                                regenerate(false)
+                            }
+                        },
+                    )
+                    MonicaGeneratorToggleRow(
+                        badge = "09",
+                        title = "0-9",
+                        checked = includeDigits,
+                        onCheckedChange = { next ->
+                            if (next || includeUpper || includeLower || includeSymbols) {
+                                includeDigits = next
+                                regenerate(false)
+                            }
+                        },
+                    )
+                    MonicaGeneratorToggleRow(
+                        badge = "#!",
+                        title = "!@#",
+                        checked = includeSymbols,
+                        onCheckedChange = { next ->
+                            if (next || includeUpper || includeLower || includeDigits) {
+                                includeSymbols = next
+                                regenerate(false)
+                            }
+                        },
+                    )
+                    MonicaGeneratorToggleRow(
+                        badge = "0O",
+                        title = "No 0O1lI",
+                        checked = excludeAmbiguous,
+                        onCheckedChange = { excludeAmbiguous = it; regenerate(false) },
                     )
                 }
             }
@@ -401,10 +400,7 @@ fun GeneratorSheet(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    haptics.segmentTick()
-                                    preview = old
-                                },
+                                .clickable { haptics.segmentTick(); preview = old },
                         ) {
                             Text(
                                 text = old,
@@ -418,22 +414,11 @@ fun GeneratorSheet(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                ) { Text(stringResource(R.string.edit_cancel)) }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.edit_cancel)) }
                 Button(
                     enabled = preview.isNotEmpty(),
-                    onClick = {
-                        haptics.confirm()
-                        targetState?.setTextAndPlaceCursorAtEnd(preview)
-                        onApplyPassword?.invoke(preview)
-                        onDismiss()
-                    },
+                    onClick = { haptics.confirm(); targetState?.setTextAndPlaceCursorAtEnd(preview); onApplyPassword?.invoke(preview); onDismiss() },
                     modifier = Modifier.weight(1f),
                 ) { Text(stringResource(R.string.gen_apply)) }
             }

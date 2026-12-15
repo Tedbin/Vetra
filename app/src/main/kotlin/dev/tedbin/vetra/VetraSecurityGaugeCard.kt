@@ -5,15 +5,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LoadingIndicatorDefaults
@@ -36,29 +38,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import java.util.Locale
 
 /**
- * Monica-aligned M3E [LoadingIndicator] health gauge card with responsive [BoxWithConstraints]
- * layout, luminance-aware center score contrast, audited login summary, passkey pill, and
- * 4-tier distribution legend.
- *
- * UI Design Spec §3.3 invariant:
- * Before the async audit finishes ([isLoading] == true or [score] == null / [totalAudited] == null),
- * NEVER display a fake `100` score—render an indeterminate [LoadingIndicator] with `"…"`.
+ * Monica Pass `SecurityOverviewHeader` 1:1 port:
+ * - `Card(RoundedCornerShape(20.dp), surfaceVariant@0.22f)`, `padding = 20.dp`
+ * - M3E `LoadingIndicator` (`120.dp` box, `112.dp` indicator, `72.dp` auto-sized score)
+ * - Rating label (Good / Fair / Needs Attention) + `"/100"` + audited count + passkey pill
+ * - Never flashes a fake `100` score while [isLoading] is true.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SecurityHealthGaugeCard(
     score: Int?,
     totalAudited: Int?,
     passkeyCount: Int,
-    strongCount: Int,
-    goodCount: Int,
-    fairCount: Int,
-    weakCount: Int,
     isLoading: Boolean = (score == null || totalAudited == null),
     modifier: Modifier = Modifier,
 ) {
@@ -69,93 +63,199 @@ internal fun SecurityHealthGaugeCard(
         !auditReady || score == null -> scheme.primary
         score >= 80 -> extended.strengthStrong
         score >= 55 -> extended.strengthFair
-        else -> extended.strengthWeak
+        else -> scheme.error
     }
-    val segments = listOf(
-        Triple(stringResource(R.string.security_dist_strong), strongCount, extended.strengthStrong),
-        Triple(stringResource(R.string.security_dist_old), goodCount, extended.strengthGood),
-        Triple(stringResource(R.string.security_dist_reused), fairCount, extended.strengthFair),
-        Triple(stringResource(R.string.security_dist_weak), weakCount, extended.strengthWeak),
-    )
 
-    VetraConnectedCard(
-        index = 0,
-        count = 1,
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = scheme.surfaceVariant.copy(alpha = 0.22f),
+        ),
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(18.dp),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
         ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val stackVertically = maxWidth < 280.dp || LocalDensity.current.fontScale >= 1.5f
-                if (stackVertically) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        SecurityScoreIndicator(
-                            score = score,
-                            isAnalyzing = !auditReady,
-                            scoreColor = scoreColor,
-                        )
-                        SecurityOverviewSummary(
-                            score = score,
-                            totalAudited = totalAudited,
-                            passkeyCount = passkeyCount,
-                            isAnalyzing = !auditReady,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        SecurityScoreIndicator(
-                            score = score,
-                            isAnalyzing = !auditReady,
-                            scoreColor = scoreColor,
-                        )
-                        SecurityOverviewSummary(
-                            score = score,
-                            totalAudited = totalAudited,
-                            passkeyCount = passkeyCount,
-                            isAnalyzing = !auditReady,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-
-            if (auditReady) {
-                FlowRow(
+            val stackVertically = maxWidth < 280.dp || LocalDensity.current.fontScale >= 1.5f
+            if (stackVertically) {
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    segments.forEach { (label, count, color) ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Box(modifier = Modifier.size(8.dp).background(color, CircleShape))
-                            Text(
-                                text = "$label $count",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFeatureSettings = "tnum, zero",
-                                ),
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                    SecurityScoreIndicator(
+                        score = score,
+                        isAnalyzing = !auditReady,
+                        scoreColor = scoreColor,
+                    )
+                    SecurityOverviewSummary(
+                        score = score,
+                        totalAudited = totalAudited,
+                        passkeyCount = passkeyCount,
+                        isAnalyzing = !auditReady,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    SecurityScoreIndicator(
+                        score = score,
+                        isAnalyzing = !auditReady,
+                        scoreColor = scoreColor,
+                    )
+                    SecurityOverviewSummary(
+                        score = score,
+                        totalAudited = totalAudited,
+                        passkeyCount = passkeyCount,
+                        isAnalyzing = !auditReady,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
+    }
+}
+
+/**
+ * Monica Pass `SecurityStrengthDistributionCard` 1:1 port:
+ * - `Card(RoundedCornerShape(22.dp), surfaceVariant@0.18f)`, `16.dp` padding, `spacedBy(14.dp)`
+ * - Segmented horizontal `18.dp` rounded bar (`spacedBy(5.dp)`, min weight `0.08f`)
+ * - 2×2 `StrengthStatistic` count grid
+ */
+@Composable
+internal fun SecurityStrengthDistributionCard(
+    weakCount: Int,
+    reusedCount: Int,
+    oldCount: Int,
+    strongCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val extended = LocalVetraExtendedColors.current
+    val total = weakCount + reusedCount + oldCount + strongCount
+    val segments = listOf(
+        Triple(stringResource(R.string.security_dist_weak), weakCount, scheme.error),
+        Triple(stringResource(R.string.security_dist_reused), reusedCount, extended.strengthFair),
+        Triple(stringResource(R.string.security_dist_old), oldCount, scheme.tertiary),
+        Triple(stringResource(R.string.security_dist_strong), strongCount, extended.strengthStrong),
+    )
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = scheme.surfaceVariant.copy(alpha = 0.18f),
+        ),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.security_distribution_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (total > 0) {
+                    segments.forEach { (_, count, color) ->
+                        if (count > 0) {
+                            val rawWeight = count / total.toFloat()
+                            val weight = if (rawWeight < 0.08f) 0.08f else rawWeight
+                            Box(
+                                modifier = Modifier
+                                    .weight(weight)
+                                    .fillMaxSize()
+                                    .background(
+                                        color = color.copy(alpha = 0.72f),
+                                        shape = RoundedCornerShape(6.dp),
+                                    ),
+                            )
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                color = scheme.surfaceVariant.copy(alpha = 0.3f),
+                                shape = RoundedCornerShape(6.dp),
+                            ),
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    StrengthStatistic(
+                        label = segments[0].first,
+                        count = segments[0].second,
+                        color = segments[0].third,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StrengthStatistic(
+                        label = segments[1].first,
+                        count = segments[1].second,
+                        color = segments[1].third,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    StrengthStatistic(
+                        label = segments[2].first,
+                        count = segments[2].second,
+                        color = segments[2].third,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StrengthStatistic(
+                        label = segments[3].first,
+                        count = segments[3].second,
+                        color = segments[3].third,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StrengthStatistic(
+    label: String,
+    count: Int,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFeatureSettings = "tnum, zero",
+            ),
+            color = color,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -217,17 +317,32 @@ private fun SecurityOverviewSummary(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val scanningLabel = if (Locale.getDefault().language.equals("zh", ignoreCase = true)) {
-        "正在扫描密码库…"
+    val scanningLabel = stringResource(R.string.security_scanning_vault)
+    val ratingLabel = if (isAnalyzing || score == null) {
+        scanningLabel
     } else {
-        "Scanning vault…"
+        stringResource(
+            when {
+                score >= 80 -> R.string.security_score_good
+                score >= 55 -> R.string.security_score_fair
+                else -> R.string.security_score_needs_attention
+            },
+        )
     }
+
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = if (isAnalyzing || score == null) scanningLabel else stringResource(R.string.security_score_label),
+            text = ratingLabel,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
         )
+        if (!isAnalyzing && score != null) {
+            Text(
+                text = stringResource(R.string.security_score_out_of_100),
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.onSurfaceVariant,
+            )
+        }
         if (!isAnalyzing && totalAudited != null) {
             Text(
                 text = stringResource(R.string.security_audited_logins, totalAudited),

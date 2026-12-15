@@ -17,4 +17,16 @@
     <string name="dedup_wizard_fields_summary">Merging %1$d custom field(s), %2$d attachment(s), %3$d URL(s)</string>
     <string name="dedup_wizard_confirm">Merge Losslessly</string>
     <string name="dedup_wizard_cancel">Cancel</string>
+    <string name="dedup_summary_clusters">Clusters</string>
+    <string name="dedup_summary_mergeable">Mergeable</string>
+    <string name="dedup_summary_reused">Reused</string>
+    <string name="dedup_summary_hero_title">%1$d issue clusters found</string>
+    <string name="dedup_summary_hero_clean">Vault is clean</string>
+    <string name="dedup_setup_duplicates_title">Duplicate accounts</string>
+    <string name="dedup_setup_duplicates_value">%1$d mergeable cluster(s)</string>
+    <string name="dedup_setup_reused_title">Reused passwords</string>
+    <string name="dedup_setup_reused_value">%1$d password reuse group(s)</string>
+    <string name="dedup_setup_mode_title">Merge engine mode</string>
+    <string name="dedup_setup_mode_writable">Lossless merge &amp; archive history</string>
+    <string name="dedup_setup_mode_readonly">Read-only KDBX 3.1 (preview only)</string>
 </resources>

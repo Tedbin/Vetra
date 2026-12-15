@@ -26,6 +26,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Label
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,28 +54,45 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraFilterPill
-import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.designsystem.connectedCardShape
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.model.CustomIconMeta
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.VaultTemplateContract
 
 /**
- * Unified borderless filled text-field color set matching Proton Pass's soft form rhythm
- * and Batch 1's [VetraSecurePasswordField].
+ * Monica Pass `EditorSectionLabel`: `labelLarge` in `primary` directly above each connected field stack.
  */
+@Composable
+internal fun EditorSectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier
+            .padding(start = 12.dp, top = 8.dp, bottom = 4.dp)
+            .semantics { heading() },
+    )
+}
+
+internal fun editorFieldShape(index: Int, count: Int): RoundedCornerShape =
+    connectedCardShape(index = index, count = count, outerRadius = 24.dp, innerRadius = 4.dp)
+
 @Composable
 internal fun entryEditBorderlessFieldColors(): TextFieldColors {
     val scheme = MaterialTheme.colorScheme
@@ -88,9 +111,9 @@ internal fun entryEditBorderlessFieldColors(): TextFieldColors {
 @Composable
 internal fun EntryEditKindChipsRow(
     selectedKind: EntryKind,
-    isFavorite: Boolean,
+    @Suppress("UNUSED_PARAMETER") isFavorite: Boolean,
     onSelectKind: (EntryKind) -> Unit,
-    onToggleFavorite: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onToggleFavorite: () -> Unit,
     templateSubtype: String? = null,
     onSelectTemplateSubtype: ((String?) -> Unit)? = null,
 ) {
@@ -107,7 +130,7 @@ internal fun EntryEditKindChipsRow(
     }
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(baseKinds, key = { it.first.name }) { (kind, labelRes) ->
@@ -133,14 +156,6 @@ internal fun EntryEditKindChipsRow(
                 )
             }
         }
-        item(key = "favorite_toggle") {
-            VetraFilterPill(
-                label = stringResource(R.string.detail_toggle_favorite),
-                selected = isFavorite,
-                leadingIcon = if (isFavorite) VetraIcons.FavoriteSelected else VetraIcons.FavoriteUnselected,
-                onClick = onToggleFavorite,
-            )
-        }
     }
 }
 
@@ -156,53 +171,62 @@ internal fun EntryEditLoginCredentialsFields(
 ) {
     val focusManager = LocalFocusManager.current
     val fieldColors = entryEditBorderlessFieldColors()
-    OutlinedTextField(
-        value = username,
-        onValueChange = onUsernameChange,
-        label = { Text(stringResource(R.string.detail_username)) },
-        singleLine = true,
-        enabled = !isSaving,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-        shape = RoundedCornerShape(14.dp),
-        colors = fieldColors,
-        modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            VetraSecurePasswordField(
-                state = passwordState,
-                label = if (!isEditing) {
-                    stringResource(R.string.detail_password)
-                } else {
-                    "${stringResource(R.string.detail_password)} (${stringResource(R.string.edit_password_hint)})"
-                },
-                enabled = !isSaving,
-                isScreenRecordingActive = isScreenRecordingActive,
-                showStrengthMeter = false,
-                imeAction = ImeAction.Next,
-                onKeyboardAction = { focusManager.moveFocus(FocusDirection.Down) },
-                revealLabel = stringResource(R.string.detail_reveal),
-                hideLabel = stringResource(R.string.detail_hide),
-                modifier = Modifier.bringIntoViewOnFocus(),
-                trailingAction = {
-                    IconButton(
-                        enabled = !isSaving,
-                        onClick = onOpenGenerator,
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            VetraExtraIcons.AutoAwesome,
-                            contentDescription = stringResource(R.string.gen_dialog_title),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                },
-            )
-        }
-        if (passwordState.text.isNotEmpty()) {
-            EntryEditPasswordStrengthBar(password = passwordState.text)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        OutlinedTextField(
+            value = username,
+            onValueChange = onUsernameChange,
+            label = { Text(stringResource(R.string.detail_username)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.Person,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
+            singleLine = true,
+            enabled = !isSaving,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+            shape = editorFieldShape(index = 0, count = 2),
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                VetraSecurePasswordField(
+                    state = passwordState,
+                    label = if (!isEditing) {
+                        stringResource(R.string.detail_password)
+                    } else {
+                        "${stringResource(R.string.detail_password)} (${stringResource(R.string.edit_password_hint)})"
+                    },
+                    enabled = !isSaving,
+                    isScreenRecordingActive = isScreenRecordingActive,
+                    showStrengthMeter = false,
+                    imeAction = ImeAction.Next,
+                    onKeyboardAction = { focusManager.moveFocus(FocusDirection.Down) },
+                    revealLabel = stringResource(R.string.detail_reveal),
+                    hideLabel = stringResource(R.string.detail_hide),
+                    modifier = Modifier.bringIntoViewOnFocus(),
+                    trailingAction = {
+                        IconButton(
+                            enabled = !isSaving,
+                            onClick = onOpenGenerator,
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                VetraExtraIcons.AutoAwesome,
+                                contentDescription = stringResource(R.string.gen_dialog_title),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    },
+                )
+            }
+            if (passwordState.text.isNotEmpty()) {
+                EntryEditPasswordStrengthBar(password = passwordState.text)
+            }
         }
     }
 }
@@ -219,7 +243,7 @@ private fun EntryEditPasswordStrengthBar(password: CharSequence) {
         PasswordStrengthLevel.STRONG -> Triple(3, extended.strengthGood, R.string.gen_strength_strong)
         PasswordStrengthLevel.VERY_STRONG -> Triple(4, extended.strengthStrong, R.string.gen_strength_very_strong)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -272,30 +296,39 @@ internal fun EntryEditUrlsBlockFields(
     onAndroidAppsChange: ((String) -> Unit)? = null,
 ) {
     val fieldColors = entryEditBorderlessFieldColors()
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        OutlinedTextField(
-            value = urlsMultiline,
-            onValueChange = onUrlsChange,
-            label = { Text(stringResource(R.string.detail_urls)) },
-            placeholder = { Text(stringResource(R.string.edit_urls_multiline_hint)) },
-            enabled = enabled,
-            minLines = 2,
-            shape = RoundedCornerShape(14.dp),
-            colors = fieldColors,
-            modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
-        )
-        if (onAndroidAppsChange != null) {
+    val count = if (onAndroidAppsChange != null) 2 else 1
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             OutlinedTextField(
-                value = androidAppsMultiline,
-                onValueChange = onAndroidAppsChange,
-                label = { Text(stringResource(R.string.edit_android_apps_label)) },
-                placeholder = { Text(stringResource(R.string.edit_android_apps_hint)) },
+                value = urlsMultiline,
+                onValueChange = onUrlsChange,
+                label = { Text(stringResource(R.string.detail_urls)) },
+                placeholder = { Text(stringResource(R.string.edit_urls_multiline_hint)) },
+                leadingIcon = {
+                    Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                },
                 enabled = enabled,
-                minLines = 1,
-                shape = RoundedCornerShape(14.dp),
+                minLines = 2,
+                shape = editorFieldShape(index = 0, count = count),
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
             )
+            if (onAndroidAppsChange != null) {
+                OutlinedTextField(
+                    value = androidAppsMultiline,
+                    onValueChange = onAndroidAppsChange,
+                    label = { Text(stringResource(R.string.edit_android_apps_label)) },
+                    placeholder = { Text(stringResource(R.string.edit_android_apps_hint)) },
+                    leadingIcon = {
+                        Icon(Icons.Default.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    enabled = enabled,
+                    minLines = 1,
+                    shape = editorFieldShape(index = 1, count = count),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
+                )
+            }
         }
     }
 }
@@ -311,135 +344,69 @@ internal fun EntryEditNotesBlockFields(
 ) {
     var previewMarkdown by remember(isSecureNote) { mutableStateOf(false) }
     val fieldColors = entryEditBorderlessFieldColors()
-    if (isSecureNote) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            VetraFilterPill(
-                label = stringResource(R.string.note_format_plain),
-                selected = !noteMarkdown,
-                onClick = { onNoteMarkdownChange(false); previewMarkdown = false },
-            )
-            VetraFilterPill(
-                label = stringResource(R.string.note_format_markdown),
-                selected = noteMarkdown && !previewMarkdown,
-                onClick = { onNoteMarkdownChange(true); previewMarkdown = false },
-            )
-            if (noteMarkdown) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (isSecureNote) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VetraFilterPill(
-                    label = stringResource(if (previewMarkdown) R.string.note_edit_toggle else R.string.note_preview_toggle),
-                    selected = previewMarkdown,
-                    onClick = { previewMarkdown = !previewMarkdown },
+                    label = stringResource(R.string.note_format_plain),
+                    selected = !noteMarkdown,
+                    onClick = { onNoteMarkdownChange(false); previewMarkdown = false },
                 )
+                VetraFilterPill(
+                    label = stringResource(R.string.note_format_markdown),
+                    selected = noteMarkdown && !previewMarkdown,
+                    onClick = { onNoteMarkdownChange(true); previewMarkdown = false },
+                )
+                if (noteMarkdown) {
+                    VetraFilterPill(
+                        label = stringResource(if (previewMarkdown) R.string.note_edit_toggle else R.string.note_preview_toggle),
+                        selected = previewMarkdown,
+                        onClick = { previewMarkdown = !previewMarkdown },
+                    )
+                }
             }
         }
-    }
-    if (isSecureNote && noteMarkdown && previewMarkdown) {
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = VetraM3eTokens.cardBorderStroke(),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (notes.isBlank()) {
-                    Text(stringResource(R.string.note_preview_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    notes.lines().forEach { rawLine ->
-                        val line = rawLine.trimEnd()
-                        when {
-                            line.startsWith("### ") -> Text(line.removePrefix("### "), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            line.startsWith("## ") -> Text(line.removePrefix("## "), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            line.startsWith("# ") -> Text(line.removePrefix("# "), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            line.startsWith("- [x] ") || line.startsWith("- [X] ") -> Text("☑ ${line.drop(6)}", style = MaterialTheme.typography.bodyMedium)
-                            line.startsWith("- [ ] ") -> Text("☐ ${line.drop(6)}", style = MaterialTheme.typography.bodyMedium)
-                            line.startsWith("- ") || line.startsWith("* ") -> Text("• ${line.drop(2)}", style = MaterialTheme.typography.bodyMedium)
-                            else -> Text(line, style = MaterialTheme.typography.bodyMedium)
+        if (isSecureNote && noteMarkdown && previewMarkdown) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = VetraM3eTokens.cardBorderStroke(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (notes.isBlank()) {
+                        Text(stringResource(R.string.note_preview_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        notes.lines().forEach { rawLine ->
+                            val line = rawLine.trimEnd()
+                            when {
+                                line.startsWith("### ") -> Text(line.removePrefix("### "), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                line.startsWith("## ") -> Text(line.removePrefix("## "), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                line.startsWith("# ") -> Text(line.removePrefix("# "), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                line.startsWith("- [x] ") || line.startsWith("- [X] ") -> Text("☑ ${line.drop(6)}", style = MaterialTheme.typography.bodyMedium)
+                                line.startsWith("- [ ] ") -> Text("☐ ${line.drop(6)}", style = MaterialTheme.typography.bodyMedium)
+                                line.startsWith("- ") || line.startsWith("* ") -> Text("• ${line.drop(2)}", style = MaterialTheme.typography.bodyMedium)
+                                else -> Text(line, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
             }
-        }
-    } else {
-        OutlinedTextField(
-            value = notes,
-            onValueChange = onNotesChange,
-            label = { Text(stringResource(R.string.detail_notes)) },
-            enabled = enabled,
-            minLines = if (isSecureNote) 7 else 3,
-            shape = RoundedCornerShape(14.dp),
-            colors = fieldColors,
-            modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
-        )
-    }
-}
-
-@Composable
-internal fun CollapsibleEditSection(
-    title: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val dur = if (isVetraReducedMotionEnabled) 0 else VetraMotionTokens.SHARED_AXIS_DURATION_MS
-    VetraConnectedCard(position = ConnectedCardPosition.Single, contentPadding = PaddingValues(14.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onToggle),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(text = title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                Icon(
-                    imageVector = if (expanded) VetraExtraIcons.ExpandLess else VetraExtraIcons.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(tween(dur)) + fadeIn(tween(dur)),
-                exit = shrinkVertically(tween(dur)) + fadeOut(tween(dur)),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
-            }
+        } else {
+            OutlinedTextField(
+                value = notes,
+                onValueChange = onNotesChange,
+                label = { Text(stringResource(R.string.detail_notes)) },
+                leadingIcon = {
+                    Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                },
+                enabled = enabled,
+                minLines = if (isSecureNote) 7 else 3,
+                shape = RoundedCornerShape(24.dp),
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
+            )
         }
     }
 }
 
-@Composable
-internal fun EntryEditMetadataSection(
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    tagsCsv: String,
-    onTagsChange: (String) -> Unit,
-    selectedIconKey: String?,
-    onSelectIconKey: (String?) -> Unit,
-    expiryDaysOption: Int,
-    onSelectExpiryDays: (Int) -> Unit,
-    enabled: Boolean,
-    customExpiryEpochSec: Long? = null,
-    onOpenCustomDatePicker: (() -> Unit)? = null,
-    availableCustomIcons: List<CustomIconMeta> = emptyList(),
-) {
-    val focusManager = LocalFocusManager.current
-    CollapsibleEditSection(
-        title = stringResource(R.string.edit_section_advanced),
-        expanded = expanded,
-        onToggle = onToggle,
-    ) {
-        OutlinedTextField(
-            value = tagsCsv,
-            onValueChange = onTagsChange,
-            label = { Text(stringResource(R.string.detail_tags)) },
-            singleLine = true,
-            enabled = enabled,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-            shape = RoundedCornerShape(14.dp),
-            colors = entryEditBorderlessFieldColors(),
-            modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
-        )
-        EntryIconPickerRow(selectedIconKey, onSelectIconKey, availableCustomIcons)
-        EntryExpirySelectorRow(expiryDaysOption, onSelectExpiryDays, customExpiryEpochSec, onOpenCustomDatePicker)
-    }
-}

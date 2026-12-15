@@ -81,18 +81,12 @@ object VetraM3eTokens {
         return if (isLightSurface) scheme.surfaceContainerLowest else scheme.surfaceContainerLow
     }
 
+    @Suppress("UNUSED_PARAMETER")
     @Composable
     fun listCardShadowElevation(
         oledPureBlack: Boolean = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack,
         solidHighContrast: Boolean = LocalVetraVisualPolicy.current.isSolidSurfaceForced,
-    ): Dp {
-        val isLightSurface = MaterialTheme.colorScheme.background.luminance() >= 0.5f
-        return if (isLightSurface && !oledPureBlack && !solidHighContrast) {
-            VetraCardElevationTokens.LightRestingShadowElevation
-        } else {
-            0.dp
-        }
-    }
+    ): Dp = 0.dp
 
     @Composable
     fun elevatedCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainer
@@ -186,9 +180,9 @@ fun MonicaDetailGroupItem(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor: Color = monicaFrostedCardColors(),
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = connectedCardShape(
@@ -197,7 +191,7 @@ fun MonicaDetailGroupItem(
         outerRadius = VetraM3eTokens.ConnectedCardOuterRadius,
         innerRadius = VetraM3eTokens.ConnectedCardInnerRadius,
     )
-    val border = VetraM3eTokens.cardBorderStroke()
+    val border = monicaFrostedCardBorder()
     if (onClick != null) {
         Surface(
             onClick = onClick,
@@ -305,14 +299,14 @@ fun VetraConnectedCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
-    containerColor: Color = VetraM3eTokens.listCardContainerColor(),
+    containerColor: Color = monicaFrostedCardColors(),
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     contentPadding: PaddingValues = PaddingValues(
         horizontal = VetraSpacing.CardPaddingHorizontal,
         vertical = VetraSpacing.CardPaddingVertical,
     ),
-    border: BorderStroke? = VetraM3eTokens.cardBorderStroke(),
-    shadowElevation: Dp = VetraM3eTokens.listCardShadowElevation(),
+    border: BorderStroke? = monicaFrostedCardBorder(),
+    shadowElevation: Dp = 0.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = connectedCardShape(
@@ -365,14 +359,14 @@ fun VetraConnectedCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
-    containerColor: Color = VetraM3eTokens.listCardContainerColor(),
+    containerColor: Color = monicaFrostedCardColors(),
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     contentPadding: PaddingValues = PaddingValues(
         horizontal = VetraSpacing.CardPaddingHorizontal,
         vertical = VetraSpacing.CardPaddingVertical,
     ),
-    border: BorderStroke? = VetraM3eTokens.cardBorderStroke(),
-    shadowElevation: Dp = VetraM3eTokens.listCardShadowElevation(),
+    border: BorderStroke? = monicaFrostedCardBorder(),
+    shadowElevation: Dp = 0.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     VetraConnectedCard(

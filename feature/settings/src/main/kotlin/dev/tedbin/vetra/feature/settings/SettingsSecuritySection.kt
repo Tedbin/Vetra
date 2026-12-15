@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -34,7 +37,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraIconBadge
+import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
@@ -125,6 +129,10 @@ internal fun SettingsSecuritySection(
         30 to stringResource(R.string.settings_seconds_format, 30),
         60 to stringResource(R.string.settings_timeout_1m),
         300 to stringResource(R.string.settings_timeout_5m),
+        600 to stringResource(R.string.settings_timeout_10m),
+        3600 to stringResource(R.string.settings_timeout_1h),
+        18000 to stringResource(R.string.settings_timeout_5h),
+        86400 to stringResource(R.string.settings_timeout_24h),
     )
     val autoLockLabel = autoLockOptions.firstOrNull { it.first == state.autoLockBackgroundTimeoutSec }?.second
         ?: stringResource(R.string.settings_seconds_format, state.autoLockBackgroundTimeoutSec)
@@ -145,22 +153,28 @@ internal fun SettingsSecuritySection(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        VetraIconBadge(
-                            icon = VetraIcons.Security,
-                            containerColor = if (captureEnabled) cs.primaryContainer.copy(alpha = 0.72f) else cs.errorContainer,
-                            contentColor = if (captureEnabled) cs.onPrimaryContainer else cs.error,
+                        Icon(
+                            imageVector = VetraIcons.Security,
+                            contentDescription = null,
+                            tint = if (captureEnabled) cs.primary else cs.error,
+                            modifier = Modifier.size(VetraIconSize.Standard),
                         )
+                        Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(stringResource(R.string.settings_screen_capture_title), style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = stringResource(R.string.settings_screen_capture_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = cs.onSurface,
+                            )
                             Text(
                                 text = stringResource(if (captureEnabled) R.string.settings_screen_capture_on_desc else R.string.settings_screen_capture_off_desc),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = if (captureEnabled) cs.onSurfaceVariant else cs.error,
                             )
                         }
+                        Spacer(modifier = Modifier.width(12.dp))
                         Switch(checked = captureEnabled, onCheckedChange = onScreenCaptureProtectionChanged)
                     }
                     if (captureEnabled && state.isScreenRecordingActive) {
@@ -176,14 +190,16 @@ internal fun SettingsSecuritySection(
             VetraSegmentedCard(index = 2, count = 5, onClick = { showClipboardPicker = true }) {
                 VetraSettingsActionRow(
                     icon = VetraIcons.Vault,
-                    title = "${stringResource(R.string.settings_clipboard_delay)} · $clipboardLabel",
+                    title = stringResource(R.string.settings_clipboard_delay),
+                    subtitle = clipboardLabel,
                 )
             }
 
             VetraSegmentedCard(index = 3, count = 5, onClick = { showAutoLockPicker = true }) {
                 VetraSettingsActionRow(
                     icon = VetraIcons.Security,
-                    title = "${stringResource(R.string.settings_autolock_timeout)} · $autoLockLabel",
+                    title = stringResource(R.string.settings_autolock_timeout),
+                    subtitle = autoLockLabel,
                 )
             }
 
@@ -204,6 +220,7 @@ internal fun SettingsSecuritySection(
             selectedValue = state.clipboardClearDelaySec,
             onSelect = onClipboardDelayChanged,
             onDismiss = { showClipboardPicker = false },
+            iconProvider = { VetraIcons.Authenticator },
         )
     }
 
@@ -214,6 +231,14 @@ internal fun SettingsSecuritySection(
             selectedValue = state.autoLockBackgroundTimeoutSec,
             onSelect = onAutoLockTimeoutChanged,
             onDismiss = { showAutoLockPicker = false },
+            iconProvider = { sec ->
+                when (sec) {
+                    0 -> VetraIcons.LockClosed
+                    30, 60, 300, 600 -> VetraIcons.Authenticator
+                    3600, 18000 -> VetraExtraIcons.History
+                    else -> VetraIcons.LockOpen
+                }
+            },
         )
     }
 

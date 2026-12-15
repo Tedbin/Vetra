@@ -4,4 +4,16 @@
     <string name="nav_tab_passkey">Keys</string>
     <string name="authenticator_live_notification_permission_missing">Enable notification permission to pin live 2FA codes</string>
     <string name="common_more">More</string>
+    <string name="authenticator_menu_copy">Copy code</string>
+    <string name="authenticator_menu_edit">Edit</string>
+    <string name="authenticator_menu_show_qr">Show QR</string>
+    <string name="authenticator_menu_delete">Delete</string>
+    <string name="security_score_out_of_100">/100</string>
+    <string name="security_score_good">Good</string>
+    <string name="security_score_fair">Fair</string>
+    <string name="security_score_needs_attention">Needs Attention</string>
+    <string name="security_risk_section_title">Security Issues</string>
+    <string name="security_issue_count_subtitle">%1$d item(s) need attention</string>
+    <string name="security_issue_clear_subtitle">No issues detected</string>
+    <string name="security_scanning_vault">Scanning vault…</string>
 </resources>

@@ -153,4 +153,20 @@
     <string name="settings_auto_backup_keep_n">Keep %1$d</string>
     <string name="settings_auto_backup_charging_only">Only while charging</string>
     <string name="settings_auto_backup_run_now">Back Up Encrypted Vault Now</string>
+    <string name="settings_timeout_10m">10 min</string>
+    <string name="settings_timeout_1h">1 hour</string>
+    <string name="settings_timeout_5h">5 hours</string>
+    <string name="settings_timeout_24h">24 hours</string>
+    <string name="appearance_palette_classic">Classic</string>
+    <string name="appearance_palette_vetra">Vetra Presets</string>
+    <string name="settings_palette_default">Default</string>
+    <string name="settings_palette_ocean_blue">Ocean Blue</string>
+    <string name="settings_palette_sunset_orange">Sunset Orange</string>
+    <string name="settings_palette_forest_green">Forest Green</string>
+    <string name="settings_palette_tech_purple">Tech Purple</string>
+    <string name="settings_palette_black_mamba">Black Mamba</string>
+    <string name="settings_palette_grey_style">Grey Style</string>
+    <string name="appearance_palette_tune">Tune palette</string>
+    <string name="settings_security_pull_hint">Pull down to open Security Center</string>
+    <string name="settings_security_pull_release">Release to open Security Center</string>
 </resources>
