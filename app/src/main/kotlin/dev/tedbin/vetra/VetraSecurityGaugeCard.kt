@@ -1,49 +1,53 @@
 package dev.tedbin.vetra
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LoadingIndicatorDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
-import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
-import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import java.util.Locale
 
 /**
- * Semi-circular 4-segment health gauge with center tabular score (`tnum, zero`),
- * audited login summary, passkey pill, and 4-tier legend.
+ * Monica-aligned M3E [LoadingIndicator] health gauge card with responsive [BoxWithConstraints]
+ * layout, luminance-aware center score contrast, audited login summary, passkey pill, and
+ * 4-tier distribution legend.
  *
  * UI Design Spec §3.3 invariant:
  * Before the async audit finishes ([isLoading] == true or [score] == null / [totalAudited] == null),
- * NEVER display a fake `100` score—render an explicit scanning/loading gauge state instead.
+ * NEVER display a fake `100` score—render an indeterminate [LoadingIndicator] with `"…"`.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -58,17 +62,11 @@ internal fun SecurityHealthGaugeCard(
     isLoading: Boolean = (score == null || totalAudited == null),
     modifier: Modifier = Modifier,
 ) {
-    val reducedMotion = isVetraReducedMotionEnabled
     val extended = LocalVetraExtendedColors.current
     val scheme = MaterialTheme.colorScheme
     val auditReady = !isLoading && score != null && totalAudited != null
-    val sweepProgress by animateFloatAsState(
-        targetValue = if (auditReady) 1f else 0f,
-        animationSpec = VetraMotionTokens.containerMorphSpring(reducedMotion = reducedMotion),
-        label = "security_semi_gauge_progress",
-    )
     val scoreColor = when {
-        score == null -> scheme.onSurfaceVariant
+        !auditReady || score == null -> scheme.primary
         score >= 80 -> extended.strengthStrong
         score >= 55 -> extended.strengthFair
         else -> extended.strengthWeak
@@ -79,146 +77,61 @@ internal fun SecurityHealthGaugeCard(
         Triple(stringResource(R.string.security_dist_reused), fairCount, extended.strengthFair),
         Triple(stringResource(R.string.security_dist_weak), weakCount, extended.strengthWeak),
     )
-    val trackColor = scheme.surfaceContainerHighest
-    val scanningLabel = if (Locale.getDefault().language.equals("zh", ignoreCase = true)) {
-        "正在扫描密码库…"
-    } else {
-        "Scanning vault…"
-    }
 
     VetraConnectedCard(
         index = 0,
         count = 1,
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(18.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(126.dp),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Canvas(
-                    modifier = Modifier
-                        .size(width = 224.dp, height = 116.dp)
-                        .align(Alignment.TopCenter),
-                ) {
-                    val strokePx = 12.dp.toPx()
-                    val diameter = minOf(size.width - strokePx, (size.height - strokePx * 0.5f) * 2f)
-                    val topLeft = Offset((size.width - diameter) * 0.5f, strokePx * 0.5f)
-                    val arcSize = Size(diameter, diameter)
-                    val strokeStyle = Stroke(width = strokePx, cap = StrokeCap.Round)
-
-                    drawArc(
-                        color = trackColor,
-                        startAngle = 180f,
-                        sweepAngle = 180f,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = strokeStyle,
-                    )
-
-                    if (auditReady && sweepProgress > 0f) {
-                        val nonZero = segments.filter { it.second > 0 }
-                        if (nonZero.isEmpty()) {
-                            drawArc(
-                                color = extended.strengthStrong,
-                                startAngle = 180f,
-                                sweepAngle = 180f * sweepProgress,
-                                useCenter = false,
-                                topLeft = topLeft,
-                                size = arcSize,
-                                style = strokeStyle,
-                            )
-                        } else {
-                            val total = nonZero.sumOf { it.second }.toFloat().coerceAtLeast(1f)
-                            val gapDeg = if (nonZero.size > 1) 4f else 0f
-                            val availableDeg = (180f - gapDeg * (nonZero.size - 1)).coerceAtLeast(10f)
-                            var cursor = 180f
-                            nonZero.forEach { (_, count, color) ->
-                                val segSweep = (count / total) * availableDeg * sweepProgress
-                                if (segSweep > 0.5f) {
-                                    drawArc(
-                                        color = color,
-                                        startAngle = cursor,
-                                        sweepAngle = segSweep,
-                                        useCenter = false,
-                                        topLeft = topLeft,
-                                        size = arcSize,
-                                        style = strokeStyle,
-                                    )
-                                }
-                                cursor += (count / total) * availableDeg + gapDeg
-                            }
-                        }
-                    }
-                }
-
-                if (!auditReady) {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val stackVertically = maxWidth < 280.dp || LocalDensity.current.fontScale >= 1.5f
+                if (stackVertically) {
                     Column(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(30.dp),
-                            strokeWidth = 3.dp,
-                            color = scheme.primary,
-                            trackColor = scheme.surfaceContainerHighest,
+                        SecurityScoreIndicator(
+                            score = score,
+                            isAnalyzing = !auditReady,
+                            scoreColor = scoreColor,
                         )
-                        Text(
-                            text = scanningLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant,
+                        SecurityOverviewSummary(
+                            score = score,
+                            totalAudited = totalAudited,
+                            passkeyCount = passkeyCount,
+                            isAnalyzing = !auditReady,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 } else {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        Text(
-                            text = score.toString(),
-                            style = MaterialTheme.typography.headlineLarge.copy(
-                                fontSize = 36.sp,
-                                lineHeight = 40.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum, zero",
-                            ),
-                            color = scoreColor,
+                        SecurityScoreIndicator(
+                            score = score,
+                            isAnalyzing = !auditReady,
+                            scoreColor = scoreColor,
                         )
-                        Text(
-                            text = stringResource(R.string.security_score_label),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant,
+                        SecurityOverviewSummary(
+                            score = score,
+                            totalAudited = totalAudited,
+                            passkeyCount = passkeyCount,
+                            isAnalyzing = !auditReady,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
             }
 
-            if (auditReady && totalAudited != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.security_audited_logins, totalAudited),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    VetraStatusPill(
-                        text = stringResource(R.string.security_passkeys_count, passkeyCount),
-                        containerColor = scheme.primaryContainer,
-                        contentColor = scheme.onPrimaryContainer,
-                    )
-                }
-
+            if (auditReady) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -242,6 +155,90 @@ internal fun SecurityHealthGaugeCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SecurityScoreIndicator(
+    score: Int?,
+    isAnalyzing: Boolean,
+    scoreColor: Color,
+) {
+    val indicatorColor = if (isAnalyzing) MaterialTheme.colorScheme.primary else scoreColor
+    val labelColor = if (indicatorColor.luminance() > 0.179f) Color.Black else Color.White
+    val description = stringResource(R.string.security_score_label)
+
+    Box(
+        modifier = Modifier
+            .size(120.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                if (isAnalyzing) progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isAnalyzing) {
+            LoadingIndicator(
+                modifier = Modifier.size(112.dp).clearAndSetSemantics {},
+                color = indicatorColor,
+            )
+        } else {
+            LoadingIndicator(
+                progress = { 0f },
+                modifier = Modifier.size(112.dp).clearAndSetSemantics {},
+                color = indicatorColor,
+                polygons = LoadingIndicatorDefaults.IndeterminateIndicatorPolygons,
+            )
+        }
+        Text(
+            text = if (isAnalyzing || score == null) "…" else score.coerceIn(0, 100).toString(),
+            modifier = Modifier.width(72.dp),
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontFeatureSettings = "tnum, zero",
+            ),
+            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 24.sp),
+            fontWeight = FontWeight.Bold,
+            color = labelColor,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun SecurityOverviewSummary(
+    score: Int?,
+    totalAudited: Int?,
+    passkeyCount: Int,
+    isAnalyzing: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val scanningLabel = if (Locale.getDefault().language.equals("zh", ignoreCase = true)) {
+        "正在扫描密码库…"
+    } else {
+        "Scanning vault…"
+    }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = if (isAnalyzing || score == null) scanningLabel else stringResource(R.string.security_score_label),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (!isAnalyzing && totalAudited != null) {
+            Text(
+                text = stringResource(R.string.security_audited_logins, totalAudited),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            VetraStatusPill(
+                text = stringResource(R.string.security_passkeys_count, passkeyCount),
+                containerColor = scheme.primaryContainer,
+                contentColor = scheme.onPrimaryContainer,
+            )
         }
     }
 }

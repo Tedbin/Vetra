@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
@@ -186,11 +188,11 @@ fun DockCustomizationSheet(
                     AssistChip(
                         onClick = {},
                         label = { Text(stringResource(module.titleRes), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(module.icon(), null, modifier = Modifier.size(16.dp)) },
+                        leadingIcon = { Icon(module.icon(), null, modifier = Modifier.size(VetraIconSize.InlineStatus)) },
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                 orderedModules.forEachIndexed { idx, module ->
                     val enabledIndex = draftTabs.indexOf(module.id)
                     val isEnabled = enabledIndex >= 0

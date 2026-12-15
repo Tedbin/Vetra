@@ -24,11 +24,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraConnectedGroupHeader
+import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraGlassOverlayScaffold
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
@@ -80,6 +79,8 @@ fun WalletCardsScreen(
     var isLoading by remember { mutableStateOf(true) }
     var cards by remember { mutableStateOf<List<EntryDetail>>(emptyList()) }
     var localPhotos by remember(handle) { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
+    var expandedStacks by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isIdentityStackExpanded by remember { mutableStateOf(false) }
     var pendingPhotoTargetUuid by remember { mutableStateOf<String?>(null) }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -137,6 +138,14 @@ fun WalletCardsScreen(
         }
     }
     val heroCards = remember(filteredCards) { filteredCards.filter { it.summary.kind != EntryKind.IdentityDoc } }
+    val heroStacks = remember(heroCards) {
+        heroCards.groupBy { detail ->
+            detail.plainFieldAny("CardBank", "Bank Name")
+                .trim()
+                .ifBlank { detail.summary.title.trim() }
+                .lowercase(Locale.ROOT)
+        }.entries.toList()
+    }
     val identityDocs = remember(filteredCards) { filteredCards.filter { it.summary.kind == EntryKind.IdentityDoc } }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -234,10 +243,10 @@ fun WalletCardsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         WalletCardCategory.entries.forEach { category ->
-                            FilterChip(
+                            VetraFilterPill(
+                                label = stringResource(category.labelRes),
                                 selected = selectedCategory == category,
                                 onClick = { selectedCategory = category },
-                                label = { Text(stringResource(category.labelRes)) },
                             )
                         }
                     }
@@ -265,37 +274,72 @@ fun WalletCardsScreen(
                         )
                     }
                 } else {
-                    items(heroCards, key = { it.summary.uuid }) { detail ->
-                        val importPhotoAction: (() -> Unit)? = if (isReadOnly) {
-                            null
-                        } else if (onImportCardPhoto != null) {
-                            { onImportCardPhoto(detail.summary.uuid) }
-                        } else {
-                            {
-                                pendingPhotoTargetUuid = detail.summary.uuid
-                                imagePickerLauncher.launch("image/*")
+                    items(heroStacks, key = { it.key }) { (stackKey, groupCards) ->
+                        val isExpanded = stackKey in expandedStacks || groupCards.size == 1
+                        val importFor: (String) -> (() -> Unit)? = { uuid ->
+                            if (isReadOnly) {
+                                null
+                            } else if (onImportCardPhoto != null) {
+                                { onImportCardPhoto(uuid) }
+                            } else {
+                                {
+                                    pendingPhotoTargetUuid = uuid
+                                    imagePickerLauncher.launch("image/*")
+                                }
                             }
                         }
-                        WalletHeroCardFace(
-                            detail = detail,
-                            photoBytes = localPhotos[detail.summary.uuid],
-                            isScreenRecordingActive = isScreenRecordingActive,
-                            onOpenDetail = { onOpenEntry(detail.summary.uuid) },
-                            onImportPhotoClick = importPhotoAction,
-                        )
+                        if (!isExpanded && groupCards.size > 1) {
+                            val cover = groupCards.first()
+                            WalletStackCard(
+                                cover = cover,
+                                cardCount = groupCards.size,
+                                photoBytes = localPhotos[cover.summary.uuid],
+                                isScreenRecordingActive = isScreenRecordingActive,
+                                onOpenDetail = { onOpenEntry(cover.summary.uuid) },
+                                onToggleExpand = { expandedStacks = expandedStacks + stackKey },
+                                onImportPhotoClick = importFor(cover.summary.uuid),
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap)) {
+                                groupCards.forEachIndexed { idx, detail ->
+                                    WalletHeroCardFace(
+                                        detail = detail,
+                                        photoBytes = localPhotos[detail.summary.uuid],
+                                        isScreenRecordingActive = isScreenRecordingActive,
+                                        onOpenDetail = { onOpenEntry(detail.summary.uuid) },
+                                        onImportPhotoClick = importFor(detail.summary.uuid),
+                                        stackBadgeCount = if (groupCards.size > 1 && idx == 0) groupCards.size else null,
+                                        onToggleStack = if (groupCards.size > 1 && idx == 0) {
+                                            { expandedStacks = expandedStacks - stackKey }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                     if (identityDocs.isNotEmpty()) {
                         item(key = "wallet_identity_section") {
                             Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                                 VetraConnectedGroupHeader(title = stringResource(R.string.wallet_category_identity))
-                                identityDocs.forEachIndexed { index, doc ->
-                                    WalletIdentityDocCard(
-                                        detail = doc,
-                                        index = index,
+                                if (identityDocs.size > 1 && !isIdentityStackExpanded) {
+                                    WalletIdentityStackCard(
+                                        cover = identityDocs.first(),
                                         count = identityDocs.size,
                                         isScreenRecordingActive = isScreenRecordingActive,
-                                        onClick = { onOpenEntry(doc.summary.uuid) },
+                                        onClick = { isIdentityStackExpanded = true },
                                     )
+                                } else {
+                                    identityDocs.forEachIndexed { index, doc ->
+                                        WalletIdentityDocCard(
+                                            detail = doc,
+                                            index = index,
+                                            count = identityDocs.size,
+                                            isScreenRecordingActive = isScreenRecordingActive,
+                                            onClick = { onOpenEntry(doc.summary.uuid) },
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -22,14 +22,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.MonicaDetailGroupItem
+import dev.tedbin.vetra.core.designsystem.MonicaDetailSectionLayout
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraGroupedFieldRow
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.model.CustomFieldMeta
@@ -52,11 +52,6 @@ internal fun isTechnicalCustomFieldKey(
         key.startsWith("TOTP ", ignoreCase = true)
 }
 
-/**
- * Filters custom fields for detail display using the entry-kind-specific reserved key set
- * (never hiding BankCard/IdentityDoc keys on Login entries), plus `VETRA_BLOCK_ORDER`,
- * underlying Passkey fields (rendered in [EntryDetailPasskeyInfoCard]), and special blocks.
- */
 internal fun filterVisibleDetailCustomFields(
     detail: EntryDetail,
     excludedKeys: Set<String> = emptySet(),
@@ -117,9 +112,10 @@ internal fun EntryDetailCustomFieldsCard(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (partitioned.regularFields.isNotEmpty()) {
             var expanded by remember(detail.summary.uuid) { mutableStateOf(true) }
-            VetraConnectedCardGroup(
+            MonicaDetailSectionLayout(
                 title = "${stringResource(R.string.detail_section_custom_fields)} (${partitioned.regularFields.size})",
-                headerTrailing = {
+                modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+                trailing = {
                     IconButton(
                         onClick = { expanded = !expanded },
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
@@ -146,9 +142,10 @@ internal fun EntryDetailCustomFieldsCard(
 
         if (partitioned.technicalFields.isNotEmpty()) {
             var techExpanded by remember(detail.summary.uuid) { mutableStateOf(false) }
-            VetraConnectedCardGroup(
+            MonicaDetailSectionLayout(
                 title = stringResource(R.string.detail_technical_fields_header, partitioned.technicalFields.size),
-                headerTrailing = {
+                modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+                trailing = {
                     IconButton(
                         onClick = { techExpanded = !techExpanded },
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
@@ -183,8 +180,9 @@ private fun CustomFieldRowsCard(
     onEvent: (EntryDetailEvent) -> Unit,
     onCopyWithFeedback: (label: String, secret: String) -> Unit,
 ) {
-    VetraConnectedCard(
-        position = ConnectedCardPosition.Single,
+    MonicaDetailGroupItem(
+        index = 0,
+        count = 1,
         contentPadding = PaddingValues(vertical = 4.dp),
     ) {
         fields.forEachIndexed { index, field ->

@@ -55,6 +55,7 @@ import dev.tedbin.vetra.core.designsystem.VetraCrystalShieldEmblem
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.KdfPreset
@@ -89,7 +90,7 @@ internal fun VaultUnlockAmbientEmblem(modifier: Modifier = Modifier) {
 
     Box(
         modifier = modifier
-            .size(116.dp)
+            .size(104.dp)
             .drawBehind {
                 if (primaryGlow.alpha > 0f) {
                     val r = size.minDimension * 0.52f
@@ -115,7 +116,7 @@ internal fun VaultUnlockAmbientEmblem(modifier: Modifier = Modifier) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        VetraCrystalShieldEmblem(size = 66.dp)
+        VetraCrystalShieldEmblem(size = 62.dp)
     }
 }
 
@@ -133,7 +134,7 @@ internal fun VaultUnlockBiometricHero(
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             modifier = Modifier
@@ -194,7 +195,7 @@ internal fun RecentVaultQuickSwitcherCard(
         modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         recentVaults.forEach { item ->
@@ -291,9 +292,10 @@ private fun UnlockSecondaryActionPill(
     val policy = LocalVetraVisualPolicy.current
     val haptics = rememberVetraHaptics()
     val isLightTheme = scheme.background.luminance() >= 0.5f
+    val pillRadius = VetraM3eTokens.ConnectedCardOuterRadius - 6.dp
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(pillRadius),
         color = policy.cardContainerColor(scheme),
         contentColor = scheme.onSurfaceVariant,
         border = policy.cardBorderStroke(scheme),
@@ -301,7 +303,7 @@ private fun UnlockSecondaryActionPill(
         tonalElevation = 0.dp,
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(pillRadius))
             .clickable(enabled = enabled, role = Role.Button) {
                 haptics.segmentTick()
                 onClick()

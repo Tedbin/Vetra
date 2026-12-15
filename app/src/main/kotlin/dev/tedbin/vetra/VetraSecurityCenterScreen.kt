@@ -2,7 +2,6 @@ package dev.tedbin.vetra
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,10 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +38,7 @@ import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
@@ -61,10 +60,10 @@ import kotlinx.coroutines.withContext
  * Security Center tab powered by zero-plaintext Rust `auditVaultHealth` and `listAllPasskeys`.
  *
  * Layering & state contract:
- * - Large-title [VetraSimpleGlassTopBar] sits in a [Box] overlay above the scrollable content,
+ * - Large-title [VetraSimpleGlassTopBar] sits in a [Box] overlay above the [LazyColumn],
  *   with [vetraGlassScrollSource] attached strictly to the scrollable body.
- * - While the async audit is running, [SecurityHealthGaugeCard] renders a scanning state and
- *   NEVER flashes a fake `100` score.
+ * - While the async audit is running, [SecurityHealthGaugeCard] renders an M3E `LoadingIndicator`
+ *   with `"…"` and NEVER flashes a fake `100` score.
  * - Bottom clearance is driven dynamically by [LocalVetraBottomDockClearance].
  */
 @Composable
@@ -134,41 +133,44 @@ internal fun SecurityCenterTabScreen(
         ((r?.totalLoginEntries ?: 0) - weakSet.size - reusedOnly - oldOnly).coerceAtLeast(0)
     }
 
-    val scrollState = rememberScrollState()
+    val listState = rememberLazyListState()
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     val topBarClearance = if (topBarHeightPx > 0) {
         with(density) { topBarHeightPx.toDp() }
     } else {
         VetraTopBarTokens.ContentHeight + 36.dp
     }
+    val isScrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .vetraGlassScrollSource(glassState)
-                .verticalScroll(scrollState)
-                .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = topBarClearance + 8.dp,
-                    bottom = bottomDockClearance,
-                ),
+                .vetraGlassScrollSource(glassState),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = topBarClearance + 8.dp,
+                bottom = bottomDockClearance + 8.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            SecurityHealthGaugeCard(
-                score = r?.score,
-                totalAudited = r?.totalLoginEntries,
-                passkeyCount = passkeyCount,
-                strongCount = healthyCount,
-                goodCount = oldOnly,
-                fairCount = reusedOnly,
-                weakCount = weakSet.size,
-                isLoading = isAuditing || r == null,
-            )
+            item(key = "security_gauge") {
+                SecurityHealthGaugeCard(
+                    score = r?.score,
+                    totalAudited = r?.totalLoginEntries,
+                    passkeyCount = passkeyCount,
+                    strongCount = healthyCount,
+                    goodCount = oldOnly,
+                    fairCount = reusedOnly,
+                    weakCount = weakSet.size,
+                    isLoading = isAuditing || r == null,
+                )
+            }
 
             if (r != null) {
-                val expiringUuids = remember(r) { (r.expiredUuids + r.expiringSoonUuids).distinct() }
+                val expiringUuids = (r.expiredUuids + r.expiringSoonUuids).distinct()
                 val riskTiles = listOf(
                     SecurityRiskTileItem(0, stringResource(R.string.security_risk_weak), r.weakPasswordUuids.size, extendedColors.strengthWeak),
                     SecurityRiskTileItem(1, stringResource(R.string.security_risk_reused), reusedUuids.size, extendedColors.strengthFair),
@@ -177,14 +179,16 @@ internal fun SecurityCenterTabScreen(
                     SecurityRiskTileItem(4, stringResource(R.string.security_metric_http), activeHttpUuids.size, extendedColors.strengthWeak),
                     SecurityRiskTileItem(5, stringResource(R.string.security_risk_no_2fa), r.missing2faUuids.size, MaterialTheme.colorScheme.secondary),
                 )
-                SecurityRiskTileGrid(
-                    tiles = riskTiles,
-                    selectedMetricIndex = expandedMetricIndex,
-                    onSelectMetric = { idx ->
-                        haptics.segmentTick()
-                        expandedMetricIndex = if (expandedMetricIndex == idx) null else idx
-                    },
-                )
+                item(key = "risk_grid") {
+                    SecurityRiskTileGrid(
+                        tiles = riskTiles,
+                        selectedMetricIndex = expandedMetricIndex,
+                        onSelectMetric = { idx ->
+                            haptics.segmentTick()
+                            expandedMetricIndex = if (expandedMetricIndex == idx) null else idx
+                        },
+                    )
+                }
 
                 val metrics = listOf(
                     R.string.security_metric_weak to r.weakPasswordUuids,
@@ -194,83 +198,78 @@ internal fun SecurityCenterTabScreen(
                     R.string.security_metric_http to activeHttpUuids,
                     R.string.security_metric_no_2fa to r.missing2faUuids,
                 )
-                val selectedIdx = expandedMetricIndex
-                val selectedMetric = selectedIdx?.let { metrics.getOrNull(it) }
+                val selectedMetric = expandedMetricIndex?.let { metrics.getOrNull(it) }
                 if (selectedMetric != null && selectedMetric.second.isNotEmpty()) {
                     val (labelRes, uuids) = selectedMetric
                     val isHttpMetric = labelRes == R.string.security_metric_http
-                    SecurityMetricRowCard(
-                        index = 0,
-                        totalCount = 1,
-                        label = stringResource(labelRes),
-                        uuids = uuids,
-                        entryMap = entryMap,
-                        isExpanded = true,
-                        onToggleExpand = {
-                            haptics.segmentTick()
-                            expandedMetricIndex = null
-                        },
-                        onOpenEntry = onOpenEntry,
-                        onIgnoreEntry = if (canIgnoreHttpAuditEntry(isHttpMetric, handle.isReadOnlyLegacyKdbx3())) {
-                            { targetUuid ->
-                                haptics.confirm()
-                                ignoredHttpUuids = ignoredHttpUuids + targetUuid
-                                if (!handle.isLocked() && !handle.isReadOnlyLegacyKdbx3()) {
-                                    scope.launch {
-                                        val updated = withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                val detail = handle.getEntryDetail(targetUuid)
-                                                handle.updateEntry(targetUuid, buildIgnoreHttpEntryDraft(detail))
-                                                true
-                                            }.getOrDefault(false)
-                                        }
-                                        if (updated) {
-                                            runCatching { onPersistMutation() }
-                                            reloadTick += 1
+                    item(key = "metric_detail_$labelRes") {
+                        SecurityMetricRowCard(
+                            index = 0,
+                            totalCount = 1,
+                            label = stringResource(labelRes),
+                            uuids = uuids,
+                            entryMap = entryMap,
+                            isExpanded = true,
+                            onToggleExpand = {
+                                haptics.segmentTick()
+                                expandedMetricIndex = null
+                            },
+                            onOpenEntry = onOpenEntry,
+                            onIgnoreEntry = if (canIgnoreHttpAuditEntry(isHttpMetric, handle.isReadOnlyLegacyKdbx3())) {
+                                { targetUuid ->
+                                    haptics.confirm()
+                                    ignoredHttpUuids = ignoredHttpUuids + targetUuid
+                                    if (!handle.isLocked() && !handle.isReadOnlyLegacyKdbx3()) {
+                                        scope.launch {
+                                            val updated = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    val detail = handle.getEntryDetail(targetUuid)
+                                                    handle.updateEntry(targetUuid, buildIgnoreHttpEntryDraft(detail))
+                                                    true
+                                                }.getOrDefault(false)
+                                            }
+                                            if (updated) {
+                                                runCatching { onPersistMutation() }
+                                                reloadTick += 1
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        } else {
-                            null
-                        },
-                    )
+                            } else {
+                                null
+                            },
+                        )
+                    }
                 }
             }
 
             if (expiringWalletAlerts.isNotEmpty()) {
-                WalletExpiryAlertsCard(
-                    alerts = expiringWalletAlerts,
-                    onOpenEntry = onOpenEntry,
+                item(key = "wallet_expiry_alerts") {
+                    WalletExpiryAlertsCard(
+                        alerts = expiringWalletAlerts,
+                        onOpenEntry = onOpenEntry,
+                    )
+                }
+            }
+
+            item(key = "quick_actions") {
+                SecurityQuickActionsGroup(
+                    onOpenDedup = { haptics.segmentTick(); onOpenDedup() },
+                    onOpenPasskeyManager = { haptics.segmentTick(); onOpenPasskeyManager() },
+                    onOpenWalletCards = { haptics.segmentTick(); onOpenWalletCards() },
+                    onOpenSecureNotes = { haptics.segmentTick(); onOpenSecureNotes() },
                 )
             }
 
-            SecurityQuickActionsGroup(
-                onOpenDedup = {
-                    haptics.segmentTick()
-                    onOpenDedup()
-                },
-                onOpenPasskeyManager = {
-                    haptics.segmentTick()
-                    onOpenPasskeyManager()
-                },
-                onOpenWalletCards = {
-                    haptics.segmentTick()
-                    onOpenWalletCards()
-                },
-                onOpenSecureNotes = {
-                    haptics.segmentTick()
-                    onOpenSecureNotes()
-                },
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
+            item(key = "bottom_spacer") {
+                Spacer(modifier = Modifier.height(8.dp))
+            }
         }
 
         VetraSimpleGlassTopBar(
             glassState = glassState,
             title = stringResource(R.string.security_center_title),
-            scrolled = scrollState.value > 0,
+            scrolled = isScrolled,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
@@ -373,7 +372,7 @@ private fun SecurityQuickActionsGroup(
                         imageVector = VetraIcons.ChevronRight,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(VetraIconSize.Action),
                     )
                 }
             }

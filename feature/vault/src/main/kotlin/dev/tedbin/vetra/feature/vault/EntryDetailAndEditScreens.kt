@@ -36,7 +36,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockHeight
+import dev.tedbin.vetra.core.designsystem.MonicaActionStrip
+import dev.tedbin.vetra.core.designsystem.MonicaActionStripItem
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
+import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
@@ -69,16 +73,14 @@ fun EntryDetailScreen(
     var activeQrPayload by remember { mutableStateOf<DetailQrPayload?>(null) }
     var pendingCardCropUri by remember { mutableStateOf<Uri?>(null) }
 
-    val cardPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent(),
-    ) { uri ->
+    val cardPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) pendingCardCropUri = uri
     }
 
     val undoLabel = stringResource(R.string.delete_undo_action)
     val trashedMsg = stringResource(R.string.delete_trashed_snackbar, detail?.summary?.title.orEmpty())
     val canMoveGroup = remember(state.groups) { state.groups.count { !it.isRecycleBin } > 1 }
-    val showBottomActionBar = detail != null && !state.isReadOnlyLegacyKdbx3 && !state.isInRecycleBin
+    val showActionStrip = detail != null && !state.isReadOnlyLegacyKdbx3
     val bottomDockHeight = LocalVetraBottomDockHeight.current
 
     fun triggerCopyWithFeedback(label: String, value: String) {
@@ -94,11 +96,8 @@ fun EntryDetailScreen(
 
     fun triggerPasswordCopy() {
         val revealed = state.revealedPassword
-        if (revealed != null) {
-            triggerCopyWithFeedback("Password", revealed)
-        } else {
-            onEvent(EntryDetailEvent.QuickCopyPassword(::triggerCopyWithFeedback))
-        }
+        if (revealed != null) triggerCopyWithFeedback("Password", revealed)
+        else onEvent(EntryDetailEvent.QuickCopyPassword(::triggerCopyWithFeedback))
     }
 
     LaunchedEffect(isScreenRecordingActive) {
@@ -115,194 +114,123 @@ fun EntryDetailScreen(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            Column {
-                EntryDetailTopBar(
-                    title = detail?.let { resolveEntryDisplayTitle(it.summary, stringResource(R.string.vault_entry_untitled)) }.orEmpty(),
-                    showActions = detail != null && !state.isReadOnlyLegacyKdbx3,
-                    isFavorite = detail?.summary?.isFavorite == true,
-                    isInRecycleBin = state.isInRecycleBin,
-                    canMoveGroup = canMoveGroup,
-                    isBusy = state.isBusy,
-                    onBackClick = onBackClick,
-                    onToggleFavorite = {
-                        haptics.confirm()
-                        onEvent(EntryDetailEvent.ToggleFavorite)
-                    },
-                    onEditClick = { detail?.let { onEditClick(it.summary.uuid) } },
-                    onMoveGroupClick = { showMoveGroupDialog = true },
-                    onDeleteClick = {
-                        haptics.reject()
-                        if (state.isInRecycleBin) {
-                            showPermanentDeleteDialog = true
-                        } else {
-                            onEvent(EntryDetailEvent.TrashWithUndo)
-                        }
-                    },
-                )
-                VetraScreenRecordingBanner(
-                    visible = isScreenRecordingActive,
-                    message = stringResource(R.string.detail_screen_recording_warning),
-                )
-            }
-        },
-        bottomBar = {
-            if (showBottomActionBar && detail != null) {
-                val kind = detail.summary.kind
-                val copyPasswordLabel = stringResource(R.string.detail_copy_password_blind)
-                val copyNotesLabel = stringResource(R.string.detail_copy)
-                val (primaryCopyLabel, onPrimaryCopy) = when {
-                    kind == EntryKind.SecureNote && detail.notes.isNotBlank() ->
-                        copyNotesLabel to { triggerCopyWithFeedback("Notes", detail.notes) }
-                    kind == EntryKind.TotpOnly && state.otpSnapshot != null && !isScreenRecordingActive ->
-                        copyNotesLabel to { state.otpSnapshot?.let { triggerCopyWithFeedback("TOTP", it.code) }; Unit }
-                    kind != EntryKind.BankCard && kind != EntryKind.IdentityDoc && kind != EntryKind.SecureNote ->
-                        copyPasswordLabel to { triggerPasswordCopy() }
-                    else -> null to null
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                Column {
+                    EntryDetailTopBar(
+                        title = detail?.let { resolveEntryDisplayTitle(it.summary, stringResource(R.string.vault_entry_untitled)) }.orEmpty(),
+                        showActions = detail != null && !state.isReadOnlyLegacyKdbx3,
+                        isInRecycleBin = state.isInRecycleBin,
+                        canMoveGroup = canMoveGroup,
+                        isBusy = state.isBusy,
+                        onBackClick = onBackClick,
+                        onMoveGroupClick = { showMoveGroupDialog = true },
+                    )
+                    VetraScreenRecordingBanner(
+                        visible = isScreenRecordingActive,
+                        message = stringResource(R.string.detail_screen_recording_warning),
+                    )
                 }
-                EntryDetailBottomActionBar(
-                    enabled = !state.isBusy,
-                    primaryCopyLabel = primaryCopyLabel,
-                    onPrimaryCopyClick = onPrimaryCopy,
-                    onEditClick = { onEditClick(detail.summary.uuid) },
+            },
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.navigationBarsPadding().padding(bottom = if (showActionStrip) 76.dp else 0.dp),
                 )
+            },
+        ) { innerPadding ->
+            if (state.isLoading && detail == null) {
+                Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator()
+                        Text(stringResource(R.string.detail_loading), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                return@Scaffold
             }
-        },
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = if (showBottomActionBar) Modifier else Modifier.navigationBarsPadding(),
-            )
-        },
-    ) { innerPadding ->
-        if (state.isLoading && detail == null) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(innerPadding),
-                contentAlignment = Alignment.Center,
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.SectionVerticalSpacing),
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CircularProgressIndicator()
-                    Text(
-                        text = stringResource(R.string.detail_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                state.statusMessage?.let { msg ->
+                    Box(Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
+                        VaultBannerCard(msg, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+                state.errorMessage?.let { err ->
+                    Box(Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
+                        VaultBannerCard(err, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+                    }
+                }
+
+                if (detail == null) {
+                    Box(Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
+                        VetraEmptyStateCard(
+                            icon = VetraIcons.Vault,
+                            title = stringResource(R.string.detail_entry_not_found),
+                            subtitle = stringResource(R.string.detail_entry_not_found_subtitle),
+                        )
+                    }
+                    return@Column
+                }
+
+                val kind = detail.summary.kind
+                val groupName = state.groups.firstOrNull { it.uuid == detail.summary.groupUuid }?.name
+                    ?: stringResource(R.string.vault_group_root)
+                Box(modifier = heroModifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
+                    EntryDetailLightweightHeroCard(
+                        detail = detail,
+                        groupName = groupName,
+                        isBusy = state.isBusy,
+                        isReadOnly = state.isReadOnlyLegacyKdbx3,
+                        isInRecycleBin = state.isInRecycleBin,
+                        onRestoreClick = { haptics.confirm(); onEvent(EntryDetailEvent.RestoreFromRecycleBin) },
                     )
                 }
-            }
-            return@Scaffold
-        }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.SectionVerticalSpacing),
-        ) {
-            state.statusMessage?.let { msg ->
-                Box(modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
-                    VaultBannerCard(
-                        text = msg,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
+                val reservedKeys = remember(kind) { reservedCustomFieldKeysFor(kind) }
+                val (specialBlocks, consumedSpecialKeys) = remember(detail.customFields, reservedKeys) {
+                    extractSpecialReadonlyBlocks(detail.customFields, reservedKeys)
                 }
-            }
-            state.errorMessage?.let { err ->
-                Box(modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
-                    VaultBannerCard(
-                        text = err,
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    )
+                val blockOrder = remember(detail.customFields, kind) { parseBlockOrder(detail.customFields, kind) }
+                val urls = remember(detail.summary.urls, detail.customFields) {
+                    collectEntryDetailUrls(detail.summary.urls, detail.customFields)
                 }
-            }
+                val mergesHttpUrlsIntoCredentials = kind != EntryKind.BankCard && kind != EntryKind.IdentityDoc && kind != EntryKind.SecureNote
+                val (facetUrls, httpUrls) = remember(urls) { urls.partition { EntryFacetAppResolver.isFacetUri(it) } }
 
-            if (detail == null) {
-                Box(modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
-                    VetraEmptyStateCard(
-                        icon = VetraIcons.Vault,
-                        title = stringResource(R.string.detail_entry_not_found),
-                        subtitle = stringResource(R.string.detail_entry_not_found_subtitle),
-                    )
-                }
-                return@Column
-            }
-
-            val kind = detail.summary.kind
-            val groupName = state.groups.firstOrNull { it.uuid == detail.summary.groupUuid }?.name
-                ?: stringResource(R.string.vault_group_root)
-            Box(modifier = heroModifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
-                EntryDetailLightweightHeroCard(
-                    detail = detail,
-                    groupName = groupName,
-                    isBusy = state.isBusy,
-                    isReadOnly = state.isReadOnlyLegacyKdbx3,
-                    isInRecycleBin = state.isInRecycleBin,
-                    onRestoreClick = {
-                        haptics.confirm()
-                        onEvent(EntryDetailEvent.RestoreFromRecycleBin)
-                    },
-                )
-            }
-
-            val reservedKeys = remember(kind) { reservedCustomFieldKeysFor(kind) }
-            val (specialBlocks, consumedSpecialKeys) = remember(detail.customFields, reservedKeys) {
-                extractSpecialReadonlyBlocks(detail.customFields, reservedKeys)
-            }
-            val blockOrder = remember(detail.customFields, kind) {
-                parseBlockOrder(detail.customFields, kind)
-            }
-            val urls = remember(detail.summary.urls, detail.customFields) {
-                collectEntryDetailUrls(detail.summary.urls, detail.customFields)
-            }
-            val mergesHttpUrlsIntoCredentials = kind != EntryKind.BankCard &&
-                kind != EntryKind.IdentityDoc &&
-                kind != EntryKind.SecureNote
-            val (facetUrls, httpUrls) = remember(urls) {
-                urls.partition { EntryFacetAppResolver.isFacetUri(it) }
-            }
-
-            blockOrder.forEach { blockId ->
-                when (blockId) {
-                    EntryDetailBlockId.CREDENTIALS -> {
-                        when (kind) {
-                            EntryKind.BankCard -> Box(modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
+                blockOrder.forEach { blockId ->
+                    when (blockId) {
+                        EntryDetailBlockId.CREDENTIALS -> when (kind) {
+                            EntryKind.BankCard -> Box(Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
                                 BankCardWalletView(
                                     detail = detail,
                                     revealedProtectedFields = state.revealedProtectedFields,
                                     isScreenRecordingActive = isScreenRecordingActive,
                                     onToggleRevealField = { onEvent(EntryDetailEvent.ToggleRevealProtectedField(it)) },
-                                    onQuickCopyProtected = { key ->
-                                        onEvent(EntryDetailEvent.QuickCopyProtectedField(key, ::triggerCopyWithFeedback))
-                                    },
+                                    onQuickCopyProtected = { key -> onEvent(EntryDetailEvent.QuickCopyProtectedField(key, ::triggerCopyWithFeedback)) },
                                     onCopyPlain = ::triggerCopyWithFeedback,
                                     cardPhotoBytes = state.cardPhotoBytes,
-                                    onImportCardPhoto = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) {
-                                        { cardPhotoPicker.launch("image/*") }
-                                    } else {
-                                        null
-                                    },
+                                    onImportCardPhoto = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) ({ cardPhotoPicker.launch("image/*") }) else null,
                                 )
                             }
-                            EntryKind.IdentityDoc -> Box(modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
+                            EntryKind.IdentityDoc -> Box(Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
                                 IdentityDocCardView(
                                     detail = detail,
                                     revealedProtectedFields = state.revealedProtectedFields,
                                     isScreenRecordingActive = isScreenRecordingActive,
                                     onToggleRevealField = { onEvent(EntryDetailEvent.ToggleRevealProtectedField(it)) },
-                                    onQuickCopyProtected = { key ->
-                                        onEvent(EntryDetailEvent.QuickCopyProtectedField(key, ::triggerCopyWithFeedback))
-                                    },
+                                    onQuickCopyProtected = { key -> onEvent(EntryDetailEvent.QuickCopyProtectedField(key, ::triggerCopyWithFeedback)) },
                                 )
                             }
                             EntryKind.SecureNote -> Unit
@@ -319,60 +247,39 @@ fun EntryDetailScreen(
                                 onShowQr = { activeQrPayload = it },
                             )
                         }
-                    }
 
-                    EntryDetailBlockId.TOTP -> {
-                        state.otpSnapshot?.let { otp ->
+                        EntryDetailBlockId.TOTP -> state.otpSnapshot?.let { otp ->
                             EntryDetailTotpCard(
                                 otp = otp,
                                 nextOtp = state.nextOtpSnapshot,
                                 isScreenRecordingActive = isScreenRecordingActive,
                                 onShowTotpQr = {
-                                    onEvent(
-                                        EntryDetailEvent.QuickLoadTotpUri { uri ->
-                                            activeQrPayload = DetailQrPayload("TOTP", uri, DetailCodeFormat.QrCode)
-                                        },
-                                    )
+                                    onEvent(EntryDetailEvent.QuickLoadTotpUri { uri -> activeQrPayload = DetailQrPayload("TOTP", uri, DetailCodeFormat.QrCode) })
                                 },
                                 onCopyTotp = { code -> triggerCopyWithFeedback("TOTP", code) },
                             )
                         }
-                    }
 
-                    EntryDetailBlockId.URLS -> {
-                        val remainingUrls = if (mergesHttpUrlsIntoCredentials) facetUrls else urls
-                        EntryDetailUrlsCard(
-                            urls = remainingUrls,
+                        EntryDetailBlockId.URLS -> EntryDetailUrlsCard(
+                            urls = if (mergesHttpUrlsIntoCredentials) facetUrls else urls,
                             onCopyUrl = { url -> triggerCopyWithFeedback("URL", url) },
                         )
-                    }
 
-                    EntryDetailBlockId.NOTES -> {
-                        if (kind == EntryKind.SecureNote) {
-                            Box(modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
+                        EntryDetailBlockId.NOTES -> if (kind == EntryKind.SecureNote) {
+                            Box(Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
                                 SecureNoteReaderView(
                                     detail = detail,
                                     onCopyNotes = { triggerCopyWithFeedback("Notes", it) },
                                     onToggleTaskItem = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) {
-                                        { lineIndex, checked ->
-                                            haptics.segmentTick()
-                                            onEvent(EntryDetailEvent.ToggleMarkdownTask(lineIndex, checked))
-                                        }
-                                    } else {
-                                        null
-                                    },
+                                        { lineIndex, checked -> haptics.segmentTick(); onEvent(EntryDetailEvent.ToggleMarkdownTask(lineIndex, checked)) }
+                                    } else null,
                                 )
                             }
                         } else {
-                            EntryDetailNotesCard(
-                                notes = detail.notes,
-                                onCopyNotes = { triggerCopyWithFeedback("Notes", it) },
-                            )
+                            EntryDetailNotesCard(notes = detail.notes, onCopyNotes = { triggerCopyWithFeedback("Notes", it) })
                         }
-                    }
 
-                    EntryDetailBlockId.CUSTOM_FIELDS -> {
-                        EntryDetailCustomFieldsCard(
+                        EntryDetailBlockId.CUSTOM_FIELDS -> EntryDetailCustomFieldsCard(
                             detail = detail,
                             revealedProtectedFields = state.revealedProtectedFields,
                             isScreenRecordingActive = isScreenRecordingActive,
@@ -381,58 +288,121 @@ fun EntryDetailScreen(
                             onEvent = onEvent,
                             onCopyWithFeedback = ::triggerCopyWithFeedback,
                         )
-                    }
 
-                    EntryDetailBlockId.SPECIAL_DATA -> {
-                        EntryDetailSpecialBlocksSection(
+                        EntryDetailBlockId.SPECIAL_DATA -> EntryDetailSpecialBlocksSection(
                             blocks = specialBlocks,
                             revealedProtectedFields = state.revealedProtectedFields,
                             isScreenRecordingActive = isScreenRecordingActive,
                             onToggleRevealProtectedField = { onEvent(EntryDetailEvent.ToggleRevealProtectedField(it)) },
-                            onQuickCopyProtectedField = { key ->
-                                onEvent(EntryDetailEvent.QuickCopyProtectedField(key, ::triggerCopyWithFeedback))
-                            },
+                            onQuickCopyProtectedField = { key -> onEvent(EntryDetailEvent.QuickCopyProtectedField(key, ::triggerCopyWithFeedback)) },
                             onCopyPlain = ::triggerCopyWithFeedback,
                             onShowQr = { activeQrPayload = it },
                         )
                     }
                 }
-            }
 
-            EntryDetailAttachmentsCard(
-                detail = detail,
-                isBusy = state.isBusy,
-                isReadOnly = state.isReadOnlyLegacyKdbx3,
-                onAddAttachment = onAddAttachment,
-                onPreviewAttachment = onPreviewAttachment,
-                onDeleteAttachment = { pendingDeleteAttachmentName = it },
-            )
-            EntryHistoryTimelineSection(
-                detail = detail,
-                previewingHistory = state.previewingHistory,
-                historyPasswordChanged = state.historyPasswordChanged,
-                revealedHistoryPassword = state.revealedHistoryPassword,
-                revealedCurrentPassword = state.revealedPassword,
-                isScreenRecordingActive = isScreenRecordingActive,
-                isBusy = state.isBusy,
-                isReadOnly = state.isReadOnlyLegacyKdbx3,
-                onPreviewHistory = { onEvent(EntryDetailEvent.PreviewHistory(it)) },
-                onDismissPreview = { onEvent(EntryDetailEvent.DismissHistoryPreview) },
-                onToggleRevealHistoryPassword = { onEvent(EntryDetailEvent.ToggleRevealHistoryPassword(it)) },
-                onRestoreHistory = { onEvent(EntryDetailEvent.RestoreHistory(it)) },
-                onSaveAsNewEntry = { onEvent(EntryDetailEvent.SaveHistoryAsNewEntry(it)) },
-            )
-            EntryDetailMetadataFooter(
-                detail = detail,
-                groupName = groupName,
-                onCopyUuid = { uuid -> triggerCopyWithFeedback("UUID", uuid) },
-            )
-            val bottomSpacerModifier = if (showBottomActionBar) {
-                Modifier.height(24.dp + bottomDockHeight)
-            } else {
-                Modifier.navigationBarsPadding().height(24.dp + bottomDockHeight)
+                EntryDetailAttachmentsCard(
+                    detail = detail,
+                    isBusy = state.isBusy,
+                    isReadOnly = state.isReadOnlyLegacyKdbx3,
+                    onAddAttachment = onAddAttachment,
+                    onPreviewAttachment = onPreviewAttachment,
+                    onDeleteAttachment = { pendingDeleteAttachmentName = it },
+                )
+                EntryHistoryTimelineSection(
+                    detail = detail,
+                    previewingHistory = state.previewingHistory,
+                    historyPasswordChanged = state.historyPasswordChanged,
+                    revealedHistoryPassword = state.revealedHistoryPassword,
+                    revealedCurrentPassword = state.revealedPassword,
+                    isScreenRecordingActive = isScreenRecordingActive,
+                    isBusy = state.isBusy,
+                    isReadOnly = state.isReadOnlyLegacyKdbx3,
+                    onPreviewHistory = { onEvent(EntryDetailEvent.PreviewHistory(it)) },
+                    onDismissPreview = { onEvent(EntryDetailEvent.DismissHistoryPreview) },
+                    onToggleRevealHistoryPassword = { onEvent(EntryDetailEvent.ToggleRevealHistoryPassword(it)) },
+                    onRestoreHistory = { onEvent(EntryDetailEvent.RestoreHistory(it)) },
+                    onSaveAsNewEntry = { onEvent(EntryDetailEvent.SaveHistoryAsNewEntry(it)) },
+                )
+                EntryDetailMetadataFooter(
+                    detail = detail,
+                    groupName = groupName,
+                    onCopyUuid = { uuid -> triggerCopyWithFeedback("UUID", uuid) },
+                )
+                Spacer(modifier = Modifier.navigationBarsPadding().height(88.dp + bottomDockHeight))
             }
-            Spacer(modifier = bottomSpacerModifier)
+        }
+
+        if (showActionStrip && detail != null) {
+            val isFavorite = detail.summary.isFavorite
+            val revealedPw = if (isScreenRecordingActive) null else state.revealedPassword
+            val hasTotp = state.otpSnapshot != null && !isScreenRecordingActive
+            val stripActions = buildList {
+                add(
+                    MonicaActionStripItem(
+                        icon = if (isFavorite) VetraIcons.FavoriteSelected else VetraIcons.FavoriteUnselected,
+                        contentDescription = stringResource(R.string.detail_toggle_favorite),
+                        onClick = { haptics.confirm(); onEvent(EntryDetailEvent.ToggleFavorite) },
+                        tint = if (isFavorite) MaterialTheme.colorScheme.primary else null,
+                        enabled = !state.isBusy,
+                    ),
+                )
+                add(
+                    MonicaActionStripItem(
+                        icon = VetraActionIcons.Edit,
+                        contentDescription = stringResource(R.string.detail_edit),
+                        onClick = { onEditClick(detail.summary.uuid) },
+                        enabled = !state.isBusy,
+                    ),
+                )
+                when {
+                    !revealedPw.isNullOrEmpty() -> add(
+                        MonicaActionStripItem(
+                            icon = VetraIcons.QrCode,
+                            contentDescription = stringResource(R.string.detail_show_qr),
+                            onClick = { activeQrPayload = DetailQrPayload("Password", revealedPw) },
+                            enabled = !state.isBusy,
+                        ),
+                    )
+                    hasTotp -> add(
+                        MonicaActionStripItem(
+                            icon = VetraIcons.QrCode,
+                            contentDescription = stringResource(R.string.detail_totp_show_qr),
+                            onClick = {
+                                onEvent(EntryDetailEvent.QuickLoadTotpUri { uri -> activeQrPayload = DetailQrPayload("TOTP", uri, DetailCodeFormat.QrCode) })
+                            },
+                            enabled = !state.isBusy,
+                        ),
+                    )
+                    detail.historyTimestampsEpochSec.isNotEmpty() -> add(
+                        MonicaActionStripItem(
+                            icon = VetraExtraIcons.History,
+                            contentDescription = stringResource(R.string.detail_section_history),
+                            onClick = { onEvent(EntryDetailEvent.PreviewHistory(detail.historyTimestampsEpochSec.max())) },
+                            enabled = !state.isBusy,
+                        ),
+                    )
+                }
+                add(
+                    MonicaActionStripItem(
+                        icon = VetraActionIcons.Delete,
+                        contentDescription = stringResource(if (state.isInRecycleBin) R.string.detail_delete_forever else R.string.detail_delete),
+                        onClick = {
+                            haptics.reject()
+                            if (state.isInRecycleBin) showPermanentDeleteDialog = true else onEvent(EntryDetailEvent.TrashWithUndo)
+                        },
+                        tint = MaterialTheme.colorScheme.error,
+                        enabled = !state.isBusy,
+                    ),
+                )
+            }
+            MonicaActionStrip(
+                actions = stripActions,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 16.dp)
+                    .navigationBarsPadding(),
+            )
         }
     }
 
@@ -440,21 +410,12 @@ fun EntryDetailScreen(
         CardPhotoCropDialog(
             imageUri = cropUri,
             onDismiss = { pendingCardCropUri = null },
-            onCroppedJpegReady = { jpegBytes ->
-                pendingCardCropUri = null
-                onEvent(EntryDetailEvent.SaveCardPhoto(jpegBytes))
-            },
+            onCroppedJpegReady = { jpegBytes -> pendingCardCropUri = null; onEvent(EntryDetailEvent.SaveCardPhoto(jpegBytes)) },
         )
     }
-
     activeQrPayload?.let { payload ->
-        EntryDetailQrBarcodeDialog(
-            payload = payload,
-            isScreenRecordingActive = isScreenRecordingActive,
-            onDismiss = { activeQrPayload = null },
-        )
+        EntryDetailQrBarcodeDialog(payload = payload, isScreenRecordingActive = isScreenRecordingActive, onDismiss = { activeQrPayload = null })
     }
-
     EntryDetailDialogs(
         previewingHistory = null,
         showMoveGroupDialog = showMoveGroupDialog && detail != null,

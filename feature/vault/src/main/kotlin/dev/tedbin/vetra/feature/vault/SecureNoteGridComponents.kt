@@ -3,6 +3,8 @@ package dev.tedbin.vetra.feature.vault
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,11 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -35,18 +34,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
-import dev.tedbin.vetra.core.designsystem.LocalVetraOledPureBlack
-import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
 import dev.tedbin.vetra.core.designsystem.VetraElevatedCardSurface
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.model.EntryDetail
-import java.util.Locale
-import kotlin.math.abs
+
+private val MonicaNoteCardShape = RoundedCornerShape(20.dp)
 
 internal fun buildRedactedNoteSnippet(rawNotes: String, maxChars: Int = 110): String {
     val secretTokenRegex = Regex("""(?:sk_|pk_|ghp_|AKIA)[A-Za-z0-9_\-]{6,}|\b\d{6,}\b|[A-Fa-f0-9]{16,}""")
@@ -80,7 +76,7 @@ internal fun SecureNotesEmptyState(
 ) {
     VetraElevatedCardSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
+        shape = MonicaNoteCardShape,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
     ) {
         Column(
@@ -117,46 +113,30 @@ internal fun SecureNotesEmptyState(
     }
 }
 
-@Composable
-private fun resolveNoteTileContainerColor(detail: EntryDetail, isMarkdown: Boolean): Color {
-    val scheme = MaterialTheme.colorScheme
-    val base = LocalVetraVisualPolicy.current.cardContainerColor(scheme)
-    val isOled = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack
-    val isDark = scheme.background.luminance() < 0.5f
-    val primaryTag = detail.summary.tags.firstOrNull()?.trim()?.lowercase(Locale.ROOT)
-    val accent = when {
-        primaryTag != null -> when (abs(primaryTag.hashCode()) % 3) {
-            0 -> scheme.primaryContainer
-            1 -> scheme.secondaryContainer
-            else -> scheme.tertiaryContainer
-        }
-        isMarkdown -> scheme.primaryContainer
-        else -> scheme.secondaryContainer
-    }
-    val tintAlpha = when {
-        isOled -> 0.14f
-        isDark -> 0.16f
-        else -> 0.20f
-    }
-    return accent.copy(alpha = tintAlpha).compositeOver(base)
-}
-
+/**
+ * Monica `NoteListCard` port:
+ * - `RoundedCornerShape(20.dp)` on `surfaceContainerLow` (`1.dp` border ONLY in OLED/High-Contrast).
+ * - Clean title + redacted 3-line preview + task progress ring + `#tag` chips.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SecureNoteGridCard(
     detail: EntryDetail,
     onClick: () -> Unit,
 ) {
-    val isMarkdown = detail.plainField("VETRA_NOTE_FORMAT").equals("markdown", ignoreCase = true)
     val taskProgress = remember(detail.notes) { countMarkdownTasks(detail.notes) }
     val snippet = remember(detail.notes) { buildRedactedNoteSnippet(detail.notes) }
+    val tags = remember(detail.summary.tags) {
+        detail.summary.tags.map { it.trim() }.filter { it.isNotEmpty() }.take(3)
+    }
     val updatedLabel = remember(detail.summary.updatedAtEpochSec) {
         if (detail.summary.updatedAtEpochSec > 0L) formatEpochTimestamp(detail.summary.updatedAtEpochSec) else ""
     }
 
     VetraElevatedCardSurface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        containerColor = resolveNoteTileContainerColor(detail = detail, isMarkdown = isMarkdown),
+        shape = MonicaNoteCardShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentPadding = PaddingValues(
             horizontal = VetraSpacing.CardPaddingHorizontal,
             vertical = VetraSpacing.CardPaddingVertical,
@@ -168,27 +148,17 @@ internal fun SecureNoteGridCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
             ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (isMarkdown) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    },
-                ) {
-                    Text(
-                        text = stringResource(if (isMarkdown) R.string.note_format_markdown else R.string.note_format_plain),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isMarkdown) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        },
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
+                Text(
+                    text = detail.summary.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 if (detail.summary.isFavorite) {
                     Icon(
                         imageVector = VetraIcons.Star,
@@ -199,18 +169,10 @@ internal fun SecureNoteGridCard(
                 }
             }
             Text(
-                text = detail.summary.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
                 text = snippet.ifBlank { stringResource(R.string.secure_notes_redacted_preview) },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 4,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
             if (taskProgress.total > 0) {
@@ -219,11 +181,33 @@ internal fun SecureNoteGridCard(
                     total = taskProgress.total,
                 )
             }
+            if (tags.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    tags.forEach { tag ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            Text(
+                                text = "#$tag",
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            }
             if (updatedLabel.isNotBlank()) {
                 Text(
                     text = updatedLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

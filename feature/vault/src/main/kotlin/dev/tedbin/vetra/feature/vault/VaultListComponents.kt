@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -46,9 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
+import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraAvatarTokens
-import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
@@ -63,6 +65,7 @@ import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 
 private const val EXPIRING_SOON_WINDOW_SEC: Long = 30L * 24L * 3600L
+private val MONICA_STANDALONE_CARD_RADIUS = 16.dp
 
 @Composable
 internal fun VaultSectionCard(
@@ -70,12 +73,16 @@ internal fun VaultSectionCard(
     verticalSpacing: Int = 12,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val visualPolicy = LocalVetraVisualPolicy.current
+    val scheme = MaterialTheme.colorScheme
+    val isLight = scheme.background.luminance() >= 0.5f
+    val shadow = if (isLight && !visualPolicy.isOledPureBlack && !visualPolicy.isSolidSurfaceForced) 2.dp else 0.dp
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = VetraM3eTokens.listCardContainerColor(),
+        shape = RoundedCornerShape(MONICA_STANDALONE_CARD_RADIUS),
+        color = scheme.surfaceContainerLow,
         tonalElevation = 0.dp,
-        shadowElevation = VetraM3eTokens.listCardShadowElevation(),
-        border = VetraM3eTokens.cardBorderStroke(),
+        shadowElevation = shadow,
+        border = visualPolicy.cardBorderStroke(scheme),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
@@ -93,7 +100,7 @@ internal fun VaultSectionCard(
 
 @Composable
 internal fun VaultBannerCard(text: String, containerColor: Color, contentColor: Color) {
-    Surface(shape = RoundedCornerShape(14.dp), color = containerColor, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(MONICA_STANDALONE_CARD_RADIUS), color = containerColor, modifier = Modifier.fillMaxWidth()) {
         Text(
             text = text,
             color = contentColor,
@@ -224,11 +231,24 @@ internal fun VaultEntryRow(
 ) {
     val haptics = rememberVetraHaptics()
     val extended = LocalVetraExtendedColors.current
-    val shape = connectedCardShape(
-        position = ConnectedCardPosition.fromIndex(index = index, count = totalCount),
-        outerRadius = VetraM3eTokens.ConnectedCardOuterRadius,
-        innerRadius = VetraM3eTokens.ConnectedCardInnerRadius,
-    )
+    val visualPolicy = LocalVetraVisualPolicy.current
+    val scheme = MaterialTheme.colorScheme
+    val isLight = scheme.background.luminance() >= 0.5f
+    val isStandalone = totalCount <= 1
+    val shape = if (isStandalone) {
+        RoundedCornerShape(MONICA_STANDALONE_CARD_RADIUS)
+    } else {
+        connectedCardShape(
+            position = ConnectedCardPosition.fromIndex(index = index, count = totalCount),
+            outerRadius = VetraM3eTokens.ConnectedCardOuterRadius,
+            innerRadius = VetraM3eTokens.ConnectedCardInnerRadius,
+        )
+    }
+    val shadowElevation = if (isLight && !visualPolicy.isOledPureBlack && !visualPolicy.isSolidSurfaceForced) {
+        2.dp
+    } else {
+        0.dp
+    }
     val canSwipe = !isReadOnly && !isRecycleBin && !isMultiSelectActive
     val isCompact = density == VaultListDensity.COMPACT
     val dismissState = rememberSwipeToDismissBoxState()
@@ -273,10 +293,10 @@ internal fun VaultEntryRow(
     val rowCard: @Composable () -> Unit = {
         Surface(
             shape = shape,
-            color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else VetraM3eTokens.listCardContainerColor(),
+            color = if (isSelected) scheme.secondaryContainer else scheme.surfaceContainerLow,
             tonalElevation = 0.dp,
-            shadowElevation = VetraM3eTokens.listCardShadowElevation(),
-            border = VetraM3eTokens.cardBorderStroke(),
+            shadowElevation = shadowElevation,
+            border = visualPolicy.cardBorderStroke(scheme),
             modifier = Modifier
                 .then(sharedCardModifier)
                 .then(cardModifier)
@@ -285,12 +305,13 @@ internal fun VaultEntryRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = if (isCompact) 54.dp else 64.dp)
                     .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                     .padding(
                         horizontal = VetraSpacing.CardPaddingHorizontal,
-                        vertical = if (isCompact) 10.dp else VetraSpacing.CardPaddingVertical,
+                        vertical = if (isCompact) 8.dp else VetraSpacing.CardPaddingVertical,
                     ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val avatarShape = RoundedCornerShape(VetraAvatarTokens.ListRowCornerRadius)
@@ -310,15 +331,21 @@ internal fun VaultEntryRow(
                     )
                 }
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 3.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 2.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
                         Text(
                             text = resolvedTitle,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontSize = if (isCompact) 15.sp else 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
@@ -327,23 +354,7 @@ internal fun VaultEntryRow(
                             Icon(
                                 imageVector = VetraIcons.Star,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(VetraIconSize.InlineStatus),
-                            )
-                        }
-                        if (entry.hasPasskey) {
-                            Icon(
-                                imageVector = VetraIcons.Key,
-                                contentDescription = stringResource(R.string.vault_kind_passkey),
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(VetraIconSize.InlineStatus),
-                            )
-                        }
-                        if (entry.hasAttachments) {
-                            Icon(
-                                imageVector = VetraExtraIcons.Attachment,
-                                contentDescription = stringResource(R.string.detail_attachments_title),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = scheme.primary,
                                 modifier = Modifier.size(VetraIconSize.InlineStatus),
                             )
                         }
@@ -353,7 +364,7 @@ internal fun VaultEntryRow(
                             Text(
                                 text = displaySubtitle,
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = scheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -387,7 +398,7 @@ internal fun VaultEntryRow(
                                     Icon(
                                         imageVector = VetraIcons.Copy,
                                         contentDescription = stringResource(R.string.vault_copy_password),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = scheme.onSurfaceVariant,
                                         modifier = Modifier.size(VetraIconSize.Action),
                                     )
                                 }
@@ -410,11 +421,11 @@ internal fun VaultEntryRow(
                 val direction = dismissState.dismissDirection
                 val isStartToEnd = direction == SwipeToDismissBoxValue.StartToEnd
                 val bgColor = when (direction) {
-                    SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer
-                    SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.errorContainer
+                    SwipeToDismissBoxValue.StartToEnd -> scheme.primaryContainer
+                    SwipeToDismissBoxValue.EndToStart -> scheme.errorContainer
                     SwipeToDismissBoxValue.Settled -> Color.Transparent
                 }
-                val fgColor = if (isStartToEnd) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
+                val fgColor = if (isStartToEnd) scheme.onPrimaryContainer else scheme.onErrorContainer
                 Box(
                     modifier = Modifier.fillMaxSize().clip(shape).background(bgColor).padding(horizontal = 20.dp),
                     contentAlignment = if (isStartToEnd) Alignment.CenterStart else Alignment.CenterEnd,

@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -38,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
-import dev.tedbin.vetra.core.designsystem.VetraSectionHeader
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSettingsActionRow
@@ -97,7 +95,6 @@ object Argon2DeviceBenchmarker {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsSecuritySection(
     state: SettingsUiState,
@@ -113,19 +110,38 @@ internal fun SettingsSecuritySection(
     onGenerateXmlV2Keyx: (() -> Unit)? = null,
 ) {
     var showRekeySheet by remember { mutableStateOf(false) }
+    var showClipboardPicker by remember { mutableStateOf(false) }
+    var showAutoLockPicker by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
 
+    val clipboardOptions = listOf(15, 30, 60).map { sec ->
+        sec to stringResource(R.string.settings_seconds_format, sec)
+    }
+    val clipboardLabel = clipboardOptions.firstOrNull { it.first == state.clipboardClearDelaySec }?.second
+        ?: stringResource(R.string.settings_seconds_format, state.clipboardClearDelaySec)
+
+    val autoLockOptions = listOf(
+        0 to stringResource(R.string.settings_timeout_immediate),
+        30 to stringResource(R.string.settings_seconds_format, 30),
+        60 to stringResource(R.string.settings_timeout_1m),
+        300 to stringResource(R.string.settings_timeout_5m),
+    )
+    val autoLockLabel = autoLockOptions.firstOrNull { it.first == state.autoLockBackgroundTimeoutSec }?.second
+        ?: stringResource(R.string.settings_seconds_format, state.autoLockBackgroundTimeoutSec)
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        VetraSectionHeader(stringResource(R.string.settings_section_security))
+        SettingsSectionHeader(stringResource(R.string.settings_section_security))
         Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
             SettingsBiometricCompactRow(
                 state = state,
                 onEnrollBiometric = onEnrollBiometric,
                 onDisableBiometric = onDisableBiometric,
+                index = 0,
+                count = 5,
             )
 
             val captureEnabled = state.screenCaptureProtectionEnabled
-            VetraSegmentedCard(index = 1, count = 4, onClick = { onScreenCaptureProtectionChanged(!captureEnabled) }) {
+            VetraSegmentedCard(index = 1, count = 5, onClick = { onScreenCaptureProtectionChanged(!captureEnabled) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -157,38 +173,21 @@ internal fun SettingsSecuritySection(
                 }
             }
 
-            VetraSegmentedCard(index = 2, count = 4) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        VetraIconBadge(icon = VetraIcons.Vault)
-                        Text(stringResource(R.string.settings_anti_surveillance_title), style = MaterialTheme.typography.titleSmall)
-                    }
-                    Text(stringResource(R.string.settings_clipboard_delay), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(15, 30, 60).forEach { sec ->
-                            FilterChip(
-                                selected = state.clipboardClearDelaySec == sec,
-                                onClick = { onClipboardDelayChanged(sec) },
-                                label = { Text(stringResource(R.string.settings_seconds_format, sec)) },
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    Text(stringResource(R.string.settings_autolock_timeout), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                    FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(
-                            0 to stringResource(R.string.settings_timeout_immediate),
-                            30 to stringResource(R.string.settings_seconds_format, 30),
-                            60 to stringResource(R.string.settings_timeout_1m),
-                            300 to stringResource(R.string.settings_timeout_5m),
-                        ).forEach { (sec, label) ->
-                            FilterChip(selected = state.autoLockBackgroundTimeoutSec == sec, onClick = { onAutoLockTimeoutChanged(sec) }, label = { Text(label) })
-                        }
-                    }
-                }
+            VetraSegmentedCard(index = 2, count = 5, onClick = { showClipboardPicker = true }) {
+                VetraSettingsActionRow(
+                    icon = VetraIcons.Vault,
+                    title = "${stringResource(R.string.settings_clipboard_delay)} · $clipboardLabel",
+                )
             }
 
-            VetraSegmentedCard(index = 3, count = 4, onClick = if (!state.isBusy && !state.isReadOnlyLegacyKdbx3) ({ showRekeySheet = true }) else null) {
+            VetraSegmentedCard(index = 3, count = 5, onClick = { showAutoLockPicker = true }) {
+                VetraSettingsActionRow(
+                    icon = VetraIcons.Security,
+                    title = "${stringResource(R.string.settings_autolock_timeout)} · $autoLockLabel",
+                )
+            }
+
+            VetraSegmentedCard(index = 4, count = 5, onClick = if (!state.isBusy && !state.isReadOnlyLegacyKdbx3) ({ showRekeySheet = true }) else null) {
                 VetraSettingsActionRow(
                     icon = VetraIcons.Key,
                     title = stringResource(R.string.settings_master_key_title),
@@ -196,6 +195,26 @@ internal fun SettingsSecuritySection(
                 )
             }
         }
+    }
+
+    if (showClipboardPicker) {
+        SettingsSingleChoicePickerSheet(
+            title = stringResource(R.string.settings_clipboard_delay),
+            options = clipboardOptions,
+            selectedValue = state.clipboardClearDelaySec,
+            onSelect = onClipboardDelayChanged,
+            onDismiss = { showClipboardPicker = false },
+        )
+    }
+
+    if (showAutoLockPicker) {
+        SettingsSingleChoicePickerSheet(
+            title = stringResource(R.string.settings_autolock_timeout),
+            options = autoLockOptions,
+            selectedValue = state.autoLockBackgroundTimeoutSec,
+            onSelect = onAutoLockTimeoutChanged,
+            onDismiss = { showAutoLockPicker = false },
+        )
     }
 
     if (showRekeySheet && !state.isReadOnlyLegacyKdbx3) {

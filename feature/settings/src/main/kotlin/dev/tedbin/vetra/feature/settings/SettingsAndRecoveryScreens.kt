@@ -57,10 +57,10 @@ import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
-import dev.tedbin.vetra.core.designsystem.VetraSectionHeader
 import dev.tedbin.vetra.core.designsystem.VetraSeedColor
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSettingsActionRow
@@ -200,6 +200,7 @@ fun SettingsScreen(
     onRerunOnboarding: () -> Unit = {},
     onRunArgon2Benchmark: (suspend (memoryMiB: Int, parallelism: Int, targetMs: Long) -> Argon2BenchmarkResult)? = null,
     onGenerateXmlV2Keyx: (() -> Unit)? = null,
+    onOpenSecurityCenter: (() -> Unit)? = null,
     onBackClick: (() -> Unit)? = null,
     glassState: VetraGlassState = rememberVetraGlassState(),
     modifier: Modifier = Modifier,
@@ -227,11 +228,7 @@ fun SettingsScreen(
     val navBarBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
     val bottomContentClearance = maxOf(LocalVetraBottomDockClearance.current, navBarBottom) + 16.dp
     var measuredTopBarHeightPx by remember { mutableIntStateOf(0) }
-    val topBarHeightDp = if (measuredTopBarHeightPx > 0) {
-        with(density) { measuredTopBarHeightPx.toDp() }
-    } else {
-        statusBarTop + VetraTopBarTokens.ContentHeight
-    }
+    val topBarHeightDp = if (measuredTopBarHeightPx > 0) with(density) { measuredTopBarHeightPx.toDp() } else statusBarTop + VetraTopBarTokens.ContentHeight
 
     LaunchedEffect(state.feedbackNonce, state.statusMessage, state.errorMessage) {
         val msg = state.errorMessage ?: state.statusMessage
@@ -302,8 +299,12 @@ fun SettingsScreen(
                 if (searchQuery.isNotBlank()) {
                     SettingsSearchResultsSection(results = filteredSearch, highlightQuery = searchQuery)
                 } else {
+                    if (onOpenSecurityCenter != null) {
+                        SettingsSecurityHeroCard(onClick = onOpenSecurityCenter)
+                    }
+
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        VetraSectionHeader(stringResource(R.string.settings_section_appearance))
+                        SettingsSectionHeader(stringResource(R.string.settings_section_appearance))
                         Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                             VetraSegmentedCard(index = 0, count = 2, onClick = appearanceAction) {
                                 VetraSettingsActionRow(VetraIcons.Palette, stringResource(R.string.settings_appearance_title), stringResource(R.string.settings_appearance_summary, themeModeLabel, paletteLabel))
@@ -317,7 +318,7 @@ fun SettingsScreen(
                     SettingsSecuritySection(state, onEnrollBiometric, onDisableBiometric, onRekeyMasterPassword, onScreenCaptureProtectionChanged, onPickRekeyKeyfile, onClearRekeyKeyfile, onClipboardDelayChanged, onAutoLockTimeoutChanged, onRunArgon2Benchmark, onGenerateXmlV2Keyx)
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        VetraSectionHeader(stringResource(R.string.settings_section_system))
+                        SettingsSectionHeader(stringResource(R.string.settings_section_system))
                         Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                             VetraSegmentedCard(0, 4, onClick = onOpenAutofillSettings) { VetraSettingsActionRow(VetraActionIcons.Tune, stringResource(R.string.settings_autofill), stringResource(R.string.settings_autofill_desc)) }
                             VetraSegmentedCard(1, 4, onClick = onOpenCredentialProviderSettings) { VetraSettingsActionRow(VetraIcons.Key, stringResource(R.string.settings_passkeys), stringResource(R.string.settings_passkeys_desc)) }
@@ -327,7 +328,7 @@ fun SettingsScreen(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VetraSectionHeader(stringResource(R.string.settings_section_vault))
+                        SettingsSectionHeader(stringResource(R.string.settings_section_vault))
                         if (state.recentVaults.isNotEmpty()) {
                             SettingsRecentVaultsCard(
                                 activeVaultId = state.activeVaultId,
@@ -369,7 +370,7 @@ fun SettingsScreen(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        VetraSectionHeader(stringResource(R.string.settings_section_diagnostics))
+                        SettingsSectionHeader(stringResource(R.string.settings_section_diagnostics))
                         Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                             VetraSegmentedCard(0, 2, onClick = { showDiagnosticsSheet = true }) { VetraSettingsActionRow(VetraActionIcons.BugReport, stringResource(R.string.settings_diagnostics_title, diagnosticSizeLabel), stringResource(R.string.settings_about_line)) }
                             VetraSegmentedCard(1, 2, onClick = onRerunOnboarding) { VetraSettingsActionRow(VetraExtraIcons.AutoAwesome, stringResource(R.string.m5_t4_settings_rerun_onboarding_title), stringResource(R.string.m5_t4_settings_rerun_onboarding_desc)) }
@@ -391,18 +392,14 @@ fun SettingsScreen(
                 clearSearchContentDescription = stringResource(R.string.m5_t4_settings_search_clear),
                 scrolled = scrollState.value > 0,
                 navigationIcon = onBackClick?.let { back ->
-                    { IconButton(onClick = back) { Icon(VetraIcons.Back, stringResource(R.string.settings_back), modifier = Modifier.size(20.dp)) } }
+                    { IconButton(onClick = back) { Icon(VetraIcons.Back, stringResource(R.string.settings_back), modifier = Modifier.size(VetraIconSize.Action)) } }
                 },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .onSizeChanged { measuredTopBarHeightPx = it.height },
+                modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { measuredTopBarHeightPx = it.height },
             )
 
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = bottomContentClearance, start = 16.dp, end = 16.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomContentClearance, start = 16.dp, end = 16.dp),
             )
         }
     }
@@ -447,32 +444,6 @@ fun SettingsScreen(
                     Text(state.diagnosticPreviewText.ifBlank { stringResource(R.string.settings_diagnostics_empty) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsSearchResultsSection(results: List<SettingsSearchEntry>, highlightQuery: String) {
-    val highlightBg = MaterialTheme.colorScheme.primaryContainer
-    val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
-    if (results.isEmpty()) {
-        VetraSegmentedCard(index = 0, count = 1) {
-            Text(stringResource(R.string.m5_t4_settings_search_empty, highlightQuery.trim()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
-        results.forEachIndexed { idx, item ->
-            VetraSegmentedCard(index = idx, count = results.size, onClick = item.onClick) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    VetraIconBadge(icon = item.icon)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(buildHighlightedSettingsText(item.title, highlightQuery, highlightBg, highlightFg), style = MaterialTheme.typography.titleSmall)
-                        Text(buildHighlightedSettingsText(item.subtitle, highlightQuery, highlightBg, highlightFg), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(VetraIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
             }
         }
     }

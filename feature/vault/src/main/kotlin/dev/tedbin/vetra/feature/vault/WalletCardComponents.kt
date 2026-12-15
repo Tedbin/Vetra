@@ -1,21 +1,27 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,13 +29,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VETRA_ID1_CARD_ASPECT_RATIO
 import dev.tedbin.vetra.core.designsystem.VetraCardNetworkBadge
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraElevatedCardSurface
@@ -39,12 +50,14 @@ import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraTactileCardSurface
 import dev.tedbin.vetra.core.model.EntryDetail
 import java.util.Locale
+
+private val MonicaCardCornerRadius = 20.dp
+private val MonicaCardShape = RoundedCornerShape(MonicaCardCornerRadius)
 
 @Composable
 internal fun WalletEmptyState(
@@ -55,7 +68,7 @@ internal fun WalletEmptyState(
 ) {
     VetraElevatedCardSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
+        shape = MonicaCardShape,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
     ) {
         Column(
@@ -64,15 +77,9 @@ internal fun WalletEmptyState(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             VetraEmptyIllustration(kind = VetraEmptyIllustrationKind.EMPTY_WALLET, size = 88.dp)
+            Text(stringResource(R.string.wallet_empty_title), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Text(
-                text = stringResource(R.string.wallet_empty_title),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = stringResource(
-                    if (isExtensionSlot) R.string.wallet_extension_slot_hint else R.string.wallet_empty_subtitle,
-                ),
+                text = stringResource(if (isExtensionSlot) R.string.wallet_extension_slot_hint else R.string.wallet_empty_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -88,12 +95,96 @@ internal fun WalletEmptyState(
 }
 
 /**
- * Clean physical-ratio wallet card face (§2.4):
- * - No heavy button strip beneath the card; tap anywhere on the card face to open details.
- * - Sleek inline overlay affordances for photo upload and optional quick copy.
- * - Renders crisp [VetraCardNetworkBadge] vector emblems resolved via `CardNetworkCatalog`.
- * - Non-photo cards render crisp brand-accented gradients without muddy dark scrims.
+ * Monica `WalletStackBackplates` port:
+ * Decorative layered cards behind a stacked wallet cover with `scaleX = 1f - layer * 0.035f`,
+ * `translationY = (layer * 4).dp`, `TransformOrigin(0.5f, 1f)`, and color-lerped toward `outlineVariant`.
  */
+@Composable
+internal fun WalletStackBackplates(
+    layerCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    val color = MaterialTheme.colorScheme.surfaceContainerHighest
+    val edge = MaterialTheme.colorScheme.outlineVariant
+    Box(modifier = modifier) {
+        for (layer in layerCount.coerceIn(0, 3) downTo 1) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1f - layer * 0.035f
+                        translationY = (layer * 4).dp.toPx()
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
+                    .clip(MonicaCardShape)
+                    .background(lerp(color, edge, layer * 0.14f)),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun WalletStackControls(
+    cardCount: Int,
+    onToggleExpand: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = { onToggleExpand?.invoke() },
+        enabled = onToggleExpand != null,
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp, end = if (onToggleExpand != null) 4.dp else 10.dp, top = 4.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Layers, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(VetraIconSize.InlineStatus))
+            Text(cardCount.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            if (onToggleExpand != null) {
+                Icon(VetraIcons.MoreVert, contentDescription = null, modifier = Modifier.size(VetraIconSize.InlineStatus))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WalletStackCard(
+    cover: EntryDetail,
+    cardCount: Int,
+    photoBytes: ByteArray?,
+    isScreenRecordingActive: Boolean,
+    onOpenDetail: () -> Unit,
+    onToggleExpand: () -> Unit,
+    onImportPhotoClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(VETRA_ID1_CARD_ASPECT_RATIO)) {
+            WalletStackBackplates(layerCount = (cardCount - 1).coerceAtMost(3), modifier = Modifier.fillMaxSize())
+            WalletHeroCardFace(
+                detail = cover,
+                photoBytes = photoBytes,
+                isScreenRecordingActive = isScreenRecordingActive,
+                onOpenDetail = onOpenDetail,
+                onImportPhotoClick = onImportPhotoClick,
+                stackBadgeCount = cardCount,
+                onToggleStack = onToggleExpand,
+            )
+        }
+    }
+}
+
+/**
+ * Monica `BankCardFaceArtwork`-aligned physical-ratio wallet card face:
+ * - `RoundedCornerShape(20.dp)` crisp gradient or photo card (scrim applied ONLY for photos).
+ * - Tap card to open details; long-press (when editable) to import card photo; zero bulky button chrome.
+ * - Suppresses default `• Valid` noise badge (status pill shown ONLY when expiring soon or expired).
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun WalletHeroCardFace(
     detail: EntryDetail,
@@ -102,33 +193,31 @@ internal fun WalletHeroCardFace(
     onOpenDetail: () -> Unit,
     onImportPhotoClick: (() -> Unit)?,
     onQuickCopyClick: (() -> Unit)? = null,
+    stackBadgeCount: Int? = null,
+    onToggleStack: (() -> Unit)? = null,
 ) {
     val expiryInfo = remember(detail) { parseCardOrDocExpiry(detail) }
+    val showExpiryAlert = expiryInfo != null && expiryInfo.status != WalletExpiryStatus.VALID
     val explicitBrand = detail.plainFieldAny("CardBrand", "Brand")
     val bankOrIssuer = detail.plainFieldAny("CardBank", "Bank Name").ifBlank { detail.summary.title }
     val holder = detail.plainFieldAny("CardHolder", "Card Holder")
     val expiryText = detail.plainFieldAny("CardExpiry", "Card Expiry", "Expiry Date")
-    val networkBrand = remember(explicitBrand, bankOrIssuer) {
-        detectCardBrand(explicitBrand.ifBlank { bankOrIssuer }, "")
-    }
+    val networkBrand = remember(explicitBrand, bankOrIssuer) { detectCardBrand(explicitBrand.ifBlank { bankOrIssuer }, "") }
     val networkSpec = remember(detail) { resolveWalletCardNetworkSpec(detail) }
     val displayNumber = if (isScreenRecordingActive) "•••• •••• •••• ••••" else extractMaskedLastFour(detail)
 
     VetraTactileCardSurface(
         gradientColors = listOf(networkBrand.startColor, networkBrand.endColor),
-        cornerRadius = 22.dp,
+        cornerRadius = MonicaCardCornerRadius,
         contentPadding = 18.dp,
-        modifier = Modifier.clickable(onClick = onOpenDetail),
+        modifier = Modifier.combinedClickable(onClick = onOpenDetail, onLongClick = onImportPhotoClick, role = Role.Button),
         backgroundContent = if (photoBytes != null && photoBytes.isNotEmpty()) {
             { CardPhotoBackgroundLayer(photoBytes = photoBytes, isScreenRecordingActive = isScreenRecordingActive) }
         } else {
             null
         },
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
+        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -143,31 +232,12 @@ internal fun WalletHeroCardFace(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (onImportPhotoClick != null) {
-                        Surface(
-                            onClick = onImportPhotoClick,
-                            shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.18f),
-                            contentColor = Color.White,
-                        ) {
-                            Icon(
-                                imageVector = VetraActionIcons.Upload,
-                                contentDescription = stringResource(R.string.wallet_photo_import_action),
-                                modifier = Modifier
-                                    .padding(7.dp)
-                                    .size(VetraIconSize.InlineStatus),
-                            )
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (stackBadgeCount != null && stackBadgeCount > 1) {
+                        WalletStackControls(cardCount = stackBadgeCount, onToggleExpand = onToggleStack)
                     }
                     if (networkSpec != null) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.White.copy(alpha = 0.94f),
-                        ) {
+                        Surface(shape = RoundedCornerShape(8.dp), color = Color.White.copy(alpha = 0.94f)) {
                             VetraCardNetworkBadge(
                                 spec = networkSpec,
                                 width = 44.dp,
@@ -176,10 +246,7 @@ internal fun WalletHeroCardFace(
                             )
                         }
                     } else {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.White.copy(alpha = 0.18f),
-                        ) {
+                        Surface(shape = RoundedCornerShape(8.dp), color = Color.White.copy(alpha = 0.18f)) {
                             Text(
                                 text = explicitBrand.ifBlank { networkBrand.displayName }.uppercase(Locale.ROOT),
                                 style = MaterialTheme.typography.labelMedium,
@@ -209,18 +276,12 @@ internal fun WalletHeroCardFace(
                 }
                 if (onQuickCopyClick != null && !isScreenRecordingActive) {
                     Spacer(modifier = Modifier.weight(1f))
-                    Surface(
-                        onClick = onQuickCopyClick,
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.18f),
-                        contentColor = Color.White,
-                    ) {
+                    IconButton(onClick = onQuickCopyClick, modifier = Modifier.size(36.dp)) {
                         Icon(
                             imageVector = VetraIcons.Copy,
                             contentDescription = stringResource(R.string.detail_copy),
-                            modifier = Modifier
-                                .padding(7.dp)
-                                .size(VetraIconSize.InlineStatus),
+                            tint = Color.White,
+                            modifier = Modifier.size(VetraIconSize.InlineStatus),
                         )
                     }
                 }
@@ -240,18 +301,39 @@ internal fun WalletHeroCardFace(
                     )
                     if (expiryText.isNotBlank()) {
                         VetraForceLtr {
-                            Text(
-                                text = expiryText,
-                                style = VetraSecretTypography.otpInline,
-                                color = Color.White.copy(alpha = 0.86f),
-                            )
+                            Text(expiryText, style = VetraSecretTypography.otpInline, color = Color.White.copy(alpha = 0.86f))
                         }
                     }
                 }
-                if (expiryInfo != null) {
-                    CardExpiryStatusBadge(expiryInfo = expiryInfo)
-                }
+                if (showExpiryAlert) CardExpiryStatusBadge(expiryInfo = expiryInfo)
             }
+        }
+    }
+}
+
+@Composable
+internal fun WalletIdentityStackCard(
+    cover: EntryDetail,
+    count: Int,
+    isScreenRecordingActive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        WalletStackBackplates(layerCount = (count - 1).coerceAtMost(3), modifier = Modifier.matchParentSize())
+        Box(modifier = Modifier.fillMaxWidth()) {
+            WalletIdentityDocCard(
+                detail = cover,
+                index = 0,
+                count = 1,
+                isScreenRecordingActive = isScreenRecordingActive,
+                onClick = onClick,
+            )
+            WalletStackControls(
+                cardCount = count,
+                onToggleExpand = onClick,
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+            )
         }
     }
 }
@@ -268,13 +350,10 @@ internal fun WalletIdentityDocCard(
     val holder = detail.plainField("DocFullName")
     val country = detail.plainField("DocIssuingCountry")
     val expiryInfo = remember(detail) { parseCardOrDocExpiry(detail) }
+    val showExpiryAlert = expiryInfo != null && expiryInfo.status != WalletExpiryStatus.VALID
     val subtitle = listOf(holder, country).filter { it.isNotBlank() }.joinToString(" · ")
 
-    VetraConnectedCard(
-        index = index,
-        count = count,
-        onClick = onClick,
-    ) {
+    VetraConnectedCard(index = index, count = count, onClick = onClick) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -282,31 +361,15 @@ internal fun WalletIdentityDocCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = docType,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Text(docType, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (subtitle.isNotBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (expiryInfo != null) {
-                    CardExpiryStatusBadge(expiryInfo = expiryInfo)
-                }
+                if (showExpiryAlert) CardExpiryStatusBadge(expiryInfo = expiryInfo)
             }
             if (isScreenRecordingActive) {
-                VetraMaskedSecretBox(
-                    accessibilityDescription = stringResource(R.string.wallet_doc_number_hidden),
-                )
+                VetraMaskedSecretBox(accessibilityDescription = stringResource(R.string.wallet_doc_number_hidden))
             } else {
                 VetraForceLtr {
                     Text(

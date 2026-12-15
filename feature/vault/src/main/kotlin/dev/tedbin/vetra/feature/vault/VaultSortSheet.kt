@@ -1,9 +1,6 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,30 +16,24 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraGlassCard
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
+import dev.tedbin.vetra.core.model.EntrySummary
 
 enum class VaultSortOrder {
     TITLE_ASC,
@@ -62,8 +53,96 @@ enum class VaultListDensity {
     COMPACT,
 }
 
+@Composable
+internal fun VaultListModalOverlays(
+    showSortSheet: Boolean,
+    showGroupSheet: Boolean,
+    sortOrder: VaultSortOrder,
+    groupMode: VaultGroupMode,
+    listDensity: VaultListDensity,
+    state: VaultListUiState,
+    showBatchMoveDialog: Boolean,
+    showBatchTagDialog: Boolean,
+    batchTagInput: String,
+    selectedUuids: Set<String>,
+    showEmptyBinDialog: Boolean,
+    recycleBinItemCount: Int,
+    pendingPermanentDeleteEntry: EntrySummary?,
+    showBatchDeleteDialog: Boolean,
+    isScreenRecordingActive: Boolean,
+    onSelectSortOrder: (VaultSortOrder) -> Unit,
+    onSelectGroupMode: (VaultGroupMode) -> Unit,
+    onSelectDensity: (VaultListDensity) -> Unit,
+    onDismissSortSheet: () -> Unit,
+    onDismissGroupSheet: () -> Unit,
+    onBatchTagInputChange: (String) -> Unit,
+    onMoveToGroup: (String) -> Unit,
+    onAddTag: (String) -> Unit,
+    onDismissMove: () -> Unit,
+    onDismissTag: () -> Unit,
+    onEvent: (VaultListEvent) -> Unit,
+    onDismissEmptyBin: () -> Unit,
+    onDismissPermanentDelete: () -> Unit,
+    onDismissBatchDelete: () -> Unit,
+) {
+    if (showSortSheet) {
+        VaultSortSheet(
+            sortOrder = sortOrder,
+            groupMode = groupMode,
+            density = listDensity,
+            availableTags = state.availableTags,
+            selectedTag = state.selectedTag,
+            onSelectTag = { onEvent(VaultListEvent.SelectTag(it)) },
+            onSelectSortOrder = onSelectSortOrder,
+            onSelectGroupMode = onSelectGroupMode,
+            onSelectDensity = onSelectDensity,
+            onDismiss = onDismissSortSheet,
+        )
+    }
+
+    if (showGroupSheet) {
+        GroupTreeSheet(
+            groups = state.groups,
+            selectedGroupUuid = state.selectedGroupUuid,
+            isReadOnly = state.isReadOnlyLegacyKdbx3,
+            onSelectGroup = { onEvent(VaultListEvent.SelectGroup(it)) },
+            onCreateGroup = { name, parent -> onEvent(VaultListEvent.CreateGroup(name, parent)) },
+            onRenameGroup = { uuid, newName -> onEvent(VaultListEvent.RenameGroup(uuid, newName)) },
+            onDeleteGroup = { uuid -> onEvent(VaultListEvent.DeleteGroup(uuid)) },
+            onDismiss = onDismissGroupSheet,
+        )
+    }
+
+    VaultBatchDialogs(
+        showBatchMoveDialog = showBatchMoveDialog,
+        showBatchTagDialog = showBatchTagDialog,
+        batchTagInput = batchTagInput,
+        onBatchTagInputChange = onBatchTagInputChange,
+        groups = state.groups,
+        selectedUuids = selectedUuids,
+        onMoveToGroup = onMoveToGroup,
+        onAddTag = onAddTag,
+        onDismissMove = onDismissMove,
+        onDismissTag = onDismissTag,
+    )
+
+    VaultListDeleteOverlays(
+        showEmptyBinDialog = showEmptyBinDialog,
+        recycleBinItemCount = recycleBinItemCount,
+        pendingPermanentDeleteEntry = pendingPermanentDeleteEntry,
+        showBatchDeleteDialog = showBatchDeleteDialog,
+        selectedUuids = selectedUuids,
+        state = state,
+        isScreenRecordingActive = isScreenRecordingActive,
+        onEvent = onEvent,
+        onDismissEmptyBin = onDismissEmptyBin,
+        onDismissPermanentDelete = onDismissPermanentDelete,
+        onDismissBatchDelete = onDismissBatchDelete,
+    )
+}
+
 /**
- * ModalBottomSheet for Vault list sorting, grouping, and density display controls.
+ * ModalBottomSheet for Vault list sorting, grouping, tag filtering, and density display controls.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -75,6 +154,9 @@ internal fun VaultSortSheet(
     onSelectGroupMode: (VaultGroupMode) -> Unit,
     onSelectDensity: (VaultListDensity) -> Unit,
     onDismiss: () -> Unit,
+    availableTags: List<String> = emptyList(),
+    selectedTag: String? = null,
+    onSelectTag: (String?) -> Unit = {},
 ) {
     val haptics = rememberVetraHaptics()
     VetraSheet(onDismissRequest = onDismiss) {
@@ -114,6 +196,37 @@ internal fun VaultSortSheet(
                         },
                         label = { Text(stringResource(labelRes)) },
                     )
+                }
+            }
+
+            if (availableTags.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.vault_tag_all),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    VetraFilterPill(
+                        label = stringResource(R.string.vault_tag_all),
+                        selected = selectedTag == null,
+                        onClick = {
+                            haptics.segmentTick()
+                            onSelectTag(null)
+                        },
+                    )
+                    availableTags.forEach { tag ->
+                        VetraFilterPill(
+                            label = "#$tag",
+                            selected = selectedTag.equals(tag, ignoreCase = true),
+                            onClick = {
+                                haptics.segmentTick()
+                                onSelectTag(if (selectedTag.equals(tag, ignoreCase = true)) null else tag)
+                            },
+                        )
+                    }
                 }
             }
 
@@ -208,11 +321,7 @@ internal fun VaultMultiSelectFloatingBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 IconButton(onClick = onClearClick) {
-                    Icon(
-                        imageVector = VetraIcons.Close,
-                        contentDescription = stringResource(R.string.vault_batch_clear),
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Icon(VetraIcons.Close, contentDescription = stringResource(R.string.vault_batch_clear), modifier = Modifier.size(20.dp))
                 }
                 VetraStatusPill(
                     text = stringResource(R.string.vault_selected_count, selectedCount),
@@ -220,100 +329,18 @@ internal fun VaultMultiSelectFloatingBar(
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onFavoriteClick) {
-                    Icon(
-                        imageVector = VetraIcons.Star,
-                        contentDescription = stringResource(R.string.vault_batch_favorite),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Icon(VetraIcons.Star, contentDescription = stringResource(R.string.vault_batch_favorite), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = onMoveClick) {
-                    Icon(
-                        imageVector = VetraExtraIcons.MoveFolder,
-                        contentDescription = stringResource(R.string.vault_batch_move),
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Icon(VetraExtraIcons.MoveFolder, contentDescription = stringResource(R.string.vault_batch_move), modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = onTagClick) {
-                    Icon(
-                        imageVector = VetraExtraIcons.Tag,
-                        contentDescription = stringResource(R.string.vault_batch_tag),
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Icon(VetraExtraIcons.Tag, contentDescription = stringResource(R.string.vault_batch_tag), modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = onDeleteClick) {
-                    Icon(
-                        imageVector = VetraActionIcons.Delete,
-                        contentDescription = stringResource(R.string.vault_batch_delete),
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Right-edge fast alphabet index rail shown when entries are sorted alphabetically.
- */
-@Composable
-internal fun VaultAlphabetScrollbar(
-    letters: List<Char>,
-    onLetterSelected: (Char) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (letters.size < 2) return
-    val haptics = rememberVetraHaptics()
-    var containerHeightPx by remember { mutableIntStateOf(1) }
-    var lastSelectedIdx by remember { mutableIntStateOf(-1) }
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
-        modifier = modifier
-            .onSizeChanged { containerHeightPx = it.height.coerceAtLeast(1) }
-            .pointerInput(letters) {
-                detectVerticalDragGestures(
-                    onDragEnd = { lastSelectedIdx = -1 },
-                    onDragCancel = { lastSelectedIdx = -1 },
-                ) { change, _ ->
-                    val fraction = (change.position.y / containerHeightPx.toFloat()).coerceIn(0f, 0.999f)
-                    val idx = (fraction * letters.size).toInt().coerceIn(0, letters.lastIndex)
-                    if (idx != lastSelectedIdx) {
-                        lastSelectedIdx = idx
-                        haptics.segmentTick()
-                        onLetterSelected(letters[idx])
-                    }
-                }
-            },
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-            letters.forEach { letter ->
-                Box(
-                    modifier = Modifier
-                        .clickable {
-                            haptics.segmentTick()
-                            onLetterSelected(letter)
-                        }
-                        .padding(horizontal = 3.dp, vertical = 1.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = letter.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    Icon(VetraActionIcons.Delete, contentDescription = stringResource(R.string.vault_batch_delete), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                 }
             }
         }

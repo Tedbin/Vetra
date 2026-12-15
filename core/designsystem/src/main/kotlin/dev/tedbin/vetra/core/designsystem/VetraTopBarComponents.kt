@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
@@ -73,6 +74,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private const val PILL_MORPH_MILLIS = 300
 private const val SWIPE_DRAG_THRESHOLD_PX = 40f
@@ -212,14 +214,22 @@ fun VetraSearchableGlassTopBar(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             navigationIcon?.invoke()
+            val titleStyle = monicaTitleStyle(title, isTopLevel = true)
             Text(
                 text = title,
-                style = monicaTitleStyle(title, isTopLevel = true),
+                style = titleStyle,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = if (titleStyle.fontSize < 14.sp) titleStyle.fontSize else 14.sp,
+                    maxFontSize = titleStyle.fontSize,
+                    stepSize = 1.sp,
+                ),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = if (isLongTitle) 2 else 1,
-                overflow = TextOverflow.Clip,
-                modifier = Modifier.semantics { heading() },
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .semantics { heading() },
             )
             if (badgeCount != null && badgeCount > 0) VetraStatusPill(text = badgeCount.toString())
         }

@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -118,6 +123,13 @@ internal fun VaultThreeStateEmptyCard(
     }
 }
 
+/**
+ * Monica-style stacked password group header card:
+ * When collapsed, renders 2 real back-deck [Card] layers (`scaleX = 1f - i * 0.02f`,
+ * `alpha = 0.7f - i * 0.2f`, `translationY = (i * 2).dp`, `14.dp` radius) behind the
+ * `16.dp` header card. When expanded, switches to [ConnectedCardPosition.First] (`24.dp` outer /
+ * `4.dp` inner) to join seamlessly with its `2.dp`-gapped children.
+ */
 @Composable
 internal fun VaultDomainStackHeaderCard(
     domain: String,
@@ -134,25 +146,28 @@ internal fun VaultDomainStackHeaderCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val peekHeight by animateDpAsState(
+    val deckFadeAlpha by animateFloatAsState(
+        targetValue = if (isExpanded) 0f else 1f,
+        animationSpec = if (reducedMotion) snap() else VetraMotionTokens.bouncySpring(),
+        label = "domain_stack_deck_alpha",
+    )
+    val overhangPadding by animateDpAsState(
         targetValue = if (isExpanded) 0.dp else 4.dp,
         animationSpec = if (reducedMotion) snap() else VetraMotionTokens.bouncySpring(),
-        label = "domain_stack_peek",
+        label = "domain_stack_overhang",
     )
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         animationSpec = if (reducedMotion) snap() else VetraMotionTokens.bouncySpring(),
         label = "domain_stack_chevron",
     )
-    val shadowElevation by animateDpAsState(
-        targetValue = visualPolicy.cardShadowElevation(
-            isLightTheme = isLightTheme,
-            isPressed = isPressed,
-        ),
-        animationSpec = if (reducedMotion) snap() else VetraMotionTokens.containerMorphSpring(),
-        label = "domain_stack_shadow",
-    )
-    // Connected-card geometry applies only to the expanded same-domain SmartStack sub-group (§2.2)
+    val baseShadow = if (!isLightTheme || visualPolicy.isOledPureBlack || visualPolicy.isSolidSurfaceForced) {
+        0.dp
+    } else if (isPressed) {
+        4.dp
+    } else {
+        2.dp
+    }
     val shape = if (isExpanded) {
         connectedCardShape(
             position = position,
@@ -160,33 +175,45 @@ internal fun VaultDomainStackHeaderCard(
             innerRadius = VetraM3eTokens.ConnectedCardInnerRadius,
         )
     } else {
-        RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius)
+        RoundedCornerShape(16.dp)
     }
     val cardBorder = visualPolicy.cardBorderStroke(colorScheme)
     val containerColor = when {
         isExpanded && !isLightTheme -> colorScheme.surfaceContainerHigh
-        else -> visualPolicy.cardContainerColor(colorScheme)
+        else -> colorScheme.surfaceContainerLow
     }
     val representative = entries.first()
     val untitledFallback = stringResource(R.string.vault_entry_untitled)
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        if (peekHeight > 0.dp) {
-            Surface(
-                shape = RoundedCornerShape(
-                    bottomStart = VetraM3eTokens.ConnectedCardOuterRadius - 4.dp,
-                    bottomEnd = VetraM3eTokens.ConnectedCardOuterRadius - 4.dp,
-                ),
-                color = colorScheme.surfaceContainerHighest,
-                border = cardBorder,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .height(16.dp),
-            ) {}
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = if (reducedMotion) (if (isExpanded) 0.dp else 4.dp) else overhangPadding),
+    ) {
+        if (!isExpanded || (!reducedMotion && deckFadeAlpha > 0.01f)) {
+            for (i in 2 downTo 1) {
+                val scaleFactor = 1f - (i * 0.02f)
+                val baseLayerAlpha = 0.7f - (i * 0.2f)
+                val layerElevation = if (isLightTheme && !visualPolicy.isOledPureBlack && !visualPolicy.isSolidSurfaceForced) {
+                    (i * 1.5).dp
+                } else {
+                    0.dp
+                }
+                Card(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            scaleX = scaleFactor
+                            alpha = baseLayerAlpha * (if (reducedMotion) 1f else deckFadeAlpha)
+                            translationY = (i * 2).dp.toPx()
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        },
+                    elevation = CardDefaults.cardElevation(defaultElevation = layerElevation),
+                    colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
+                    border = cardBorder,
+                    shape = RoundedCornerShape(14.dp),
+                ) {}
+            }
         }
 
         Surface(
@@ -197,19 +224,18 @@ internal fun VaultDomainStackHeaderCard(
             contentColor = colorScheme.onSurface,
             border = cardBorder,
             tonalElevation = 0.dp,
-            shadowElevation = shadowElevation,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = if (reducedMotion) (if (isExpanded) 0.dp else 4.dp) else peekHeight),
+            shadowElevation = baseShadow,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 64.dp)
                     .padding(
                         horizontal = VetraSpacing.CardPaddingHorizontal,
                         vertical = VetraSpacing.CardPaddingVertical,
                     ),
-                horizontalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VaultThreeTierEntryAvatar(

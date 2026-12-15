@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -20,10 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
+import dev.tedbin.vetra.core.designsystem.MonicaDetailGroupItem
+import dev.tedbin.vetra.core.designsystem.MonicaDetailSectionLayout
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 
@@ -54,9 +56,10 @@ internal fun EntryDetailSpecialBlocksSection(
         } else {
             DetailCodeFormat.QrCode
         }
-        VetraConnectedCardGroup(
+        MonicaDetailSectionLayout(
             title = headerTitle,
-            headerTrailing = {
+            modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+            trailing = {
                 Text(
                     text = stringResource(R.string.detail_special_readonly_badge),
                     style = MaterialTheme.typography.labelSmall,
@@ -78,7 +81,7 @@ internal fun EntryDetailSpecialBlocksSection(
                     protectedKey != null -> revealedProtectedFields[protectedKey].orEmpty()
                     else -> field.value.orEmpty()
                 }
-                VetraConnectedCard(index = index, count = block.fields.size) {
+                MonicaDetailGroupItem(index = index, count = block.fields.size) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),

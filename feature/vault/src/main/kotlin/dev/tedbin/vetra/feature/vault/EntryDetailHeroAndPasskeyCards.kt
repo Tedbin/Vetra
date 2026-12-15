@@ -1,6 +1,7 @@
 package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,11 +11,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,26 +30,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
-import dev.tedbin.vetra.core.designsystem.VetraAvatarTokens
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
+import dev.tedbin.vetra.core.designsystem.MonicaDetailGroupItem
+import dev.tedbin.vetra.core.designsystem.MonicaDetailSectionLayout
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.EntryDetail
 
 /**
- * Lightweight on-canvas Entry Detail Hero (§2.4): renders directly on canvas with no outer card
- * frame or multi-pill clutter strip — `56dp` [VetraEntryAvatar], crisp title, concise subtitle,
- * and at most one salient status badge. Secondary metadata (group, tags, timestamps, UUID) is
- * sunk into [EntryDetailMetadataFooter] at the bottom of the scroll view.
+ * Unboxed editorial Monica `HeaderSection`: `52.dp` [VetraEntryAvatar] inside
+ * `Surface(RoundedCornerShape(20.dp), surfaceContainerHigh, padding = 8.dp)` + `16.dp` gap +
+ * `headlineSmall` Bold title + `bodyMedium` primary website/subtitle directly on canvas.
+ * Secondary metadata (tags, group, expiry, timestamps, UUID) is sunk into [EntryDetailMetadataFooter].
  */
 @Composable
 internal fun EntryDetailLightweightHeroCard(
@@ -60,16 +63,17 @@ internal fun EntryDetailLightweightHeroCard(
 ) {
     val displayTitle = resolveEntryDisplayTitle(detail.summary, stringResource(R.string.vault_entry_untitled))
     val kindLabel = stringResource(entryKindLabelRes(detail.summary.kind))
-    val subtitle = remember(detail.username, detail.summary.subtitle, groupName, kindLabel) {
-        detail.username.trim()
-            .ifBlank { detail.summary.subtitle.trim() }
-            .ifBlank { "$groupName · $kindLabel" }
+    val primarySubtitle = remember(detail.summary.urls, detail.username, detail.summary.subtitle, groupName, kindLabel) {
+        detail.summary.urls.firstOrNull { it.isNotBlank() }?.trim()
+            ?: detail.username.trim()
+                .ifBlank { detail.summary.subtitle.trim() }
+                .ifBlank { "$groupName · $kindLabel" }
     }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 4.dp),
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
@@ -77,14 +81,21 @@ internal fun EntryDetailLightweightHeroCard(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VetraEntryAvatar(
-                title = displayTitle,
-                urls = detail.summary.urls,
-                iconKey = detail.summary.iconKey,
-                fallbackIcon = entryKindFallbackIcon(detail.summary.kind),
-                size = 56.dp,
-                cornerRadius = VetraAvatarTokens.DetailHeroCornerRadius,
-            )
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Box(modifier = Modifier.padding(8.dp)) {
+                    VetraEntryAvatar(
+                        title = displayTitle,
+                        urls = detail.summary.urls,
+                        iconKey = detail.summary.iconKey,
+                        fallbackIcon = entryKindFallbackIcon(detail.summary.kind),
+                        size = 52.dp,
+                        cornerRadius = 14.dp,
+                    )
+                }
+            }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -92,37 +103,19 @@ internal fun EntryDetailLightweightHeroCard(
                 Text(
                     text = displayTitle,
                     style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
-                    text = subtitle,
+                    text = primarySubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                when {
-                    detail.summary.expires && detail.summary.expiryTimeEpochSec != null -> {
-                        VetraStatusPill(
-                            text = stringResource(
-                                R.string.detail_expires_on,
-                                formatEpochTimestamp(detail.summary.expiryTimeEpochSec!!),
-                            ),
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
-                    detail.summary.hasPasskey -> {
-                        VetraStatusPill(
-                            text = stringResource(R.string.vault_kind_passkey),
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        )
-                    }
-                }
             }
         }
         if (!isReadOnly && isInRecycleBin) {
@@ -138,8 +131,8 @@ internal fun EntryDetailLightweightHeroCard(
 }
 
 /**
- * Sunk secondary metadata footer (§2.4): keeps group path, category, tags, expiry, timestamps,
- * and entry UUID accessible at the bottom of the detail scroll view without cluttering the Hero.
+ * Sunk secondary metadata footer: keeps group path, category, expiry, tags, timestamps,
+ * and entry UUID accessible at the bottom of the detail scroll view inside [MonicaDetailSectionLayout].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -157,11 +150,11 @@ internal fun EntryDetailMetadataFooter(
         detail.createdAtEpochSec.takeIf { it > 0L }?.let(::formatEpochTimestamp)
     }
 
-    VetraConnectedCardGroup(
+    MonicaDetailSectionLayout(
         title = stringResource(R.string.edit_section_organization),
-        modifier = modifier,
+        modifier = modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
     ) {
-        VetraConnectedCard(position = ConnectedCardPosition.Single) {
+        MonicaDetailGroupItem(index = 0, count = 1) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -181,6 +174,17 @@ internal fun EntryDetailMetadataFooter(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
+                    )
+                }
+
+                if (detail.summary.expires && detail.summary.expiryTimeEpochSec != null) {
+                    VetraStatusPill(
+                        text = stringResource(
+                            R.string.detail_expires_on,
+                            formatEpochTimestamp(detail.summary.expiryTimeEpochSec!!),
+                        ),
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     )
                 }
 
@@ -213,9 +217,7 @@ internal fun EntryDetailMetadataFooter(
                 }
 
                 if (updatedText != null || createdText != null) {
-                    val timestampSummary = listOfNotNull(updatedText, createdText)
-                        .distinct()
-                        .joinToString("  ·  ")
+                    val timestampSummary = listOfNotNull(updatedText, createdText).distinct().joinToString("  ·  ")
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -289,8 +291,11 @@ internal fun EntryDetailPasskeyInfoCard(
     var showAdvanced by remember(entryUuid) { mutableStateOf(false) }
     val cardCount = if (info.advancedFields.isNotEmpty()) 2 else 1
 
-    VetraConnectedCardGroup(title = stringResource(R.string.detail_section_passkey)) {
-        VetraConnectedCard(index = 0, count = cardCount) {
+    MonicaDetailSectionLayout(
+        title = stringResource(R.string.detail_section_passkey),
+        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+    ) {
+        MonicaDetailGroupItem(index = 0, count = cardCount) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -307,12 +312,7 @@ internal fun EntryDetailPasskeyInfoCard(
                             onClick = { onCopyWithFeedback("RP ID", info.rpId) },
                             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         ) {
-                            Icon(
-                                VetraIcons.Copy,
-                                contentDescription = stringResource(R.string.detail_copy),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            Icon(VetraIcons.Copy, stringResource(R.string.detail_copy), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -330,12 +330,7 @@ internal fun EntryDetailPasskeyInfoCard(
                             onClick = { onCopyWithFeedback("Username", info.username) },
                             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         ) {
-                            Icon(
-                                VetraIcons.Copy,
-                                contentDescription = stringResource(R.string.detail_copy),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            Icon(VetraIcons.Copy, stringResource(R.string.detail_copy), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -355,7 +350,7 @@ internal fun EntryDetailPasskeyInfoCard(
             }
         }
         if (info.advancedFields.isNotEmpty()) {
-            VetraConnectedCard(index = 1, count = cardCount) {
+            MonicaDetailGroupItem(index = 1, count = cardCount) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -384,12 +379,7 @@ internal fun EntryDetailPasskeyInfoCard(
                                     when {
                                         field.isProtected && isScreenRecordingActive -> VetraMaskedSecretBox(maskText = "••••••••••••")
                                         field.isProtected -> VetraForceLtr {
-                                            Text(
-                                                text = revealed ?: "••••••••••••",
-                                                style = VetraSecretTypography.passwordMono,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Text(text = revealed ?: "••••••••••••", style = VetraSecretTypography.passwordMono, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         }
                                         else -> VetraForceLtr {
                                             SelectionContainer { Text(text = field.plainValue.orEmpty(), style = MaterialTheme.typography.bodySmall) }
@@ -418,12 +408,7 @@ internal fun EntryDetailPasskeyInfoCard(
                                     },
                                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                 ) {
-                                    Icon(
-                                        VetraIcons.Copy,
-                                        contentDescription = stringResource(R.string.detail_copy_field, field.key),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                    Icon(VetraIcons.Copy, stringResource(R.string.detail_copy_field, field.key), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                 }
                             }
                         }

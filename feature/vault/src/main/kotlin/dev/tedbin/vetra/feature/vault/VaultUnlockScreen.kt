@@ -152,9 +152,7 @@ fun VaultUnlockScreen(
     val shakeOffset = remember { Animatable(0f) }
     val orderedRecent = remember(recentVaults) { RecentVaultSwitcherReducer.normalizeRecent(recentVaults) }
     val showQuickSwitcher = shouldShowRecentVaultSwitcher(orderedRecent)
-    val activeCoveredBySwitcher = showQuickSwitcher &&
-        activeVaultId != null &&
-        orderedRecent.any { it.vaultId == activeVaultId }
+    val activeCoveredBySwitcher = showQuickSwitcher && activeVaultId != null && orderedRecent.any { it.vaultId == activeVaultId }
     val interactionBlocked = isUnlocking || isSwitchingVault
     val hardwareBadge = remember(hardwareTier) { BiometricCompositeKeyStore.hardwareProtectionBadgeLabel(hardwareTier) }
     val extendedColors = LocalVetraExtendedColors.current
@@ -209,192 +207,187 @@ fun VaultUnlockScreen(
                     .navigationBarsPadding()
                     .imePadding(),
             ) {
-                VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.detail_screen_recording_warning))
+                VetraScreenRecordingBanner(
+                    visible = isScreenRecordingActive,
+                    message = stringResource(R.string.detail_screen_recording_warning),
+                )
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                BoxWithConstraints(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    VaultUnlockAmbientEmblem()
-                    Text(
-                        text = "Vetra",
-                        style = MaterialTheme.typography.headlineLarge,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    if (!activeCoveredBySwitcher || hardwareBadge != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (!activeCoveredBySwitcher) {
-                                Text(
-                                    text = activeVaultName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 220.dp),
-                                )
-                                VetraStatusPill(
-                                    text = if (boundSafUriDisplay != null) "SAF" else "LOCAL",
-                                    containerColor = scheme.secondaryContainer,
-                                    contentColor = scheme.onSecondaryContainer,
-                                )
-                            }
-                            if (hardwareBadge != null) {
-                                VetraStatusPill(
-                                    text = hardwareBadge,
-                                    containerColor = extendedColors.hardwareBadgeContainer,
-                                    contentColor = extendedColors.hardwareBadgeContent,
-                                )
-                            }
-                        }
-                    }
-
-                    if (showQuickSwitcher) {
-                        RecentVaultQuickSwitcherCard(
-                            activeVaultId = activeVaultId,
-                            recentVaults = orderedRecent,
-                            enabled = !interactionBlocked,
-                            onSelectRecentVault = onSelectRecentVault,
-                            modifier = Modifier.widthIn(max = 440.dp),
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
-                        color = visualPolicy.cardContainerColor(scheme),
-                        border = cardBorder,
-                        shadowElevation = cardShadow,
-                        tonalElevation = 0.dp,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 440.dp)
-                            .offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
+                            .widthIn(max = 460.dp)
+                            .verticalScroll(rememberScrollState())
+                            .heightIn(min = maxHeight)
+                            .padding(horizontal = 24.dp, vertical = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (hasBiometricSlot) {
-                                VaultUnlockBiometricHero(
-                                    enabled = !interactionBlocked,
-                                    onUnlockWithBiometric = onUnlockWithBiometric,
-                                )
-                            } else {
-                                Text(
-                                    text = stringResource(R.string.unlock_title),
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                            }
-
-                            if (showBioInvalidatedHint) {
-                                Text(
-                                    text = stringResource(R.string.unlock_biometric_invalidated_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.tertiary,
-                                )
-                            }
-
-                            VetraSecurePasswordField(
-                                state = passwordState,
-                                label = stringResource(R.string.unlock_master_password),
-                                enabled = !interactionBlocked,
-                                isScreenRecordingActive = isScreenRecordingActive,
-                                revealLabel = stringResource(R.string.unlock_show),
-                                hideLabel = stringResource(R.string.unlock_hide),
-                                imeAction = ImeAction.Done,
-                                onKeyboardAction = ::submitPassword,
+                            VaultUnlockAmbientEmblem()
+                            Text(
+                                text = "Vetra",
+                                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                                color = scheme.primary,
+                                modifier = Modifier.semantics { heading() },
                             )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                OutlinedButton(
-                                    enabled = !interactionBlocked,
-                                    onClick = {
-                                        haptics.segmentTick()
-                                        onPickKeyfile()
-                                    },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.weight(1f),
+                            if (!activeCoveredBySwitcher || hardwareBadge != null) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(VetraIcons.Key, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.size(6.dp))
-                                    Text(
-                                        text = selectedKeyfileName?.let { stringResource(R.string.unlock_keyfile_selected, it) }
-                                            ?: stringResource(R.string.unlock_attach_keyfile),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (selectedKeyfileName != null) {
-                                    TextButton(
-                                        enabled = !interactionBlocked,
-                                        onClick = {
-                                            haptics.segmentTick()
-                                            onClearKeyfile()
-                                        },
-                                    ) {
-                                        Text(stringResource(R.string.unlock_clear))
+                                    if (!activeCoveredBySwitcher) {
+                                        Text(
+                                            text = activeVaultName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 220.dp),
+                                        )
+                                        VetraStatusPill(
+                                            text = if (boundSafUriDisplay != null) "SAF" else "LOCAL",
+                                            containerColor = scheme.secondaryContainer,
+                                            contentColor = scheme.onSecondaryContainer,
+                                        )
+                                    }
+                                    if (hardwareBadge != null) {
+                                        VetraStatusPill(
+                                            text = hardwareBadge,
+                                            containerColor = extendedColors.hardwareBadgeContainer,
+                                            contentColor = extendedColors.hardwareBadgeContent,
+                                        )
                                     }
                                 }
                             }
+                        }
 
-                            if (showKeyfileReselectHint) {
-                                OutlinedButton(
-                                    enabled = !interactionBlocked,
-                                    onClick = {
-                                        haptics.segmentTick()
-                                        onPickKeyfile()
-                                    },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(stringResource(R.string.unlock_keyfile_reselect_hint))
-                                }
-                            }
-
-                            if (errorMessage != null) {
-                                Text(
-                                    text = errorMessage,
-                                    color = scheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-
-                            Button(
+                        if (showQuickSwitcher) {
+                            RecentVaultQuickSwitcherCard(
+                                activeVaultId = activeVaultId,
+                                recentVaults = orderedRecent,
                                 enabled = !interactionBlocked,
-                                onClick = ::submitPassword,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                onSelectRecentVault = onSelectRecentVault,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
+                            color = visualPolicy.cardContainerColor(scheme),
+                            border = cardBorder,
+                            shadowElevation = cardShadow,
+                            tonalElevation = 0.dp,
+                            modifier = Modifier.fillMaxWidth().offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                if (isUnlocking) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = scheme.onPrimary,
+                                if (hasBiometricSlot) {
+                                    VaultUnlockBiometricHero(enabled = !interactionBlocked, onUnlockWithBiometric = onUnlockWithBiometric)
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.unlock_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = scheme.onSurface,
                                     )
-                                    Spacer(modifier = Modifier.size(8.dp))
                                 }
-                                Text(stringResource(if (isUnlocking) R.string.unlock_unlocking else R.string.unlock_action))
+
+                                if (showBioInvalidatedHint) {
+                                    Text(
+                                        text = stringResource(R.string.unlock_biometric_invalidated_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.tertiary,
+                                    )
+                                }
+
+                                VetraSecurePasswordField(
+                                    state = passwordState,
+                                    label = stringResource(R.string.unlock_master_password),
+                                    enabled = !interactionBlocked,
+                                    isScreenRecordingActive = isScreenRecordingActive,
+                                    revealLabel = stringResource(R.string.unlock_show),
+                                    hideLabel = stringResource(R.string.unlock_hide),
+                                    imeAction = ImeAction.Done,
+                                    onKeyboardAction = ::submitPassword,
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    OutlinedButton(
+                                        enabled = !interactionBlocked,
+                                        onClick = { haptics.segmentTick(); onPickKeyfile() },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                                    ) {
+                                        Icon(VetraIcons.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(
+                                            text = selectedKeyfileName?.let { stringResource(R.string.unlock_keyfile_selected, it) }
+                                                ?: stringResource(R.string.unlock_attach_keyfile),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (selectedKeyfileName != null) {
+                                        TextButton(
+                                            enabled = !interactionBlocked,
+                                            onClick = { haptics.segmentTick(); onClearKeyfile() },
+                                        ) {
+                                            Text(stringResource(R.string.unlock_clear))
+                                        }
+                                    }
+                                }
+
+                                if (showKeyfileReselectHint) {
+                                    OutlinedButton(
+                                        enabled = !interactionBlocked,
+                                        onClick = { haptics.segmentTick(); onPickKeyfile() },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(stringResource(R.string.unlock_keyfile_reselect_hint))
+                                    }
+                                }
+
+                                if (errorMessage != null) {
+                                    Text(text = errorMessage, color = scheme.error, style = MaterialTheme.typography.bodySmall)
+                                }
+
+                                Button(
+                                    enabled = !interactionBlocked,
+                                    onClick = ::submitPassword,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                                ) {
+                                    if (isUnlocking) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = scheme.onPrimary)
+                                        Spacer(modifier = Modifier.size(8.dp))
+                                    }
+                                    Text(stringResource(if (isUnlocking) R.string.unlock_unlocking else R.string.unlock_action))
+                                }
                             }
                         }
-                    }
 
-                    VaultUnlockSecondaryActionsCard(
-                        enabled = !interactionBlocked,
-                        onPickVaultFile = onPickVaultFile,
-                        onCreateNewVaultClick = { showCreateDialog = true },
-                        modifier = Modifier.widthIn(max = 440.dp),
-                    )
+                        VaultUnlockSecondaryActionsCard(
+                            enabled = !interactionBlocked,
+                            onPickVaultFile = onPickVaultFile,
+                            onCreateNewVaultClick = { showCreateDialog = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
@@ -408,7 +401,7 @@ fun VaultUnlockScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = VetraM3eTokens.modalSurfaceContainerColor(),
                     border = cardBorder,
                     shadowElevation = cardShadow,

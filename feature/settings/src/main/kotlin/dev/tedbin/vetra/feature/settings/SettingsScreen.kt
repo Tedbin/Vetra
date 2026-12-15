@@ -8,15 +8,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,16 +29,23 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.LocalVetraHapticsLevel
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
+import dev.tedbin.vetra.core.designsystem.VetraHapticIntent
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
+import dev.tedbin.vetra.core.designsystem.VetraSheet
+import dev.tedbin.vetra.core.designsystem.performReliableVetraHaptic
 import java.net.URLDecoder
 import java.util.Locale
 
@@ -143,6 +154,116 @@ object SettingsRecentVaultPolicy {
         targetVaultId: String,
         isSwitchingVault: Boolean,
     ): Boolean = !isSwitchingVault && targetVaultId.isNotBlank() && targetVaultId != activeVaultId
+}
+
+@Composable
+internal fun SettingsSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier
+            .padding(start = 8.dp, top = 4.dp, bottom = 2.dp)
+            .semantics { heading() },
+    )
+}
+
+@Composable
+internal fun <T> SettingsSingleChoicePickerSheet(
+    title: String,
+    options: List<Pair<T, String>>,
+    selectedValue: T,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val view = LocalView.current
+    val hapticsLevel = LocalVetraHapticsLevel.current
+    VetraSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
+                options.forEachIndexed { idx, (value, label) ->
+                    val isSelected = value == selectedValue
+                    VetraSegmentedCard(
+                        index = idx,
+                        count = options.size,
+                        onClick = {
+                            performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                            onSelect(value)
+                            onDismiss()
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f),
+                            )
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = {
+                                    performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                                    onSelect(value)
+                                    onDismiss()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+internal fun SettingsSearchResultsSection(results: List<SettingsSearchEntry>, highlightQuery: String) {
+    val highlightBg = MaterialTheme.colorScheme.primaryContainer
+    val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
+    if (results.isEmpty()) {
+        VetraSegmentedCard(index = 0, count = 1) {
+            Text(
+                text = stringResource(R.string.m5_t4_settings_search_empty, highlightQuery.trim()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
+        results.forEachIndexed { idx, item ->
+            VetraSegmentedCard(index = idx, count = results.size, onClick = item.onClick) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    VetraIconBadge(icon = item.icon)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(buildHighlightedSettingsText(item.title, highlightQuery, highlightBg, highlightFg), style = MaterialTheme.typography.titleSmall)
+                        Text(buildHighlightedSettingsText(item.subtitle, highlightQuery, highlightBg, highlightFg), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(VetraIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(VetraIconSize.Action))
+                }
+            }
+        }
+    }
 }
 
 @Composable

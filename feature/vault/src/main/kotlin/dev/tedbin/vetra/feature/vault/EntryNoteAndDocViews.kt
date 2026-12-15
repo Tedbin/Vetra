@@ -17,9 +17,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -37,7 +37,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraElevatedCardSurface
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
-import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraSpacing
@@ -204,11 +203,11 @@ internal fun IdentityDocCardView(
     val birthDate = detail.plainField("DocBirthDate")
     val revealedDocNum = if (isScreenRecordingActive) null else revealedProtectedFields["DocNumber"]
     val expiryInfo = remember(detail) { parseCardOrDocExpiry(detail) }
+    val showExpiryAlert = expiryInfo != null && expiryInfo.status != WalletExpiryStatus.VALID
 
     VetraElevatedCardSurface(
-        shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
-        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = RoundedCornerShape(20.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentPadding = PaddingValues(VetraSpacing.HeroCardPadding),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -217,44 +216,41 @@ internal fun IdentityDocCardView(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(docType, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(
+                    text = docType,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (expiryInfo != null) CardExpiryStatusBadge(expiryInfo = expiryInfo)
+                    if (showExpiryAlert) CardExpiryStatusBadge(expiryInfo = expiryInfo)
                     if (country.isNotBlank()) {
                         Text(country, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
             if (fullName.isNotBlank()) {
-                Text(fullName, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(fullName, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             }
             if (isScreenRecordingActive) {
-                VetraMaskedSecretBox(
-                    accessibilityDescription = stringResource(R.string.wallet_doc_number_hidden),
-                )
+                VetraMaskedSecretBox(accessibilityDescription = stringResource(R.string.wallet_doc_number_hidden))
             } else {
                 VetraForceLtr {
                     Text(
                         text = revealedDocNum ?: extractMaskedDocLastFour(detail),
                         style = VetraSecretTypography.passwordMono,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
             if (detail.hasProtectedField("DocNumber")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!isScreenRecordingActive) {
-                        OutlinedButton(
-                            onClick = { onToggleRevealField("DocNumber") },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
+                        TextButton(onClick = { onToggleRevealField("DocNumber") }, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(stringResource(if (revealedDocNum == null) R.string.detail_reveal else R.string.detail_hide))
                         }
                     }
-                    OutlinedButton(
-                        onClick = { onQuickCopyProtected("DocNumber") },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
+                    TextButton(onClick = { onQuickCopyProtected("DocNumber") }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.detail_copy))
                     }
                 }
@@ -264,7 +260,7 @@ internal fun IdentityDocCardView(
                 birthDate.takeIf { it.isNotBlank() }?.let { "${stringResource(R.string.id_birth_date)}: $it" },
                 issueDate.takeIf { it.isNotBlank() }?.let { "${stringResource(R.string.id_issue_date)}: $it" },
             ).forEach { line ->
-                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f))
+                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -278,7 +274,8 @@ internal fun SecureNoteReaderView(
 ) {
     val isMarkdown = detail.plainField("VETRA_NOTE_FORMAT").equals("markdown", ignoreCase = true)
     VetraElevatedCardSurface(
-        shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
+        shape = RoundedCornerShape(20.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentPadding = PaddingValues(
             horizontal = VetraSpacing.CardPaddingHorizontal,
             vertical = VetraSpacing.CardPaddingVertical,
@@ -293,9 +290,9 @@ internal fun SecureNoteReaderView(
                 Text(
                     text = stringResource(if (isMarkdown) R.string.note_format_markdown else R.string.note_format_plain),
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedButton(
+                TextButton(
                     enabled = detail.notes.isNotBlank(),
                     onClick = { onCopyNotes(detail.notes) },
                     modifier = Modifier.heightIn(min = 48.dp),

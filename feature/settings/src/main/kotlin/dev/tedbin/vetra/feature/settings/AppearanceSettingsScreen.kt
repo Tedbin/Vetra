@@ -47,6 +47,7 @@ import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraHapticIntent
 import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSeedColor
@@ -55,7 +56,7 @@ import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
 import dev.tedbin.vetra.core.designsystem.VetraUiScale
-import dev.tedbin.vetra.core.designsystem.performVetraHaptic
+import dev.tedbin.vetra.core.designsystem.performReliableVetraHaptic
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 import dev.tedbin.vetra.core.designsystem.vetraGlassScrollSource
 
@@ -150,7 +151,7 @@ fun AppearanceSettingsScreen(
                         Icon(
                             imageVector = VetraIcons.Back,
                             contentDescription = stringResource(R.string.appearance_back),
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(VetraIconSize.Action),
                         )
                     }
                 },
@@ -191,7 +192,6 @@ internal fun AppearanceSettingsContent(
     onFaviconFetchChanged: (Boolean) -> Unit,
 ) {
     val view = LocalView.current
-    val scheme = MaterialTheme.colorScheme
 
     AppearanceDualPreviewRow(
         colorPalette = colorPalette,
@@ -201,7 +201,7 @@ internal fun AppearanceSettingsContent(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        SettingsSectionHeader(stringResource(R.string.settings_theme_mode))
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 VetraThemeMode.SYSTEM to R.string.settings_theme_system,
@@ -211,7 +211,7 @@ internal fun AppearanceSettingsContent(
                 FilterChip(
                     selected = themeMode == mode,
                     onClick = {
-                        performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                        performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
                         onThemeModeChanged(mode)
                     },
                     label = { Text(stringResource(labelRes)) },
@@ -232,7 +232,7 @@ internal fun AppearanceSettingsContent(
     AppearanceSeedColorSelector(
         selectedSeed = seedColor,
         onSelectSeed = { seed ->
-            performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+            performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
             onSeedColorChanged(seed)
         },
     )
@@ -243,24 +243,24 @@ internal fun AppearanceSettingsContent(
         selectedSeed = seedColor,
         oledPureBlack = amoledBlack,
         onSelectPalette = { palette ->
-            performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+            performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
             onCatppuccinFlavorChanged(null)
             onColorPaletteChanged(palette)
         },
         onSelectCatppuccin = { flavor ->
-            performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+            performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
             onCatppuccinFlavorChanged(flavor)
         },
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = stringResource(R.string.appearance_ui_scale), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        SettingsSectionHeader(stringResource(R.string.appearance_ui_scale))
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             VetraUiScale.entries.forEachIndexed { idx, scale ->
                 SegmentedButton(
                     selected = uiScale == scale,
                     onClick = {
-                        performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                        performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
                         onUiScaleChanged(scale)
                     },
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = VetraUiScale.entries.size),
@@ -271,7 +271,7 @@ internal fun AppearanceSettingsContent(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = stringResource(R.string.appearance_haptics_level), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        SettingsSectionHeader(stringResource(R.string.appearance_haptics_level))
         val hapticsOptions = listOf(
             VetraHapticsLevel.OFF to R.string.appearance_haptics_off,
             VetraHapticsLevel.LIGHT to R.string.appearance_haptics_light,
@@ -282,7 +282,7 @@ internal fun AppearanceSettingsContent(
                 SegmentedButton(
                     selected = hapticsLevel == level,
                     onClick = {
-                        performVetraHaptic(view, level, VetraHapticIntent.SEGMENT_TICK)
+                        performReliableVetraHaptic(view, level, VetraHapticIntent.SEGMENT_TICK)
                         onHapticsLevelChanged(level)
                     },
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = hapticsOptions.size),
@@ -325,7 +325,7 @@ internal fun AppearanceSettingsContent(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = stringResource(R.string.settings_language), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        SettingsSectionHeader(stringResource(R.string.settings_language))
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 "" to R.string.settings_language_system,
@@ -336,7 +336,7 @@ internal fun AppearanceSettingsContent(
                 FilterChip(
                     selected = languageTag.equals(tag, ignoreCase = true),
                     onClick = {
-                        performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                        performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
                         onLanguageTagChanged(tag)
                     },
                     label = { Text(stringResource(labelRes)) },

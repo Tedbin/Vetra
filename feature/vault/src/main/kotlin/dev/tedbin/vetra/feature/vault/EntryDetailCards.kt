@@ -30,13 +30,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.MonicaDetailGroupItem
+import dev.tedbin.vetra.core.designsystem.MonicaDetailSectionLayout
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraGroupedFieldRow
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraPasswordIndexGrid
 import dev.tedbin.vetra.core.designsystem.VetraPasswordStrengthBadge
@@ -68,9 +69,13 @@ internal fun EntryDetailCredentialsGroup(
         }
     }
 
-    VetraConnectedCardGroup(title = stringResource(R.string.detail_section_credentials)) {
-        VetraConnectedCard(
-            position = ConnectedCardPosition.Single,
+    MonicaDetailSectionLayout(
+        title = stringResource(R.string.detail_section_credentials),
+        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+    ) {
+        MonicaDetailGroupItem(
+            index = 0,
+            count = 1,
             contentPadding = PaddingValues(vertical = 4.dp),
         ) {
             if (hasUsername) {
@@ -270,7 +275,10 @@ internal fun EntryDetailUrlsCard(
 ) {
     if (urls.isEmpty()) return
     val context = LocalContext.current
-    VetraConnectedCardGroup(title = stringResource(R.string.detail_section_urls)) {
+    MonicaDetailSectionLayout(
+        title = stringResource(R.string.detail_section_urls),
+        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+    ) {
         urls.forEachIndexed { index, url ->
             if (EntryFacetAppResolver.isFacetUri(url)) {
                 EntryFacetAppCard(
@@ -280,7 +288,7 @@ internal fun EntryDetailUrlsCard(
                 )
             } else {
                 val launchable = remember(url) { normalizeLaunchableHttpUrl(url) }
-                VetraConnectedCard(
+                MonicaDetailGroupItem(
                     index = index,
                     count = urls.size,
                     contentPadding = PaddingValues(vertical = 2.dp),
@@ -331,8 +339,11 @@ internal fun EntryDetailNotesCard(
     onCopyNotes: (String) -> Unit,
 ) {
     if (notes.isBlank()) return
-    VetraConnectedCardGroup(title = stringResource(R.string.detail_section_notes)) {
-        VetraConnectedCard(position = ConnectedCardPosition.Single) {
+    MonicaDetailSectionLayout(
+        title = stringResource(R.string.detail_section_notes),
+        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+    ) {
+        MonicaDetailGroupItem(index = 0, count = 1) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
