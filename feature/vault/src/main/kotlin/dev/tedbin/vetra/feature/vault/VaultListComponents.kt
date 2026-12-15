@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -48,10 +47,13 @@ import androidx.compose.ui.unit.sp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraAvatarTokens
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.designsystem.connectedCardShape
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
@@ -70,13 +72,19 @@ internal fun VaultSectionCard(
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = VetraM3eTokens.listCardContainerColor(),
         tonalElevation = 0.dp,
+        shadowElevation = VetraM3eTokens.listCardShadowElevation(),
         border = VetraM3eTokens.cardBorderStroke(),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = VetraSpacing.CardPaddingHorizontal,
+                    vertical = VetraSpacing.CardPaddingVertical,
+                ),
             verticalArrangement = Arrangement.spacedBy(verticalSpacing.dp),
             content = content,
         )
@@ -132,7 +140,7 @@ internal fun EntryDetailHeroCard(
                 urls = detail.summary.urls,
                 iconKey = detail.summary.iconKey,
                 fallbackIcon = entryKindFallbackIcon(detail.summary.kind),
-                size = 54.dp,
+                size = VetraIconSize.DetailAvatar,
                 cornerRadius = 16.dp,
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -267,31 +275,42 @@ internal fun VaultEntryRow(
             shape = shape,
             color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else VetraM3eTokens.listCardContainerColor(),
             tonalElevation = 0.dp,
+            shadowElevation = VetraM3eTokens.listCardShadowElevation(),
             border = VetraM3eTokens.cardBorderStroke(),
             modifier = Modifier
                 .then(sharedCardModifier)
                 .then(cardModifier)
-                .fillMaxWidth()
-                .clip(shape)
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                .fillMaxWidth(),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (isCompact) 9.dp else 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                    .padding(
+                        horizontal = VetraSpacing.CardPaddingHorizontal,
+                        vertical = if (isCompact) 10.dp else VetraSpacing.CardPaddingVertical,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val avatarShape = RoundedCornerShape(12.dp)
+                val avatarShape = RoundedCornerShape(VetraAvatarTokens.ListRowCornerRadius)
                 Box(
-                    modifier = Modifier.size(40.dp).then(if (expiryRingColor != null) Modifier.border(2.dp, expiryRingColor, avatarShape) else Modifier),
+                    modifier = Modifier
+                        .size(VetraIconSize.RowAvatar)
+                        .then(if (expiryRingColor != null) Modifier.border(2.dp, expiryRingColor, avatarShape) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     VaultThreeTierEntryAvatar(
-                        title = resolvedTitle, urls = entry.urls, iconKey = entry.iconKey,
-                        fallbackIcon = entryKindFallbackIcon(entry.kind), size = 40.dp, cornerRadius = 12.dp,
+                        title = resolvedTitle,
+                        urls = entry.urls,
+                        iconKey = entry.iconKey,
+                        fallbackIcon = entryKindFallbackIcon(entry.kind),
+                        size = VetraIconSize.RowAvatar,
+                        cornerRadius = VetraAvatarTokens.ListRowCornerRadius,
                     )
                 }
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             text = resolvedTitle,
@@ -305,13 +324,28 @@ internal fun VaultEntryRow(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (entry.isFavorite) {
-                            Icon(VetraIcons.Star, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                            Icon(
+                                imageVector = VetraIcons.Star,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(VetraIconSize.InlineStatus),
+                            )
                         }
                         if (entry.hasPasskey) {
-                            Icon(VetraIcons.Key, stringResource(R.string.vault_kind_passkey), tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(13.dp))
+                            Icon(
+                                imageVector = VetraIcons.Key,
+                                contentDescription = stringResource(R.string.vault_kind_passkey),
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(VetraIconSize.InlineStatus),
+                            )
                         }
                         if (entry.hasAttachments) {
-                            Icon(VetraExtraIcons.Attachment, stringResource(R.string.detail_attachments_title), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                            Icon(
+                                imageVector = VetraExtraIcons.Attachment,
+                                contentDescription = stringResource(R.string.detail_attachments_title),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(VetraIconSize.InlineStatus),
+                            )
                         }
                     }
                     if (displaySubtitle.isNotBlank()) {
@@ -327,7 +361,7 @@ internal fun VaultEntryRow(
                     }
                 }
 
-                Box(modifier = Modifier.widthIn(max = 104.dp), contentAlignment = Alignment.CenterEnd) {
+                Box(contentAlignment = Alignment.CenterEnd) {
                     when {
                         isMultiSelectActive -> Checkbox(checked = isSelected, onCheckedChange = { onClick() })
                         isRecycleBin && !isReadOnly -> OutlinedButton(
@@ -337,8 +371,11 @@ internal fun VaultEntryRow(
                             Text(stringResource(R.string.vault_restore), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                         otpSnapshot != null -> VaultEntryOtpBadge(
-                            otpSnapshot = otpSnapshot, nextOtpCode = nextOtpCode,
-                            isScreenRecordingActive = isScreenRecordingActive, isMultiSelectActive = false, onCopyOtp = onCopyOtp,
+                            otpSnapshot = otpSnapshot,
+                            nextOtpCode = nextOtpCode,
+                            isScreenRecordingActive = isScreenRecordingActive,
+                            isMultiSelectActive = false,
+                            onCopyOtp = onCopyOtp,
                         )
                         entry.kind == EntryKind.Login -> {
                             val qcConfig = LocalVaultQuickCopyConfig.current
@@ -351,7 +388,7 @@ internal fun VaultEntryRow(
                                         imageVector = VetraIcons.Copy,
                                         contentDescription = stringResource(R.string.vault_copy_password),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(VetraIconSize.Action),
                                     )
                                 }
                             }
@@ -385,7 +422,12 @@ internal fun VaultEntryRow(
                     if (direction != SwipeToDismissBoxValue.Settled) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             val label = stringResource(if (isStartToEnd) R.string.vault_swipe_favorite else R.string.vault_swipe_trash)
-                            Icon(if (isStartToEnd) VetraIcons.Star else VetraActionIcons.Delete, label, tint = fgColor, modifier = Modifier.size(20.dp))
+                            Icon(
+                                imageVector = if (isStartToEnd) VetraIcons.Star else VetraActionIcons.Delete,
+                                contentDescription = label,
+                                tint = fgColor,
+                                modifier = Modifier.size(VetraIconSize.Action),
+                            )
                             Text(label, style = MaterialTheme.typography.labelLarge, color = fgColor)
                         }
                     }

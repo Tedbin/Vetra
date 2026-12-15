@@ -2,12 +2,16 @@ package dev.tedbin.vetra
 
 import android.app.LocaleManager
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
 import android.provider.Settings
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.view.View
 import android.view.autofill.AutofillManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager
@@ -26,15 +30,14 @@ import dev.tedbin.vetra.core.designsystem.VetraTheme
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.designsystem.VetraUiScale
 import dev.tedbin.vetra.core.model.KdfPreset
-import android.security.keystore.KeyPermanentlyInvalidatedException
 import dev.tedbin.vetra.core.session.BiometricCompositeKeyStore
 import dev.tedbin.vetra.core.session.DiagnosticCategory
 import dev.tedbin.vetra.core.session.KeyfileRecoveryReason
-import dev.tedbin.vetra.core.session.TemporaryScreenshotHost
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
 import dev.tedbin.vetra.core.session.ScreenRecordingGuard
 import dev.tedbin.vetra.core.session.SensitiveClipboardManager
 import dev.tedbin.vetra.core.session.TemporaryScreenshotAllowance
+import dev.tedbin.vetra.core.session.TemporaryScreenshotHost
 import dev.tedbin.vetra.core.session.VaultSessionController
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 import dev.tedbin.vetra.core.session.WindowPrivacyGuard
@@ -87,9 +90,16 @@ class MainActivity(
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
 
         vetraApp = application as VetraApplication

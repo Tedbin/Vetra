@@ -43,6 +43,11 @@ internal object VaultListPrivacyFormatter {
     }
 }
 
+/**
+ * Physical pull-to-search damping, visual list displacement, and commit-on-release rules (§2.3).
+ * Ensures the list displaces smoothly via `graphicsLayer { translationY = ... }` without
+ * mid-scroll layout jumps or premature keyboard popups mid-drag.
+ */
 internal object PullToSearchPhysics {
     const val DAMPING_FACTOR = 0.55f
     const val MAX_PULL_RATIO = 1.35f
@@ -56,6 +61,35 @@ internal object PullToSearchPhysics {
         if (thresholdPx <= 0f) return 0f
         return (currentPx / thresholdPx).coerceIn(0f, 1f)
     }
+
+    /**
+     * Rubber-band visual translation (in px) for the displaced list content (`graphicsLayer`).
+     * Linearly responsive before threshold and smoothly asymptotic past threshold.
+     */
+    fun visualDisplacementPx(currentPx: Float, thresholdPx: Float): Float {
+        if (thresholdPx <= 0f || currentPx <= 0f) return 0f
+        val clamped = currentPx.coerceIn(0f, thresholdPx * MAX_PULL_RATIO)
+        return if (clamped <= thresholdPx) {
+            clamped
+        } else {
+            val overflow = clamped - thresholdPx
+            val maxExtra = thresholdPx * (MAX_PULL_RATIO - 1f)
+            thresholdPx + maxExtra * (overflow / (overflow + thresholdPx))
+        }
+    }
+
+    /**
+     * Commit-on-release predicate (§2.3): search activates only when the user releases at or
+     * past the pull threshold, never mid-drag.
+     */
+    fun shouldCommitOnRelease(currentPx: Float, thresholdPx: Float): Boolean =
+        thresholdPx > 0f && currentPx >= thresholdPx
+
+    /**
+     * True on the exact drag step that crosses from below threshold to armed/ready state.
+     */
+    fun crossedThreshold(previousPx: Float, currentPx: Float, thresholdPx: Float): Boolean =
+        thresholdPx > 0f && previousPx < thresholdPx && currentPx >= thresholdPx
 }
 
 internal fun normalizeEntryDomain(entry: EntrySummary): String? {

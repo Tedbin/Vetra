@@ -3,7 +3,6 @@ package dev.tedbin.vetra
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -21,18 +20,20 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -45,15 +46,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
+import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockHeight
 import dev.tedbin.vetra.core.designsystem.LocalVetraStatusBarConsumedByBanner
 import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
 import dev.tedbin.vetra.core.designsystem.VetraGlassBottomBar
@@ -64,17 +72,26 @@ import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
-import dev.tedbin.vetra.core.designsystem.vetraGlassBackground
 import dev.tedbin.vetra.core.navigation.VetraRoute
+
+private val DEFAULT_COMPACT_DOCK_HEIGHT = 68.dp
+private val FAB_ABOVE_DOCK_GAP = 6.dp
+private val FAB_CLEARANCE_ALLOWANCE = 68.dp
+private val DOCK_LIST_GAP = 12.dp
 
 /**
  * 3-tier adaptive edge-to-edge navigation scaffold driven dynamically by [dockDestinations]:
  * - Always paints [MaterialTheme.colorScheme.background] edge-to-edge behind status bar,
  *   display cutout, and navigation bar.
- * - Does NOT pre-consume `statusBarsPadding()` at the root so every screen's immersive top bar
- *   extends seamlessly from `y = 0` behind the status bar and consumes status bar insets once.
- * - Renders customizable 3–5 destinations in compact BottomBar and tablet NavigationRail
- *   with single-line non-wrapping labels.
+ * - Enforces strict Haze overlay layering (UI Design Spec §4.1): does NOT attach an ancestor
+ *   `hazeSource` around [content] (preventing self-sampling of screen-level glass top bars);
+ *   each scrollable screen attaches `vetraGlassScrollSource(glassState)` to its own scroll
+ *   container while the floating bottom dock and FAB sit in sibling overlays above [content].
+ * - Dynamically measures the compact bottom dock height via `onSizeChanged` +
+ *   `WindowInsets.navigationBars` and supplies [LocalVetraBottomDockHeight] /
+ *   [LocalVetraBottomDockClearance] for collision-free FAB placement and list clearance.
+ * - Ensures landscape/tablet [NavigationRail] explicitly consumes `statusBarsPadding()` so top
+ *   actions never intrude into the status bar.
  */
 @Composable
 internal fun VetraAdaptiveScaffold(
@@ -97,7 +114,8 @@ internal fun VetraAdaptiveScaffold(
 ) {
     val haptics = rememberVetraHaptics()
     val reducedMotion = isVetraReducedMotionEnabled
-    val microDur = if (reducedMotion) 0 else VetraMotionTokens.FAST_MICRO_MS
+    val fadeSpec = VetraMotionTokens.emphasizedDecelerate<Float>(reducedMotion = reducedMotion)
+    val slideSpec = VetraMotionTokens.expressiveSpring<IntOffset>(reducedMotion = reducedMotion)
     val visualPolicy = LocalVetraVisualPolicy.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val overlayScrimColor = Color.Black.copy(
@@ -106,6 +124,9 @@ internal fun VetraAdaptiveScaffold(
             isSolidHighContrast = visualPolicy.isSolidSurfaceForced,
         ) * 0.65f,
     )
+    val density = LocalDensity.current
+    val navBarBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+    var measuredDockHeightPx by remember { mutableIntStateOf(0) }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -117,11 +138,29 @@ internal fun VetraAdaptiveScaffold(
         val isMedium = widthDp >= 600.dp && widthDp < 840.dp
 
         if (isCompact) {
+            val hasFab = fabContent != null || (fabLabel != null && onFabClick != null)
+            val measuredDockHeightDp = if (showChrome) {
+                if (measuredDockHeightPx > 0) {
+                    with(density) { measuredDockHeightPx.toDp() }
+                } else {
+                    DEFAULT_COMPACT_DOCK_HEIGHT
+                }
+            } else {
+                0.dp
+            }
+            val fabBottomOffsetDp = measuredDockHeightDp + FAB_ABOVE_DOCK_GAP
+            val bottomClearanceDp = if (showChrome) {
+                navBarBottomDp + measuredDockHeightDp + if (hasFab) FAB_CLEARANCE_ALLOWANCE else DOCK_LIST_GAP
+            } else {
+                0.dp
+            }
+
             Box(modifier = Modifier.fillMaxSize()) {
+                // No ancestor hazeSource here so screen-level glass top bars never self-sample;
+                // each scrollable screen owns vetraGlassScrollSource(glassState) on its list.
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .vetraGlassBackground(glassState)
                         .then(
                             if (isFullBleedScreen) {
                                 Modifier
@@ -133,7 +172,11 @@ internal fun VetraAdaptiveScaffold(
                         ),
                 ) {
                     banner()
-                    CompositionLocalProvider(LocalVetraStatusBarConsumedByBanner provides hasTopBanner) {
+                    CompositionLocalProvider(
+                        LocalVetraStatusBarConsumedByBanner provides hasTopBanner,
+                        LocalVetraBottomDockHeight provides measuredDockHeightDp,
+                        LocalVetraBottomDockClearance provides bottomClearanceDp,
+                    ) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -155,8 +198,8 @@ internal fun VetraAdaptiveScaffold(
 
                 AnimatedVisibility(
                     visible = showChrome && fabOverlayDismissible,
-                    enter = fadeIn(tween(microDur)),
-                    exit = fadeOut(tween(microDur)),
+                    enter = fadeIn(fadeSpec),
+                    exit = fadeOut(fadeSpec),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Box(
@@ -171,15 +214,14 @@ internal fun VetraAdaptiveScaffold(
                     )
                 }
 
-                val hasFab = fabContent != null || (fabLabel != null && onFabClick != null)
                 AnimatedVisibility(
                     visible = showChrome && hasFab,
-                    enter = fadeIn(tween(microDur)) + slideInVertically(tween(microDur)) { it / 2 },
-                    exit = fadeOut(tween(microDur)) + slideOutVertically(tween(microDur)) { it / 2 },
+                    enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 },
+                    exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
-                        .padding(end = 16.dp, bottom = 92.dp),
+                        .padding(end = 16.dp, bottom = fabBottomOffsetDp),
                 ) {
                     if (fabContent != null) {
                         fabContent()
@@ -196,14 +238,20 @@ internal fun VetraAdaptiveScaffold(
 
                 AnimatedVisibility(
                     visible = showChrome,
-                    enter = fadeIn(tween(microDur)) + slideInVertically(tween(microDur)) { it },
-                    exit = fadeOut(tween(microDur)) + slideOutVertically(tween(microDur)) { it },
+                    enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it },
+                    exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding(),
                 ) {
-                    VetraGlassBottomBar(glassState = glassState) {
-                        val animDur = if (reducedMotion) 0 else VetraMotionTokens.TAB_CROSSFADE_MS
+                    VetraGlassBottomBar(
+                        glassState = glassState,
+                        modifier = Modifier.onSizeChanged { size ->
+                            if (size.height != measuredDockHeightPx) {
+                                measuredDockHeightPx = size.height
+                            }
+                        },
+                    ) {
                         dockDestinations.forEach { dest ->
                             val selected = currentRoute == dest.route
                             val label = stringResource(dest.labelResId)
@@ -213,7 +261,7 @@ internal fun VetraAdaptiveScaffold(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                animationSpec = tween(animDur),
+                                animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = reducedMotion),
                                 label = "tab_tint_${dest.id}",
                             )
                             val indicatorColor by animateColorAsState(
@@ -222,12 +270,12 @@ internal fun VetraAdaptiveScaffold(
                                 } else {
                                     MaterialTheme.colorScheme.surface.copy(alpha = 0f)
                                 },
-                                animationSpec = tween(animDur),
+                                animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = reducedMotion),
                                 label = "tab_indicator_${dest.id}",
                             )
                             val indicatorHorizontalPad by animateDpAsState(
                                 targetValue = if (selected) 2.dp else 4.dp,
-                                animationSpec = tween(animDur),
+                                animationSpec = VetraMotionTokens.expressiveSpring(reducedMotion = reducedMotion),
                                 label = "tab_pad_${dest.id}",
                             )
                             Surface(
@@ -235,7 +283,7 @@ internal fun VetraAdaptiveScaffold(
                                 shape = RoundedCornerShape(20.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = 44.dp)
                                     .padding(horizontal = indicatorHorizontalPad)
                                     .clip(RoundedCornerShape(20.dp))
                                     .clickable {
@@ -244,15 +292,15 @@ internal fun VetraAdaptiveScaffold(
                                     },
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
+                                    modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
                                 ) {
                                     Icon(
-                                        imageVector = dest.icon,
+                                        imageVector = dest.iconFor(selected),
                                         contentDescription = label,
                                         tint = tint,
-                                        modifier = Modifier.size(22.dp),
+                                        modifier = Modifier.size(20.dp),
                                     )
                                     Text(
                                         text = label,
@@ -269,11 +317,11 @@ internal fun VetraAdaptiveScaffold(
                 }
             }
         } else {
+            val railBottomClearanceDp = if (showChrome && fabContent != null) 88.dp else 0.dp
             Box(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .vetraGlassBackground(glassState)
                         .then(
                             if (isFullBleedScreen) {
                                 Modifier
@@ -286,6 +334,7 @@ internal fun VetraAdaptiveScaffold(
                 ) {
                     if (showChrome) {
                         NavigationRail(
+                            windowInsets = WindowInsets(0, 0, 0, 0),
                             header = {
                                 if (fabContent == null && fabLabel != null && onFabClick != null) {
                                     FloatingActionButton(onClick = onFabClick) {
@@ -293,7 +342,10 @@ internal fun VetraAdaptiveScaffold(
                                     }
                                 }
                             },
-                            modifier = Modifier.fillMaxHeight(),
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .statusBarsPadding(),
                         ) {
                             dockDestinations.forEach { dest ->
                                 val selected = currentRoute == dest.route
@@ -304,7 +356,7 @@ internal fun VetraAdaptiveScaffold(
                                         if (!selected) haptics.tabSwitch()
                                         onSelectRoute(dest.route)
                                     },
-                                    icon = { Icon(dest.icon, contentDescription = label) },
+                                    icon = { Icon(dest.iconFor(selected), contentDescription = label) },
                                     label = {
                                         Text(
                                             text = label,
@@ -318,16 +370,25 @@ internal fun VetraAdaptiveScaffold(
                             Spacer(modifier = Modifier.weight(1f))
                             IconButton(onClick = onLockVault) {
                                 Icon(
-                                    imageVector = VetraIcons.Vault,
+                                    imageVector = VetraIcons.LockClosed,
                                     contentDescription = stringResource(R.string.nav_action_lock),
                                 )
                             }
                         }
                     }
 
-                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    // No ancestor hazeSource here so screen-level glass top bars never self-sample.
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    ) {
                         banner()
-                        CompositionLocalProvider(LocalVetraStatusBarConsumedByBanner provides hasTopBanner) {
+                        CompositionLocalProvider(
+                            LocalVetraStatusBarConsumedByBanner provides hasTopBanner,
+                            LocalVetraBottomDockHeight provides 0.dp,
+                            LocalVetraBottomDockClearance provides railBottomClearanceDp,
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -360,8 +421,8 @@ internal fun VetraAdaptiveScaffold(
                 if (showChrome && fabContent != null) {
                     AnimatedVisibility(
                         visible = fabOverlayDismissible,
-                        enter = fadeIn(tween(microDur)),
-                        exit = fadeOut(tween(microDur)),
+                        enter = fadeIn(fadeSpec),
+                        exit = fadeOut(fadeSpec),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         Box(

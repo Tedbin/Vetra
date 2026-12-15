@@ -7,6 +7,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.PushPin
@@ -82,4 +83,5 @@ object VetraIcons {
     val OpenInNew: ImageVector get() = Icons.AutoMirrored.Rounded.OpenInNew
     val Send: ImageVector get() = Icons.AutoMirrored.Rounded.Send
     val Logout: ImageVector get() = Icons.AutoMirrored.Rounded.Logout
+    val Sort: ImageVector get() = Icons.AutoMirrored.Rounded.Sort
 }

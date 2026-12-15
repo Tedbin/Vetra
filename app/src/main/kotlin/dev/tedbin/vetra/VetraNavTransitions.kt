@@ -7,7 +7,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -17,11 +16,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
-import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntOffset
+import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 
 /**
- * Navigation transition timings tuned to crisp 150–170ms responsiveness
- * with deterministic 0ms fallback when Reduce Motion is enabled.
+ * Navigation transition configuration.
+ *
+ * Active transitions use [VetraMotionTokens.expressiveSpring], [VetraMotionTokens.containerMorphSpring],
+ * and [VetraMotionTokens.emphasizedDecelerate] (UI Design Spec §5.1), degrading to 0ms instant snap
+ * ONLY when `isReducedMotionEnabled == true`. Legacy duration constants are retained for unit-test
+ * compatibility.
  */
 object VetraNavTransitionConfig {
     const val PAGE_TRANSITION_DURATION_MS: Int = 160
@@ -56,13 +62,14 @@ fun VetraSharedTransitionContainer(
 
 /**
  * Null-safe shared-bounds modifier for vault / authenticator entry cards and detail headers.
- * Falls back cleanly to a no-op when either scope is absent or Reduce Motion is enabled.
+ * Uses [VetraMotionTokens.containerMorphSpring] physics and falls back cleanly to a no-op
+ * when either scope is absent or Reduce Motion is enabled.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.vetraSharedEntryBounds(
     entryKey: String,
-    reducedMotion: Boolean = LocalVetraVisualPolicy.current.isReducedMotionEnabled,
+    reducedMotion: Boolean = isVetraReducedMotionEnabled,
 ): Modifier {
     val sharedScope = LocalVetraSharedTransitionScope.current
     val animatedScope = LocalVetraAnimatedVisibilityScope.current
@@ -74,7 +81,7 @@ fun Modifier.vetraSharedEntryBounds(
             sharedContentState = rememberSharedContentState(key = "vetra_entry_$entryKey"),
             animatedVisibilityScope = animatedScope,
             boundsTransform = { _, _ ->
-                tween(durationMillis = VetraNavTransitionConfig.SHARED_BOUNDS_DURATION_MS)
+                VetraMotionTokens.containerMorphSpring<Rect>(reducedMotion = false)
             },
         )
     }
@@ -86,19 +93,20 @@ internal fun vetraForwardTransition(
 ): ContentTransform = when {
     reducedMotion -> EnterTransition.None togetherWith ExitTransition.None
     isTabSwitch -> {
-        val duration = VetraNavTransitionConfig.effectiveDurationMs(
-            VetraNavTransitionConfig.TAB_CROSSFADE_DURATION_MS,
+        val fadeSpec = VetraMotionTokens.emphasizedDecelerate<Float>(
+            durationMillis = VetraMotionTokens.EMPHASIZED_DECELERATE_DURATION_MS,
             reducedMotion = false,
         )
-        fadeIn(tween(duration)) togetherWith fadeOut(tween(duration))
+        fadeIn(animationSpec = fadeSpec) togetherWith fadeOut(animationSpec = fadeSpec)
     }
     else -> {
-        val duration = VetraNavTransitionConfig.effectiveDurationMs(
-            VetraNavTransitionConfig.PAGE_TRANSITION_DURATION_MS,
+        val slideSpec = VetraMotionTokens.expressiveSpring<IntOffset>(reducedMotion = false)
+        val fadeSpec = VetraMotionTokens.emphasizedDecelerate<Float>(
+            durationMillis = VetraMotionTokens.SHARED_AXIS_DURATION_MS,
             reducedMotion = false,
         )
-        (slideInHorizontally(tween(duration)) { it / 5 } + fadeIn(tween(duration))) togetherWith
-            (slideOutHorizontally(tween(duration)) { -it / 6 } + fadeOut(tween(duration / 2)))
+        (slideInHorizontally(animationSpec = slideSpec) { it / 5 } + fadeIn(animationSpec = fadeSpec)) togetherWith
+            (slideOutHorizontally(animationSpec = slideSpec) { -it / 6 } + fadeOut(animationSpec = fadeSpec))
     }
 }
 
@@ -107,10 +115,11 @@ internal fun vetraPopTransition(
 ): ContentTransform = if (reducedMotion) {
     EnterTransition.None togetherWith ExitTransition.None
 } else {
-    val duration = VetraNavTransitionConfig.effectiveDurationMs(
-        VetraNavTransitionConfig.PAGE_TRANSITION_DURATION_MS,
+    val slideSpec = VetraMotionTokens.expressiveSpring<IntOffset>(reducedMotion = false)
+    val fadeSpec = VetraMotionTokens.emphasizedDecelerate<Float>(
+        durationMillis = VetraMotionTokens.SHARED_AXIS_DURATION_MS,
         reducedMotion = false,
     )
-    (slideInHorizontally(tween(duration)) { -it / 6 } + fadeIn(tween(duration))) togetherWith
-        (slideOutHorizontally(tween(duration)) { it / 5 } + fadeOut(tween(duration / 2)))
+    (slideInHorizontally(animationSpec = slideSpec) { -it / 6 } + fadeIn(animationSpec = fadeSpec)) togetherWith
+        (slideOutHorizontally(animationSpec = slideSpec) { it / 5 } + fadeOut(animationSpec = fadeSpec))
 }

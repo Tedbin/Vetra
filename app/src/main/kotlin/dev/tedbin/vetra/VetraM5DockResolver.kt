@@ -1,6 +1,11 @@
 package dev.tedbin.vetra
 
 import androidx.annotation.StringRes
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.ui.graphics.vector.ImageVector
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraIcons
@@ -19,14 +24,22 @@ import dev.tedbin.vetra.feature.vault.VaultListDensity
 import dev.tedbin.vetra.feature.vault.VaultSortOrder
 
 /**
- * Resolved top-level Dock / NavigationRail destination backed by [VetraSecurityPreferences.dockTabIds].
+ * Resolved top-level Dock / NavigationRail destination backed by [VetraSecurityPreferences.dockTabIds],
+ * carrying distinct Filled/Rounded ([selectedIcon]) and Outlined ([unselectedIcon]) states
+ * per UI Design Spec §1.1.
  */
 internal data class VetraDockDestination(
     val id: String,
     val route: VetraRoute,
     @param:StringRes val labelResId: Int,
-    val icon: ImageVector,
-)
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+) {
+    /** Compatibility accessor returning [selectedIcon]. */
+    val icon: ImageVector get() = selectedIcon
+
+    fun iconFor(selected: Boolean): ImageVector = if (selected) selectedIcon else unselectedIcon
+}
 
 internal fun resolveDockDestinations(rawDockTabIds: List<String>): List<VetraDockDestination> {
     val sanitized = VetraSecurityPreferences.sanitizeDockTabIds(rawDockTabIds)
@@ -36,49 +49,57 @@ internal fun resolveDockDestinations(rawDockTabIds: List<String>): List<VetraDoc
                 id = id,
                 route = VaultListKey,
                 labelResId = R.string.nav_tab_vault,
-                icon = VetraIcons.Vault,
+                selectedIcon = VetraIcons.VaultSelected,
+                unselectedIcon = VetraIcons.VaultUnselected,
             )
             VetraSecurityPreferences.DOCK_AUTHENTICATOR -> VetraDockDestination(
                 id = id,
                 route = AuthenticatorKey,
                 labelResId = R.string.nav_tab_authenticator,
-                icon = VetraIcons.Authenticator,
+                selectedIcon = VetraIcons.AuthenticatorSelected,
+                unselectedIcon = VetraIcons.AuthenticatorUnselected,
             )
             VetraSecurityPreferences.DOCK_STEAM -> VetraDockDestination(
                 id = id,
                 route = SteamKey,
                 labelResId = R.string.nav_tab_steam,
-                icon = VetraIcons.Key,
+                selectedIcon = VetraIcons.Key,
+                unselectedIcon = Icons.Outlined.Key,
             )
             VetraSecurityPreferences.DOCK_WALLET -> VetraDockDestination(
                 id = id,
                 route = WalletCardsKey,
                 labelResId = R.string.nav_tab_wallet,
-                icon = VetraActionIcons.CreditCard,
+                selectedIcon = VetraActionIcons.CreditCard,
+                unselectedIcon = Icons.Outlined.CreditCard,
             )
             VetraSecurityPreferences.DOCK_NOTES -> VetraDockDestination(
                 id = id,
                 route = SecureNotesKey,
                 labelResId = R.string.nav_tab_notes,
-                icon = VetraActionIcons.Description,
+                selectedIcon = VetraActionIcons.Description,
+                unselectedIcon = Icons.Outlined.Description,
             )
             VetraSecurityPreferences.DOCK_PASSKEY -> VetraDockDestination(
                 id = id,
                 route = PasskeyManagerKey,
                 labelResId = R.string.nav_tab_passkey,
-                icon = VetraActionIcons.Fingerprint,
+                selectedIcon = VetraActionIcons.Fingerprint,
+                unselectedIcon = Icons.Outlined.Fingerprint,
             )
             VetraSecurityPreferences.DOCK_TOOLS -> VetraDockDestination(
                 id = id,
                 route = SecurityCenterKey,
                 labelResId = R.string.nav_tab_security,
-                icon = VetraIcons.Security,
+                selectedIcon = VetraIcons.SecuritySelected,
+                unselectedIcon = VetraIcons.SecurityUnselected,
             )
             VetraSecurityPreferences.DOCK_SETTINGS -> VetraDockDestination(
                 id = id,
                 route = SettingsKey,
                 labelResId = R.string.nav_tab_settings,
-                icon = VetraIcons.Settings,
+                selectedIcon = VetraIcons.SettingsSelected,
+                unselectedIcon = VetraIcons.SettingsUnselected,
             )
             else -> null
         }
