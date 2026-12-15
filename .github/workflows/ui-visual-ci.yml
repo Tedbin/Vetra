@@ -1,0 +1,111 @@
+name: Vetra UI Visual Verification (Roborazzi)
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "core/designsystem/**"
+      - "feature/**"
+      - "gradle/libs.versions.toml"
+      - "scripts/generate_visual_report.py"
+      - ".github/workflows/ui-visual-ci.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "core/designsystem/**"
+      - "feature/**"
+      - "gradle/libs.versions.toml"
+      - "scripts/generate_visual_report.py"
+      - ".github/workflows/ui-visual-ci.yml"
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: "Record fresh Roborazzi baseline snapshots instead of verifying"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ANDROID_COMPILE_SDK: "37.0"
+  ANDROID_BUILD_TOOLS: "37.0.0"
+
+jobs:
+  roborazzi-visual-regression:
+    name: Roborazzi Skia Rendering & Layout Geometry Matrix
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup JDK 21 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android SDK platform and build-tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1)"
+          yes | "${SDKMANAGER}" --licenses >/dev/null || true
+          "${SDKMANAGER}" \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}"
+          {
+            echo "ANDROID_HOME=${SDK_ROOT}"
+            echo "ANDROID_SDK_ROOT=${SDK_ROOT}"
+          } >> "$GITHUB_ENV"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Determine Roborazzi mode (verify vs record)
+        id: mode
+        run: |
+          BASELINES=$(find core/designsystem/src/test/snapshots feature/vault/src/test/snapshots -name "*.png" 2>/dev/null | wc -l | tr -d ' ')
+          if [ "${{ inputs.update_snapshots }}" = "true" ] || [ "${BASELINES}" = "0" ]; then
+            echo "task=recordRoborazziDebug" >> "$GITHUB_OUTPUT"
+            echo "label=record" >> "$GITHUB_OUTPUT"
+          else
+            echo "task=verifyRoborazziDebug" >> "$GITHUB_OUTPUT"
+            echo "label=verify" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run Roborazzi visual & layout geometry matrix (${{ steps.mode.outputs.task }})
+        run: |
+          ./gradlew \
+            :core:designsystem:${{ steps.mode.outputs.task }} \
+            :feature:vault:${{ steps.mode.outputs.task }} \
+            --configuration-cache
+
+      - name: Generate HTML Visual Review Report
+        if: always()
+        run: |
+          python3 scripts/generate_visual_report.py \
+            --repo-root . \
+            --out-dir build/visual-report \
+            --mode "${{ steps.mode.outputs.label }}"
+
+      - name: Upload HTML Visual Review Report & Diffs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vetra-ui-visual-report
+          path: build/visual-report/
+          retention-days: 14
+
+      - name: Upload Recorded Golden Snapshots (when in record mode)
+        if: steps.mode.outputs.label == 'record'
+        uses: actions/upload-artifact@v7
+        with:
+          name: vetra-recorded-snapshots
+          path: |
+            core/designsystem/src/test/snapshots/
+            feature/vault/src/test/snapshots/
+          retention-days: 14

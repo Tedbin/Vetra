@@ -17,7 +17,7 @@
 | :--- | :--- | :--- |
 | **Rust Core** | `rust/vetra-core`, `rust/vetra-ffi` | `Zeroizing`, 16KB ELF `PT_LOAD` aligned (`arm64-v8a`, `x86_64`), `cargo-deny` & `cargo-audit` gated |
 | **Core (Android)** | `:core:model`, `:core:vault-api`, `:core:vault-native`, `:core:storage-saf`, `:core:session`, `:core:dal-verifier`, `:core:icon-loader`, `:core:navigation`, `:core:designsystem` | Pure domain modules have zero Compose dependencies |
-| **Features** | `:feature:vault`, `:feature:autofill`, `:feature:passkey`, `:feature:passkey-hardware`, `:feature:steam`, `:feature:dedup`, `:feature:settings` | UI `.kt` files strictly `<= 450` lines; only `:feature:steam`, `:core:icon-loader`, `:core:dal-verifier` may depend on network libs |
+| **Features** | `:feature:vault`, `:feature:autofill`, `:feature:passkey`, `:feature:passkey-hardware`, `:feature:steam`, `:feature:dedup`, `:feature:settings` | Non-UI `.kt` files `<= 450` lines (declarative Compose UI files exempt per `docs/UI_DESIGN_SPEC.md`); only `:feature:steam`, `:core:icon-loader`, `:core:dal-verifier` may depend on network libs |
 | **Application** | `:app` | Nav3 + Metro DI + Baseline Profile + R8 Full Mode |
 
 ## Building from Source

@@ -25,7 +25,7 @@
    - **Metro DI**：K2 原生编译器插件，依托 `minSdk 35` 的 `AppComponentFactory` 对 Activity/Service 做真构造函数注入，并通过 `UnlockedVaultGraph` 会话子图实现“解锁建图、锁库即断 UI 引用”。
    - **薄抽象防断裂护栏**：`:core:designsystem` 保持纯 M3E 降级逃生舱（Haze 可剥离），`:core:navigation` 封装 Overlay 接口（不让业务层直连 `circuit-overlay`），采用季度 Lockstep 升级策略控制前沿栈升级税。
 5. **模块边界由编译期门禁强制执行**
-   - 通过 `build-logic` Gradle 约定插件与 `verifyModuleDependencies` 任务在 CI 强制校验依赖拓扑与网络库白名单，杜绝跨 Feature 耦合与单文件膨胀（UI 文件上限 450 行）。
+   - 通过 `build-logic` Gradle 约定插件与 `verifyModuleDependencies` 任务在 CI 强制校验依赖拓扑与网络库白名单，杜绝跨 Feature 耦合与非 UI 逻辑单文件膨胀（非 UI 文件上限 450 行；声明式 Compose UI 文件按 `docs/UI_DESIGN_SPEC.md` 豁免，避免人为撕裂内聚界面与动效）。
 
 ## 2. 模块拓扑与 Metro 作用域划分（Module Topology）
 

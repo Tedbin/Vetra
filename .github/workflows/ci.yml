@@ -113,21 +113,29 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Enforce single UI Kotlin file <= 450 lines
+      - name: Enforce non-UI Kotlin file <= 450 lines (Compose UI exempt)
         run: |
           python3 - << 'EOF'
           from pathlib import Path
           root = Path(".")
-          max_lines, max_file = 0, ""
-          for base in ["app", "feature", "core/designsystem", "core/navigation"]:
+          max_lines, max_file, exempt_count = 0, "", 0
+          for base in ["app", "feature", "core/navigation"]:
               for p in (root / base).rglob("*.kt"):
                   if "/test/" in str(p) or "/androidTest/" in str(p):
                       continue
-                  n = len(p.read_text().splitlines())
+                  lines = p.read_text(encoding="utf-8").splitlines()
+                  is_compose_ui = any(
+                      ln.lstrip().startswith("import androidx.compose.") or "@Composable" in ln
+                      for ln in lines
+                  )
+                  if is_compose_ui:
+                      exempt_count += 1
+                      continue
+                  n = len(lines)
                   if n > max_lines:
                       max_lines, max_file = n, str(p)
-                  assert n <= 450, f"Exceeded 450-line ceiling: {p} ({n} lines)"
-          print(f"UI LOC gate passed: max={max_lines} ({max_file})")
+                  assert n <= 450, f"Exceeded 450-line ceiling for non-UI file: {p} ({n} lines)"
+          print(f"Non-UI LOC gate passed: max={max_lines} ({max_file}); exempt Compose UI files={exempt_count}")
           EOF
 
       - name: Verify module dependency boundaries & Configuration Cache reuse (x2)

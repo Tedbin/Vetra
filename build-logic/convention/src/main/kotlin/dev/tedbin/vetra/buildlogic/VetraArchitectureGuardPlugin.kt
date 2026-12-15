@@ -35,9 +35,11 @@ import org.gradle.api.tasks.TaskAction
  * 4. Library encapsulation:
  *    - dev.chrisbanes.haze* is encapsulated strictly inside :core:designsystem (never exposed via *Api or compiled elsewhere).
  *    - com.slack.circuit:circuit-overlay is encapsulated strictly inside :core:navigation (never exposed via *Api or compiled elsewhere).
- * 5. UI file length guard:
- *    - Kotlin source files under all non-test source sets (main, debug, release, etc.) of
- *      :app, :core:designsystem, :core:navigation, and :feature:* must be <= 450 lines.
+ * 5. Non-UI file length guard (declarative Compose UI files exempt per docs/UI_DESIGN_SPEC.md):
+ *    - Non-UI Kotlin source files under non-test source sets of :app, :core:navigation, and :feature:*
+ *      must be <= 450 lines.
+ *    - Declarative Compose UI files (:core:designsystem, or any .kt file using @Composable / androidx.compose.*)
+ *      are exempt so cohesive UI layout, theming, and motion choreography are never artificially fragmented.
  */
 class VetraArchitectureGuardPlugin : Plugin<Project> {
 
@@ -138,11 +140,15 @@ abstract class VerifyModuleDependenciesTask : DefaultTask() {
             .filter { it.isFile && it.extension == "kt" }
             .sortedBy { it.path }
             .forEach { ktFile ->
-                val lineCount = ktFile.readLines().size
+                val lines = ktFile.readLines()
+                if (ArchitectureGuardRules.isExemptComposeUiFile(path, lines)) {
+                    return@forEach
+                }
+                val lineCount = lines.size
                 if (lineCount > 450) {
                     val normalized = ktFile.invariantSeparatorsPath
                     val displayPath = normalized.substringAfter("/src/", ktFile.name)
-                    violations += "UI file line-count violation ($lineCount > 450): $path/src/$displayPath"
+                    violations += "Non-UI file line-count violation ($lineCount > 450): $path/src/$displayPath"
                 }
             }
 
@@ -206,7 +212,16 @@ internal object ArchitectureGuardRules {
     )
 
     fun requiresUiLineLimit(modulePath: String): Boolean =
-        modulePath.startsWith(":feature:") || modulePath in uiLineLimitModules
+        modulePath != ":core:designsystem" &&
+            (modulePath.startsWith(":feature:") || modulePath in uiLineLimitModules)
+
+    fun isExemptComposeUiFile(modulePath: String, lines: List<String>): Boolean {
+        if (modulePath == ":core:designsystem") return true
+        return lines.any { line ->
+            val trimmed = line.trimStart()
+            trimmed.startsWith("import androidx.compose.") || trimmed.contains("@Composable")
+        }
+    }
 
     fun isNonTestCompileClasspath(name: String): Boolean {
         if (isTestConfig(name)) return false

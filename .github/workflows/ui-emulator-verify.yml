@@ -1,0 +1,150 @@
+name: Vetra UI GPU Emulator Capture (On-Demand)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ANDROID_NDK_VERSION: "27.3.13750724"
+  ANDROID_COMPILE_SDK: "37.0"
+  ANDROID_BUILD_TOOLS: "37.0.0"
+
+jobs:
+  build-debug-apk:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ui-emulator-verify'
+    name: Build Debug APK for Emulator Visual Capture
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Setup JDK 21 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android SDK & NDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1)"
+          yes | "${SDKMANAGER}" --licenses >/dev/null || true
+          "${SDKMANAGER}" \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK_VERSION}"
+          {
+            echo "ANDROID_HOME=${SDK_ROOT}"
+            echo "ANDROID_SDK_ROOT=${SDK_ROOT}"
+            echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Rust x86_64 JNI lib & UniFFI bindings
+        run: ./scripts/build_rust_android.sh
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Assemble Debug APK
+        run: ./gradlew :app:assembleDebug --configuration-cache
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: vetra-emulator-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 1
+
+  kvm-emulator-capture:
+    needs: build-debug-apk
+    name: KVM Headless Android 15 GPU Visual Capture
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download Debug APK
+        uses: actions/download-artifact@v8
+        with:
+          name: vetra-emulator-debug-apk
+          path: build/apk
+
+      - name: Enable KVM group permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot Android 15 x86_64 Emulator & Capture GPU Screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: false
+          script: |
+            set -euo pipefail
+            mkdir -p build/emulator-screenshots
+            adb install -r build/apk/app-debug.apk
+            PKG="dev.tedbin.vetra"
+            ACTIVITY="${PKG}/.MainActivity"
+
+            capture_mode() {
+              local name="$1"
+              local night="$2"
+              local nav_overlay="$3"
+              adb shell cmd uimode night "${night}"
+              adb shell cmd overlay enable-exclusive --category "${nav_overlay}" || true
+              adb shell am force-stop "${PKG}"
+              adb shell am start -W -n "${ACTIVITY}"
+              sleep 3
+              adb exec-out screencap -p > "build/emulator-screenshots/${name}.png"
+            }
+
+            capture_mode "01_light_gesture" "no" "com.android.internal.systemui.navbar.gestural"
+            capture_mode "02_dark_gesture" "yes" "com.android.internal.systemui.navbar.gestural"
+            capture_mode "03_light_3button" "no" "com.android.internal.systemui.navbar.threebutton"
+            capture_mode "04_dark_3button" "yes" "com.android.internal.systemui.navbar.threebutton"
+
+      - name: Generate HTML Visual Review Report
+        if: always()
+        run: |
+          python3 scripts/generate_visual_report.py \
+            --repo-root . \
+            --out-dir build/visual-report \
+            --mode "emulator-gpu"
+
+      - name: Upload Emulator Visual Report & Screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vetra-emulator-visual-report
+          path: |
+            build/visual-report/
+            build/emulator-screenshots/
+          retention-days: 14
