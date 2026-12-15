@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +25,7 @@ import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
@@ -94,7 +94,6 @@ internal fun VaultPasskeyCard(
     VetraConnectedCard(
         index = index,
         count = totalCount,
-        contentPadding = PaddingValues(14.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -105,7 +104,7 @@ internal fun VaultPasskeyCard(
                     title = item.entryTitle.ifBlank { item.rpId },
                     urls = listOf("https://${item.rpId}"),
                     fallbackIcon = VetraIcons.Key,
-                    size = 42.dp,
+                    size = VetraIconSize.RowAvatar,
                     cornerRadius = 12.dp,
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

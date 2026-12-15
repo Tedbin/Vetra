@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
@@ -153,13 +156,12 @@ fun SettingsRecentVaultsCard(
     val ordered = remember(recentVaults) { SettingsRecentVaultPolicy.orderedRecentVaults(recentVaults) }
     val primaryStorageLabel = stringResource(R.string.settings_saf_primary_storage)
     val downloadsStorageLabel = stringResource(R.string.settings_saf_downloads_storage)
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
-        color = VetraM3eTokens.listCardContainerColor(),
-        border = VetraM3eTokens.cardBorderStroke(),
+    VetraConnectedCard(
+        position = ConnectedCardPosition.Single,
+        modifier = modifier,
+        contentPadding = PaddingValues(14.dp),
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = stringResource(R.string.settings_recent_vaults_title),
                 style = MaterialTheme.typography.titleSmall,
@@ -261,6 +263,7 @@ fun SettingsVaultSwitchOverlayHost(
                     shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
                     color = VetraM3eTokens.modalSurfaceContainerColor(),
                     border = VetraM3eTokens.cardBorderStroke(),
+                    shadowElevation = VetraM3eTokens.listCardShadowElevation(),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),

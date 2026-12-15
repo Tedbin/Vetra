@@ -2,7 +2,6 @@ package dev.tedbin.vetra.feature.passkey
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -21,10 +20,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraHardwareKeyGuideVector
 import dev.tedbin.vetra.core.designsystem.VetraHardwareKeyTransport
-import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.feature.passkeyhardware.HardwareTransportType
 import java.nio.CharBuffer
 import java.nio.charset.StandardCharsets
@@ -153,11 +153,9 @@ fun HardwareKeyManagementSection(
         null -> VetraHardwareKeyTransport.BOTH
     }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap)) {
         VetraConnectedCard(
-            index = 0,
-            count = 1,
-            contentPadding = PaddingValues(16.dp),
+            position = ConnectedCardPosition.Single,
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -218,9 +216,7 @@ fun HardwareKeyManagementSection(
         val info = state.deviceInfo
         if (info == null) {
             VetraConnectedCard(
-                index = 0,
-                count = 1,
-                contentPadding = PaddingValues(16.dp),
+                position = ConnectedCardPosition.Single,
             ) {
                 Text(
                     text = stringResource(R.string.hw_key_no_device),
@@ -229,12 +225,12 @@ fun HardwareKeyManagementSection(
                 )
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
-                HardwareDeviceInfoCard(info = info, index = 0, totalCount = 3)
+            Column(verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap)) {
+                HardwareDeviceInfoCard(info = info, index = 0, totalCount = 1)
                 HardwarePinManagementCard(
                     info = info,
-                    index = 1,
-                    totalCount = 3,
+                    index = 0,
+                    totalCount = 1,
                     isBusy = state.isBusy || state.isScanning,
                     isScreenRecordingActive = isScreenRecordingActive,
                     onSetPin = onSetPin,
@@ -242,8 +238,8 @@ fun HardwareKeyManagementSection(
                 )
                 HardwareResidentCredentialsCard(
                     credentials = state.residentCredentials,
-                    index = 2,
-                    totalCount = 3,
+                    index = 0,
+                    totalCount = 1,
                     isBusy = state.isBusy || state.isScanning,
                     onRefresh = onRefreshResidentCredentials,
                 )

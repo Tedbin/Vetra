@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -51,12 +53,12 @@ import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSectionHeader
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.session.TemporaryScreenshotAllowance
 import dev.tedbin.vetra.core.session.findTemporaryScreenshotHost
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.layout.WindowInsets
 
 enum class PermissionDiagnosticGroup(@param:StringRes val titleRes: Int) {
     CREDENTIALS_AND_AUTOFILL(R.string.m5_t4_perm_group_credentials),
@@ -316,10 +318,11 @@ fun PermissionDiagnosticsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = VetraM3eTokens.ListHorizontalPadding, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.SectionVerticalSpacing),
         ) {
             VetraSegmentedCard(index = 0, count = 1) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -370,33 +373,35 @@ fun PermissionDiagnosticsScreen(
             }
 
             grouped.forEach { (group, entries) ->
-                VetraSectionHeader(stringResource(group.titleRes))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    entries.forEachIndexed { idx, entry ->
-                        val (badgeBg, badgeFg) = resolvePermissionStatusColors(entry.status)
-                        VetraSegmentedCard(index = idx, count = entries.size) {
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                VetraIconBadge(
-                                    icon = when (entry.status) {
-                                        PermissionCheckStatus.GRANTED -> VetraActionIcons.Check
-                                        PermissionCheckStatus.ACTION_REQUIRED -> VetraActionIcons.Warning
-                                        PermissionCheckStatus.UNAVAILABLE -> VetraIcons.Security
-                                    },
-                                    containerColor = badgeBg,
-                                    contentColor = badgeFg,
-                                )
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(stringResource(entry.titleRes), style = MaterialTheme.typography.titleSmall)
-                                    Text(stringResource(entry.detailRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VetraSectionHeader(stringResource(group.titleRes))
+                    Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
+                        entries.forEachIndexed { idx, entry ->
+                            val (badgeBg, badgeFg) = resolvePermissionStatusColors(entry.status)
+                            VetraSegmentedCard(index = idx, count = entries.size) {
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    VetraIconBadge(
+                                        icon = when (entry.status) {
+                                            PermissionCheckStatus.GRANTED -> VetraActionIcons.Check
+                                            PermissionCheckStatus.ACTION_REQUIRED -> VetraActionIcons.Warning
+                                            PermissionCheckStatus.UNAVAILABLE -> VetraIcons.Security
+                                        },
+                                        containerColor = badgeBg,
+                                        contentColor = badgeFg,
+                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(stringResource(entry.titleRes), style = MaterialTheme.typography.titleSmall)
+                                        Text(stringResource(entry.detailRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    StatusPill(status = entry.status)
                                 }
-                                StatusPill(status = entry.status)
-                            }
-                            entry.actionLabelRes?.let { labelRes ->
-                                Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedButton(
-                                    onClick = { handleEntryAction(entry.id) },
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                ) { Text(stringResource(labelRes)) }
+                                entry.actionLabelRes?.let { labelRes ->
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = { handleEntryAction(entry.id) },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    ) { Text(stringResource(labelRes)) }
+                                }
                             }
                         }
                     }

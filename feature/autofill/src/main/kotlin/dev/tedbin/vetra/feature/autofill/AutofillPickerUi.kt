@@ -10,12 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -31,21 +32,29 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.LocalVetraHapticsLevel
+import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraCrystalShieldEmblem
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
+import dev.tedbin.vetra.core.designsystem.VetraHapticIntent
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.VetraTheme
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.designsystem.performReliableVetraHaptic
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
@@ -80,6 +89,9 @@ internal fun AutofillPickerContent(
         colorPalette = colorPalette,
         glassEnabled = false,
     ) {
+        val view = LocalView.current
+        val hapticsLevel = LocalVetraHapticsLevel.current
+        val visualPolicy = LocalVetraVisualPolicy.current
         Surface(
             color = MaterialTheme.colorScheme.background,
             modifier = Modifier.fillMaxSize(),
@@ -87,8 +99,7 @@ internal fun AutofillPickerContent(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .safeDrawingPadding()
-                    .imePadding()
+                    .statusBarsPadding()
                     .padding(top = 12.dp),
             ) {
                 Surface(
@@ -97,15 +108,17 @@ internal fun AutofillPickerContent(
                         topEnd = VetraM3eTokens.ModalSheetTopRadius,
                     ),
                     color = VetraM3eTokens.modalSurfaceContainerColor(),
-                    border = VetraM3eTokens.chromeBorderStroke(),
+                    border = visualPolicy.cardBorderStroke(MaterialTheme.colorScheme),
                     tonalElevation = 0.dp,
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .navigationBarsPadding()
+                            .imePadding()
+                            .padding(horizontal = VetraSpacing.ScreenHorizontal, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
                     ) {
                         AutofillPickerHeader(targetDomain = targetDomain)
                         VetraScreenRecordingBanner(
@@ -142,8 +155,14 @@ internal fun AutofillPickerContent(
                                 isBusy = isBusy,
                                 canUseBiometric = canUseBiometric,
                                 isScreenRecording = isScreenRecording,
-                                onUnlockBiometric = onUnlockBiometric,
-                                onUnlockPassword = onUnlockPassword,
+                                onUnlockBiometric = {
+                                    performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.CONFIRM)
+                                    onUnlockBiometric()
+                                },
+                                onUnlockPassword = { chars ->
+                                    performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.CONFIRM)
+                                    onUnlockPassword(chars)
+                                },
                             )
                             Spacer(modifier = Modifier.weight(1f))
                         } else {
@@ -151,7 +170,13 @@ internal fun AutofillPickerContent(
                                 value = searchQuery,
                                 onValueChange = onSearchChange,
                                 label = { Text(stringResource(R.string.autofill_picker_search)) },
-                                leadingIcon = { Icon(VetraIcons.Search, contentDescription = null) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = VetraIcons.Search,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(VetraIconSize.Action),
+                                    )
+                                },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth(),
@@ -170,15 +195,23 @@ internal fun AutofillPickerContent(
                             } else {
                                 LazyColumn(
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+                                    contentPadding = PaddingValues(vertical = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
                                 ) {
-                                    itemsIndexed(entries, key = { _, item -> item.uuid }) { idx, entry ->
+                                    items(entries, key = { it.uuid }) { entry ->
                                         VetraConnectedCard(
-                                            index = idx,
-                                            count = entries.size,
+                                            position = ConnectedCardPosition.Single,
                                             enabled = !isBusy,
-                                            onClick = { onSelectEntry(entry) },
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                            onClick = {
+                                                performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.CONFIRM)
+                                                onSelectEntry(entry)
+                                            },
+                                            border = visualPolicy.cardBorderStroke(MaterialTheme.colorScheme),
+                                            shadowElevation = VetraM3eTokens.listCardShadowElevation(),
+                                            contentPadding = PaddingValues(
+                                                horizontal = VetraSpacing.CardPaddingHorizontal,
+                                                vertical = VetraSpacing.CardPaddingVertical,
+                                            ),
                                         ) {
                                             Column(
                                                 modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
@@ -232,6 +265,7 @@ internal fun AutofillPickerContent(
 
 @Composable
 private fun AutofillPickerHeader(targetDomain: String) {
+    val visualPolicy = LocalVetraVisualPolicy.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -255,7 +289,7 @@ private fun AutofillPickerHeader(targetDomain: String) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                border = VetraM3eTokens.cardBorderStroke(),
+                border = visualPolicy.cardBorderStroke(MaterialTheme.colorScheme),
             ) {
                 VetraForceLtr {
                     Text(
@@ -286,14 +320,18 @@ private fun AutofillLockedSection(
         passwordState.clearText()
         onUnlockPassword(chars)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap)) {
         if (canUseBiometric) {
             Button(
                 enabled = !isBusy,
                 onClick = onUnlockBiometric,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Icon(VetraActionIcons.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(
+                    imageVector = VetraActionIcons.Fingerprint,
+                    contentDescription = null,
+                    modifier = Modifier.size(VetraIconSize.Action),
+                )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(stringResource(R.string.autofill_picker_biometric_btn))
             }

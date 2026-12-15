@@ -3,7 +3,6 @@ package dev.tedbin.vetra.feature.passkey
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +41,7 @@ import dev.tedbin.vetra.core.designsystem.VetraHardwareKeyTransport
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.VetraTheme
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
@@ -92,7 +92,7 @@ internal fun CredentialHardwareHostContent(
                     .fillMaxSize()
                     .safeDrawingPadding()
                     .imePadding()
-                    .padding(top = 12.dp),
+                    .padding(top = VetraSpacing.CardGap),
             ) {
                 Surface(
                     shape = RoundedCornerShape(
@@ -107,8 +107,8 @@ internal fun CredentialHardwareHostContent(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(horizontal = VetraSpacing.ScreenHorizontal, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
                     ) {
                         PasskeyHostHeader(mode = mode, rpId = rpId)
                         VetraScreenRecordingBanner(
@@ -121,7 +121,7 @@ internal fun CredentialHardwareHostContent(
                                 .weight(1f)
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
                         ) {
                             Text(
                                 text = statusText,
@@ -269,7 +269,6 @@ private fun PasskeyHostHeader(mode: String, rpId: String?) {
 private fun HardwareKeyGuideSection() {
     VetraConnectedCard(
         position = ConnectedCardPosition.Single,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().height(140.dp),

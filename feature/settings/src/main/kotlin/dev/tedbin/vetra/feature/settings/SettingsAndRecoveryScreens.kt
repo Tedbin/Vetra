@@ -6,13 +6,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -28,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -45,14 +50,15 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraCatppuccinFlavor
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
-import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraSectionHeader
 import dev.tedbin.vetra.core.designsystem.VetraSeedColor
@@ -60,7 +66,9 @@ import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSettingsActionRow
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
+import dev.tedbin.vetra.core.designsystem.vetraGlassScrollSource
 import dev.tedbin.vetra.core.model.CsvImportFormat
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.HardwareKeystoreTier
@@ -214,6 +222,16 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val clearedMsg = stringResource(R.string.settings_diagnostics_cleared)
+    val density = LocalDensity.current
+    val statusBarTop = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+    val navBarBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+    val bottomContentClearance = maxOf(LocalVetraBottomDockClearance.current, navBarBottom) + 16.dp
+    var measuredTopBarHeightPx by remember { mutableIntStateOf(0) }
+    val topBarHeightDp = if (measuredTopBarHeightPx > 0) {
+        with(density) { measuredTopBarHeightPx.toDp() }
+    } else {
+        statusBarTop + VetraTopBarTokens.ContentHeight
+    }
 
     LaunchedEffect(state.feedbackNonce, state.statusMessage, state.errorMessage) {
         val msg = state.errorMessage ?: state.statusMessage
@@ -270,31 +288,23 @@ fun SettingsScreen(
     ) {
         val scrollState = rememberScrollState()
         Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                VetraSearchableGlassTopBar(
-                    glassState = glassState,
-                    title = stringResource(R.string.settings_title),
-                    searchQuery = searchQuery,
-                    isSearchExpanded = isSearchExpanded,
-                    onSearchExpandedChange = { isSearchExpanded = it },
-                    onSearchQueryChange = { searchQuery = it },
-                    searchPlaceholder = stringResource(R.string.m5_t4_settings_search_hint),
-                    searchContentDescription = stringResource(R.string.settings_search_action),
-                    clearSearchContentDescription = stringResource(R.string.m5_t4_settings_search_clear),
-                    scrolled = scrollState.value > 0,
-                    navigationIcon = onBackClick?.let { back ->
-                        { IconButton(onClick = back) { Icon(VetraIcons.Back, stringResource(R.string.settings_back), modifier = Modifier.size(20.dp)) } }
-                    },
-                )
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth().imePadding().verticalScroll(scrollState).padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (searchQuery.isNotBlank()) {
-                        SettingsSearchResultsSection(results = filteredSearch, highlightQuery = searchQuery)
-                    } else {
+            // Scrollable body is the SOLE Haze sampling source; glass top bar sits as an overlay above.
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .vetraGlassScrollSource(glassState)
+                    .imePadding()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+                verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.SectionVerticalSpacing),
+            ) {
+                Spacer(modifier = Modifier.height(topBarHeightDp + 4.dp))
+                if (searchQuery.isNotBlank()) {
+                    SettingsSearchResultsSection(results = filteredSearch, highlightQuery = searchQuery)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         VetraSectionHeader(stringResource(R.string.settings_section_appearance))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                             VetraSegmentedCard(index = 0, count = 2, onClick = appearanceAction) {
                                 VetraSettingsActionRow(VetraIcons.Palette, stringResource(R.string.settings_appearance_title), stringResource(R.string.settings_appearance_summary, themeModeLabel, paletteLabel))
                             }
@@ -302,17 +312,21 @@ fun SettingsScreen(
                                 VetraSettingsActionRow(VetraActionIcons.Tune, stringResource(R.string.m5_t4_settings_dock_title), stringResource(R.string.m5_t4_settings_dock_desc, state.dockTabIds.size))
                             }
                         }
+                    }
 
-                        SettingsSecuritySection(state, onEnrollBiometric, onDisableBiometric, onRekeyMasterPassword, onScreenCaptureProtectionChanged, onPickRekeyKeyfile, onClearRekeyKeyfile, onClipboardDelayChanged, onAutoLockTimeoutChanged, onRunArgon2Benchmark, onGenerateXmlV2Keyx)
+                    SettingsSecuritySection(state, onEnrollBiometric, onDisableBiometric, onRekeyMasterPassword, onScreenCaptureProtectionChanged, onPickRekeyKeyfile, onClearRekeyKeyfile, onClipboardDelayChanged, onAutoLockTimeoutChanged, onRunArgon2Benchmark, onGenerateXmlV2Keyx)
 
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         VetraSectionHeader(stringResource(R.string.settings_section_system))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                             VetraSegmentedCard(0, 4, onClick = onOpenAutofillSettings) { VetraSettingsActionRow(VetraActionIcons.Tune, stringResource(R.string.settings_autofill), stringResource(R.string.settings_autofill_desc)) }
                             VetraSegmentedCard(1, 4, onClick = onOpenCredentialProviderSettings) { VetraSettingsActionRow(VetraIcons.Key, stringResource(R.string.settings_passkeys), stringResource(R.string.settings_passkeys_desc)) }
                             VetraSegmentedCard(2, 4, onClick = { showAutofillRulesSheet = true }) { VetraSettingsActionRow(VetraActionIcons.Tune, stringResource(R.string.settings_autofill_rules_title), stringResource(R.string.settings_autofill_rules_sheet_desc)) }
                             VetraSegmentedCard(3, 4, onClick = onOpenPermissionDiagnostics) { VetraSettingsActionRow(VetraIcons.Security, stringResource(R.string.m5_t4_settings_permissions_title), stringResource(R.string.m5_t4_settings_permissions_desc)) }
                         }
+                    }
 
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         VetraSectionHeader(stringResource(R.string.settings_section_vault))
                         if (state.recentVaults.isNotEmpty()) {
                             SettingsRecentVaultsCard(
@@ -322,7 +336,7 @@ fun SettingsScreen(
                                 onSelectRecentVault = onSelectRecentVault,
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                             VetraSegmentedCard(0, 10) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     VetraIconBadge(icon = VetraIcons.Vault)
@@ -352,17 +366,44 @@ fun SettingsScreen(
                             }
                             VetraSegmentedCard(9, 10, onClick = { showAutoBackupSheet = true }) { VetraSettingsActionRow(VetraIcons.Security, stringResource(R.string.settings_auto_backup_title), stringResource(R.string.settings_auto_backup_desc)) }
                         }
+                    }
 
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         VetraSectionHeader(stringResource(R.string.settings_section_diagnostics))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                             VetraSegmentedCard(0, 2, onClick = { showDiagnosticsSheet = true }) { VetraSettingsActionRow(VetraActionIcons.BugReport, stringResource(R.string.settings_diagnostics_title, diagnosticSizeLabel), stringResource(R.string.settings_about_line)) }
                             VetraSegmentedCard(1, 2, onClick = onRerunOnboarding) { VetraSettingsActionRow(VetraExtraIcons.AutoAwesome, stringResource(R.string.m5_t4_settings_rerun_onboarding_title), stringResource(R.string.m5_t4_settings_rerun_onboarding_desc)) }
                         }
                     }
-                    Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding))
                 }
+                Spacer(modifier = Modifier.height(bottomContentClearance))
             }
-            SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = VetraDockContentBottomPadding, start = 16.dp, end = 16.dp))
+
+            VetraSearchableGlassTopBar(
+                glassState = glassState,
+                title = stringResource(R.string.settings_title),
+                searchQuery = searchQuery,
+                isSearchExpanded = isSearchExpanded,
+                onSearchExpandedChange = { isSearchExpanded = it },
+                onSearchQueryChange = { searchQuery = it },
+                searchPlaceholder = stringResource(R.string.m5_t4_settings_search_hint),
+                searchContentDescription = stringResource(R.string.settings_search_action),
+                clearSearchContentDescription = stringResource(R.string.m5_t4_settings_search_clear),
+                scrolled = scrollState.value > 0,
+                navigationIcon = onBackClick?.let { back ->
+                    { IconButton(onClick = back) { Icon(VetraIcons.Back, stringResource(R.string.settings_back), modifier = Modifier.size(20.dp)) } }
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .onSizeChanged { measuredTopBarHeightPx = it.height },
+            )
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = bottomContentClearance, start = 16.dp, end = 16.dp),
+            )
         }
     }
 
@@ -421,7 +462,7 @@ private fun SettingsSearchResultsSection(results: List<SettingsSearchEntry>, hig
         }
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
         results.forEachIndexed { idx, item ->
             VetraSegmentedCard(index = idx, count = results.size, onClick = item.onClick) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

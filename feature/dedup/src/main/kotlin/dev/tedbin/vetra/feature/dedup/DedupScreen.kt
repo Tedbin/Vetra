@@ -4,13 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
@@ -40,21 +41,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
-import androidx.compose.foundation.layout.WindowInsets
 
 @Immutable
 data class DedupUiState(
@@ -180,6 +182,8 @@ fun DedupScreen(
     val reusedPasswordClusters = remember(state.clusters) {
         state.clusters.filter { it.reason == DuplicateReason.REUSED_PASSWORD }
     }
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val listBottomPadding = maxOf(LocalVetraBottomDockClearance.current, navBarBottom) + 16.dp
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -193,7 +197,11 @@ fun DedupScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBackClick, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                        Icon(VetraIcons.Back, contentDescription = stringResource(R.string.dedup_back))
+                        Icon(
+                            imageVector = VetraIcons.Back,
+                            contentDescription = stringResource(R.string.dedup_back),
+                            modifier = Modifier.size(VetraIconSize.Action),
+                        )
                     }
                 },
                 title = { Text(stringResource(R.string.dedup_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -209,8 +217,8 @@ fun DedupScreen(
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.SectionVerticalSpacing),
+            contentPadding = PaddingValues(top = 8.dp, bottom = listBottomPadding),
+            verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
         ) {
             state.lastMergedCount?.let { count ->
                 item(key = "merged_banner") {
@@ -277,8 +285,6 @@ fun DedupScreen(
                     }
                 }
             }
-
-            item(key = "bottom_spacer") { Spacer(modifier = Modifier.navigationBarsPadding().height(20.dp)) }
         }
     }
 }
@@ -301,10 +307,15 @@ private fun DedupClusterSection(
     onOpenEntry: (String) -> Unit,
     onPreviewMerge: (clusterId: String, primaryUuid: String) -> Unit,
 ) {
-    VetraConnectedCardGroup {
-        clusters.forEachIndexed { index, cluster ->
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+        verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
+    ) {
+        clusters.forEach { cluster ->
             val isReused = cluster.reason == DuplicateReason.REUSED_PASSWORD
-            VetraConnectedCard(index = index, count = clusters.size) {
+            VetraConnectedCard(position = ConnectedCardPosition.Single) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

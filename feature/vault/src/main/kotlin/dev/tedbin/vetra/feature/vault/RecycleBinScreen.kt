@@ -6,17 +6,18 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,17 +49,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntrySummary
-import androidx.compose.foundation.layout.WindowInsets
 
 const val MIN_RECYCLE_BIN_RETENTION_DAYS = 7
 const val MAX_RECYCLE_BIN_RETENTION_DAYS = 90
@@ -118,6 +121,13 @@ fun RecycleBinScreen(
     var selectedUuids by remember(entries) { mutableStateOf(emptySet<String>()) }
     var activeDialog by remember { mutableStateOf<RecycleBinConfirmDialog?>(null) }
     val allSelected = entries.isNotEmpty() && selectedUuids.size == entries.size
+    val showSelectionBottomBar = !isReadOnly && selectedUuids.isNotEmpty()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val listBottomPadding = if (showSelectionBottomBar) {
+        16.dp
+    } else {
+        maxOf(LocalVetraBottomDockClearance.current, navBarBottom) + 16.dp
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -131,7 +141,11 @@ fun RecycleBinScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBackClick, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                        Icon(VetraIcons.Back, contentDescription = stringResource(R.string.detail_back))
+                        Icon(
+                            imageVector = VetraIcons.Back,
+                            contentDescription = stringResource(R.string.detail_back),
+                            modifier = Modifier.size(VetraIconSize.Action),
+                        )
                     }
                 },
                 title = {
@@ -170,7 +184,7 @@ fun RecycleBinScreen(
             )
         },
         bottomBar = {
-            if (!isReadOnly && selectedUuids.isNotEmpty()) {
+            if (showSelectionBottomBar) {
                 Surface(
                     tonalElevation = 0.dp,
                     shadowElevation = 6.dp,
@@ -202,8 +216,13 @@ fun RecycleBinScreen(
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = VetraM3eTokens.ListHorizontalPadding, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+            contentPadding = PaddingValues(
+                start = VetraM3eTokens.ListHorizontalPadding,
+                end = VetraM3eTokens.ListHorizontalPadding,
+                top = 8.dp,
+                bottom = listBottomPadding,
+            ),
+            verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
         ) {
             if (isReadOnly) {
                 item(key = "readonly_notice") {
@@ -212,7 +231,6 @@ fun RecycleBinScreen(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
 
@@ -233,7 +251,6 @@ fun RecycleBinScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
             }
 
             if (entries.isEmpty()) {
@@ -263,14 +280,13 @@ fun RecycleBinScreen(
                     }
                 }
             } else {
-                itemsIndexed(entries, key = { _, e -> e.uuid }) { index, entry ->
+                items(entries, key = { it.uuid }) { entry ->
                     val remainingDays = computeRemainingRetentionDays(entry.updatedAtEpochSec, clampedRetention, nowEpochMillis)
                     val isUrgent = remainingDays <= 3
                     val isChecked = entry.uuid in selectedUuids
 
                     VetraConnectedCard(
-                        index = index,
-                        count = entries.size,
+                        position = ConnectedCardPosition.Single,
                         onClick = {
                             if (!isReadOnly && selectedUuids.isNotEmpty()) {
                                 selectedUuids = if (isChecked) selectedUuids - entry.uuid else selectedUuids + entry.uuid
@@ -321,7 +337,11 @@ fun RecycleBinScreen(
                                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                     onClick = { haptics.confirm(); onRestoreEntries(listOf(entry.uuid)) },
                                 ) {
-                                    Icon(VetraExtraIcons.History, contentDescription = stringResource(R.string.recycle_bin_restore_action), modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        imageVector = VetraExtraIcons.History,
+                                        contentDescription = stringResource(R.string.recycle_bin_restore_action),
+                                        modifier = Modifier.size(VetraIconSize.Action),
+                                    )
                                 }
                                 FilledTonalIconButton(
                                     enabled = !isBusy,
@@ -332,15 +352,17 @@ fun RecycleBinScreen(
                                     ),
                                     onClick = { haptics.reject(); activeDialog = RecycleBinConfirmDialog.DeleteSingle(entry) },
                                 ) {
-                                    Icon(VetraActionIcons.Delete, contentDescription = stringResource(R.string.detail_delete), modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        imageVector = VetraActionIcons.Delete,
+                                        contentDescription = stringResource(R.string.detail_delete),
+                                        modifier = Modifier.size(VetraIconSize.Action),
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-
-            item(key = "bottom_spacer") { Spacer(modifier = Modifier.navigationBarsPadding().height(20.dp)) }
         }
     }
 

@@ -2,15 +2,19 @@ package dev.tedbin.vetra.feature.settings
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,8 +28,14 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,13 +48,16 @@ import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraHapticIntent
 import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSeedColor
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
+import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
 import dev.tedbin.vetra.core.designsystem.VetraUiScale
 import dev.tedbin.vetra.core.designsystem.performVetraHaptic
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
+import dev.tedbin.vetra.core.designsystem.vetraGlassScrollSource
 
 @Composable
 fun AppearanceSettingsScreen(
@@ -77,29 +90,28 @@ fun AppearanceSettingsScreen(
     glassState: VetraGlassState = rememberVetraGlassState(),
 ) {
     val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val statusBarTop = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+    var measuredTopBarHeightPx by remember { mutableIntStateOf(0) }
+    val topBarHeightDp = if (measuredTopBarHeightPx > 0) {
+        with(density) { measuredTopBarHeightPx.toDp() }
+    } else {
+        statusBarTop + VetraTopBarTokens.ContentHeight
+    }
+
     VetraAmbientBackdrop(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            VetraSimpleGlassTopBar(
-                glassState = glassState,
-                title = stringResource(R.string.appearance_screen_title),
-                scrolled = scrollState.value > 0,
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = VetraIcons.Back,
-                            contentDescription = stringResource(R.string.appearance_back),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                },
-            )
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Scrollable body is the SOLE Haze sampling source; glass top bar sits as an overlay above.
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxSize()
+                    .vetraGlassScrollSource(glassState)
+                    .imePadding()
                     .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+                verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.SectionVerticalSpacing),
             ) {
+                Spacer(modifier = Modifier.height(topBarHeightDp + 4.dp))
                 AppearanceSettingsContent(
                     themeMode = themeMode,
                     amoledBlack = amoledBlack,
@@ -126,8 +138,26 @@ fun AppearanceSettingsScreen(
                     onLanguageTagChanged = onLanguageTagChanged,
                     onFaviconFetchChanged = onFaviconFetchChanged,
                 )
-                Spacer(modifier = Modifier.navigationBarsPadding().height(16.dp))
+                Spacer(modifier = Modifier.navigationBarsPadding().height(20.dp))
             }
+
+            VetraSimpleGlassTopBar(
+                glassState = glassState,
+                title = stringResource(R.string.appearance_screen_title),
+                scrolled = scrollState.value > 0,
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = VetraIcons.Back,
+                            contentDescription = stringResource(R.string.appearance_back),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .onSizeChanged { measuredTopBarHeightPx = it.height },
+            )
         }
     }
 }
@@ -170,21 +200,23 @@ internal fun AppearanceSettingsContent(
         oledPureBlack = amoledBlack,
     )
 
-    Text(text = stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(
-            VetraThemeMode.SYSTEM to R.string.settings_theme_system,
-            VetraThemeMode.LIGHT to R.string.settings_theme_light,
-            VetraThemeMode.DARK to R.string.settings_theme_dark,
-        ).forEach { (mode, labelRes) ->
-            FilterChip(
-                selected = themeMode == mode,
-                onClick = {
-                    performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
-                    onThemeModeChanged(mode)
-                },
-                label = { Text(stringResource(labelRes)) },
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text = stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                VetraThemeMode.SYSTEM to R.string.settings_theme_system,
+                VetraThemeMode.LIGHT to R.string.settings_theme_light,
+                VetraThemeMode.DARK to R.string.settings_theme_dark,
+            ).forEach { (mode, labelRes) ->
+                FilterChip(
+                    selected = themeMode == mode,
+                    onClick = {
+                        performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                        onThemeModeChanged(mode)
+                    },
+                    label = { Text(stringResource(labelRes)) },
+                )
+            }
         }
     }
 
@@ -221,42 +253,46 @@ internal fun AppearanceSettingsContent(
         },
     )
 
-    Text(text = stringResource(R.string.appearance_ui_scale), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        VetraUiScale.entries.forEachIndexed { idx, scale ->
-            SegmentedButton(
-                selected = uiScale == scale,
-                onClick = {
-                    performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
-                    onUiScaleChanged(scale)
-                },
-                shape = SegmentedButtonDefaults.itemShape(index = idx, count = VetraUiScale.entries.size),
-                label = { Text(scale.percentLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text = stringResource(R.string.appearance_ui_scale), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            VetraUiScale.entries.forEachIndexed { idx, scale ->
+                SegmentedButton(
+                    selected = uiScale == scale,
+                    onClick = {
+                        performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                        onUiScaleChanged(scale)
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = VetraUiScale.entries.size),
+                    label = { Text(scale.percentLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
         }
     }
 
-    Text(text = stringResource(R.string.appearance_haptics_level), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-    val hapticsOptions = listOf(
-        VetraHapticsLevel.OFF to R.string.appearance_haptics_off,
-        VetraHapticsLevel.LIGHT to R.string.appearance_haptics_light,
-        VetraHapticsLevel.STRONG to R.string.appearance_haptics_strong,
-    )
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        hapticsOptions.forEachIndexed { idx, (level, labelRes) ->
-            SegmentedButton(
-                selected = hapticsLevel == level,
-                onClick = {
-                    performVetraHaptic(view, level, VetraHapticIntent.SEGMENT_TICK)
-                    onHapticsLevelChanged(level)
-                },
-                shape = SegmentedButtonDefaults.itemShape(index = idx, count = hapticsOptions.size),
-                label = { Text(stringResource(labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text = stringResource(R.string.appearance_haptics_level), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        val hapticsOptions = listOf(
+            VetraHapticsLevel.OFF to R.string.appearance_haptics_off,
+            VetraHapticsLevel.LIGHT to R.string.appearance_haptics_light,
+            VetraHapticsLevel.STRONG to R.string.appearance_haptics_strong,
+        )
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            hapticsOptions.forEachIndexed { idx, (level, labelRes) ->
+                SegmentedButton(
+                    selected = hapticsLevel == level,
+                    onClick = {
+                        performVetraHaptic(view, level, VetraHapticIntent.SEGMENT_TICK)
+                        onHapticsLevelChanged(level)
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = hapticsOptions.size),
+                    label = { Text(stringResource(labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
         VetraSegmentedCard(index = 0, count = 3, onClick = { onReduceMotionChanged(!reduceMotion) }) {
             AppearanceToggleRow(
                 title = stringResource(R.string.appearance_reduce_motion),
@@ -288,22 +324,24 @@ internal fun AppearanceSettingsContent(
         }
     }
 
-    Text(text = stringResource(R.string.settings_language), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(
-            "" to R.string.settings_language_system,
-            "en" to R.string.settings_language_en,
-            "zh-CN" to R.string.settings_language_zh,
-            "ar" to R.string.settings_language_ar,
-        ).forEach { (tag, labelRes) ->
-            FilterChip(
-                selected = languageTag.equals(tag, ignoreCase = true),
-                onClick = {
-                    performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
-                    onLanguageTagChanged(tag)
-                },
-                label = { Text(stringResource(labelRes)) },
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text = stringResource(R.string.settings_language), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "" to R.string.settings_language_system,
+                "en" to R.string.settings_language_en,
+                "zh-CN" to R.string.settings_language_zh,
+                "ar" to R.string.settings_language_ar,
+            ).forEach { (tag, labelRes) ->
+                FilterChip(
+                    selected = languageTag.equals(tag, ignoreCase = true),
+                    onClick = {
+                        performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
+                        onLanguageTagChanged(tag)
+                    },
+                    label = { Text(stringResource(labelRes)) },
+                )
+            }
         }
     }
 

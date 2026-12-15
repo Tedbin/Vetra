@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSectionHeader
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
@@ -114,84 +115,86 @@ internal fun SettingsSecuritySection(
     var showRekeySheet by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
 
-    VetraSectionHeader(stringResource(R.string.settings_section_security))
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SettingsBiometricCompactRow(
-            state = state,
-            onEnrollBiometric = onEnrollBiometric,
-            onDisableBiometric = onDisableBiometric,
-        )
-
-        val captureEnabled = state.screenCaptureProtectionEnabled
-        VetraSegmentedCard(index = 1, count = 4, onClick = { onScreenCaptureProtectionChanged(!captureEnabled) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VetraIconBadge(
-                        icon = VetraIcons.Security,
-                        containerColor = if (captureEnabled) cs.primaryContainer.copy(alpha = 0.72f) else cs.errorContainer,
-                        contentColor = if (captureEnabled) cs.onPrimaryContainer else cs.error,
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.settings_screen_capture_title), style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = stringResource(if (captureEnabled) R.string.settings_screen_capture_on_desc else R.string.settings_screen_capture_off_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (captureEnabled) cs.onSurfaceVariant else cs.error,
-                        )
-                    }
-                    Switch(checked = captureEnabled, onCheckedChange = onScreenCaptureProtectionChanged)
-                }
-                if (captureEnabled && state.isScreenRecordingActive) {
-                    VetraStatusPill(
-                        text = stringResource(R.string.settings_screen_recording_active),
-                        containerColor = cs.errorContainer,
-                        contentColor = cs.onErrorContainer,
-                    )
-                }
-            }
-        }
-
-        VetraSegmentedCard(index = 2, count = 4) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    VetraIconBadge(icon = VetraIcons.Vault)
-                    Text(stringResource(R.string.settings_anti_surveillance_title), style = MaterialTheme.typography.titleSmall)
-                }
-                Text(stringResource(R.string.settings_clipboard_delay), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(15, 30, 60).forEach { sec ->
-                        FilterChip(
-                            selected = state.clipboardClearDelaySec == sec,
-                            onClick = { onClipboardDelayChanged(sec) },
-                            label = { Text(stringResource(R.string.settings_seconds_format, sec)) },
-                        )
-                    }
-                }
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                Text(stringResource(R.string.settings_autolock_timeout), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(
-                        0 to stringResource(R.string.settings_timeout_immediate),
-                        30 to stringResource(R.string.settings_seconds_format, 30),
-                        60 to stringResource(R.string.settings_timeout_1m),
-                        300 to stringResource(R.string.settings_timeout_5m),
-                    ).forEach { (sec, label) ->
-                        FilterChip(selected = state.autoLockBackgroundTimeoutSec == sec, onClick = { onAutoLockTimeoutChanged(sec) }, label = { Text(label) })
-                    }
-                }
-            }
-        }
-
-        VetraSegmentedCard(index = 3, count = 4, onClick = if (!state.isBusy && !state.isReadOnlyLegacyKdbx3) ({ showRekeySheet = true }) else null) {
-            VetraSettingsActionRow(
-                icon = VetraIcons.Key,
-                title = stringResource(R.string.settings_master_key_title),
-                subtitle = stringResource(if (state.isReadOnlyLegacyKdbx3) R.string.settings_kdbx3_readonly_hint else R.string.settings_master_key_sheet_desc),
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        VetraSectionHeader(stringResource(R.string.settings_section_security))
+        Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
+            SettingsBiometricCompactRow(
+                state = state,
+                onEnrollBiometric = onEnrollBiometric,
+                onDisableBiometric = onDisableBiometric,
             )
+
+            val captureEnabled = state.screenCaptureProtectionEnabled
+            VetraSegmentedCard(index = 1, count = 4, onClick = { onScreenCaptureProtectionChanged(!captureEnabled) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VetraIconBadge(
+                            icon = VetraIcons.Security,
+                            containerColor = if (captureEnabled) cs.primaryContainer.copy(alpha = 0.72f) else cs.errorContainer,
+                            contentColor = if (captureEnabled) cs.onPrimaryContainer else cs.error,
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.settings_screen_capture_title), style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = stringResource(if (captureEnabled) R.string.settings_screen_capture_on_desc else R.string.settings_screen_capture_off_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (captureEnabled) cs.onSurfaceVariant else cs.error,
+                            )
+                        }
+                        Switch(checked = captureEnabled, onCheckedChange = onScreenCaptureProtectionChanged)
+                    }
+                    if (captureEnabled && state.isScreenRecordingActive) {
+                        VetraStatusPill(
+                            text = stringResource(R.string.settings_screen_recording_active),
+                            containerColor = cs.errorContainer,
+                            contentColor = cs.onErrorContainer,
+                        )
+                    }
+                }
+            }
+
+            VetraSegmentedCard(index = 2, count = 4) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        VetraIconBadge(icon = VetraIcons.Vault)
+                        Text(stringResource(R.string.settings_anti_surveillance_title), style = MaterialTheme.typography.titleSmall)
+                    }
+                    Text(stringResource(R.string.settings_clipboard_delay), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(15, 30, 60).forEach { sec ->
+                            FilterChip(
+                                selected = state.clipboardClearDelaySec == sec,
+                                onClick = { onClipboardDelayChanged(sec) },
+                                label = { Text(stringResource(R.string.settings_seconds_format, sec)) },
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                    Text(stringResource(R.string.settings_autolock_timeout), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(
+                            0 to stringResource(R.string.settings_timeout_immediate),
+                            30 to stringResource(R.string.settings_seconds_format, 30),
+                            60 to stringResource(R.string.settings_timeout_1m),
+                            300 to stringResource(R.string.settings_timeout_5m),
+                        ).forEach { (sec, label) ->
+                            FilterChip(selected = state.autoLockBackgroundTimeoutSec == sec, onClick = { onAutoLockTimeoutChanged(sec) }, label = { Text(label) })
+                        }
+                    }
+                }
+            }
+
+            VetraSegmentedCard(index = 3, count = 4, onClick = if (!state.isBusy && !state.isReadOnlyLegacyKdbx3) ({ showRekeySheet = true }) else null) {
+                VetraSettingsActionRow(
+                    icon = VetraIcons.Key,
+                    title = stringResource(R.string.settings_master_key_title),
+                    subtitle = stringResource(if (state.isReadOnlyLegacyKdbx3) R.string.settings_kdbx3_readonly_hint else R.string.settings_master_key_sheet_desc),
+                )
+            }
         }
     }
 

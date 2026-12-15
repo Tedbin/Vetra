@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,6 +56,7 @@ import dev.tedbin.vetra.core.designsystem.VetraCrystalShieldEmblem
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
 import dev.tedbin.vetra.core.designsystem.VetraIconBadge
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
@@ -193,8 +194,13 @@ fun OnboardingWizardScreen(
         },
     ) { innerPadding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(innerPadding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.SectionVerticalSpacing),
         ) {
             Text(
                 text = stringResource(R.string.m5_t4_onboarding_step_counter, stepIndex + 1, ONBOARDING_TOTAL_STEPS),
@@ -238,7 +244,7 @@ private fun OnboardingWelcomeStep() {
         VetraActionIcons.Fingerprint to R.string.m5_t4_onboarding_s1_p2,
         VetraActionIcons.Sync to R.string.m5_t4_onboarding_s1_p3,
     )
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
         pillars.forEachIndexed { idx, (icon, textRes) ->
             VetraSegmentedCard(index = idx, count = pillars.size) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -254,14 +260,14 @@ private fun OnboardingWelcomeStep() {
 private fun OnboardingPresetStep(selectedPreset: OnboardingLayoutPreset, reducedMotion: Boolean, onSelectPreset: (OnboardingLayoutPreset) -> Unit) {
     OnboardingStepHeader(R.string.m5_t4_onboarding_s2_title, R.string.m5_t4_onboarding_s2_body)
     OnboardingPhoneSkeletonPreview(selectedPreset = selectedPreset, reducedMotion = reducedMotion)
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
         OnboardingLayoutPreset.entries.forEachIndexed { idx, preset ->
             val selected = preset == selectedPreset
             VetraSegmentedCard(
                 index = idx,
                 count = OnboardingLayoutPreset.entries.size,
                 onClick = { onSelectPreset(preset) },
-                containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else VetraM3eTokens.listCardContainerColor(),
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     VetraIconBadge(icon = if (selected) VetraActionIcons.Check else VetraExtraIcons.AutoAwesome)
@@ -276,7 +282,7 @@ private fun OnboardingPresetStep(selectedPreset: OnboardingLayoutPreset, reduced
     Text(stringResource(R.string.m5_t4_onboarding_preview_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         selectedPreset.dockTabIds.mapNotNull(VetraDockModule::fromId).forEach { mod ->
-            AssistChip(onClick = {}, label = { Text(stringResource(mod.titleRes)) }, leadingIcon = { Icon(mod.icon(), null, modifier = Modifier.size(16.dp)) })
+            AssistChip(onClick = {}, label = { Text(stringResource(mod.titleRes)) }, leadingIcon = { Icon(mod.icon(), null, modifier = Modifier.size(VetraIconSize.InlineStatus)) })
         }
     }
 }
@@ -290,10 +296,11 @@ private fun OnboardingPhoneSkeletonPreview(selectedPreset: OnboardingLayoutPrese
 
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Surface(
-            modifier = Modifier.width(204.dp),
+            modifier = Modifier.width(216.dp),
             shape = RoundedCornerShape(24.dp),
             color = cs.surfaceContainerLowest,
-            border = BorderStroke(1.5.dp, cs.outlineVariant),
+            border = VetraM3eTokens.cardBorderStroke(),
+            shadowElevation = VetraM3eTokens.listCardShadowElevation(),
         ) {
             Column(modifier = Modifier.padding(10.dp).animateContentSize(animSpec), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(modifier = Modifier.align(Alignment.CenterHorizontally).size(36.dp, 4.dp).clip(CircleShape).background(cs.outlineVariant))
@@ -328,16 +335,16 @@ private fun OnboardingPhoneSkeletonPreview(selectedPreset: OnboardingLayoutPrese
                     border = VetraM3eTokens.cardBorderStroke(),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         modules.forEachIndexed { idx, mod ->
                             Box(
-                                modifier = Modifier.size(22.dp).clip(CircleShape).background(if (idx == 0) cs.primaryContainer else cs.surfaceContainerHigh),
+                                modifier = Modifier.size(24.dp).clip(CircleShape).background(if (idx == 0) cs.primaryContainer else cs.surfaceContainerHigh),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(mod.icon(), null, tint = if (idx == 0) cs.onPrimaryContainer else cs.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                                Icon(mod.icon(), null, tint = if (idx == 0) cs.onPrimaryContainer else cs.onSurfaceVariant, modifier = Modifier.size(VetraIconSize.InlineStatus))
                             }
                         }
                     }
@@ -350,7 +357,7 @@ private fun OnboardingPhoneSkeletonPreview(selectedPreset: OnboardingLayoutPrese
 @Composable
 private fun OnboardingDockStep(dockTabIds: List<String>, onToggleModule: (String, Boolean) -> Unit) {
     OnboardingStepHeader(R.string.m5_t4_onboarding_s3_title, R.string.m5_t4_onboarding_s3_body)
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
         VetraDockModule.entries.forEachIndexed { idx, mod ->
             VetraSegmentedCard(index = idx, count = VetraDockModule.entries.size) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

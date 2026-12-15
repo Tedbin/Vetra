@@ -13,6 +13,8 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.tedbin.vetra.core.designsystem.VetraHapticIntent
+import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.SecretFieldKey
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
@@ -139,6 +141,7 @@ class SecureImeController(
 class VetraSecureImeService : InputMethodService() {
 
     private val controller = SecureImeController()
+    private var currentHapticsLevel: VetraHapticsLevel = VetraHapticsLevel.LIGHT
     private var rootContainer: LinearLayout? = null
     private var entryCapsule: TextView? = null
     private var unlockedPanel: LinearLayout? = null
@@ -172,7 +175,8 @@ class VetraSecureImeService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(48)).apply {
                 bottomMargin = dpToPx(10)
             }
-            setOnClickListener {
+            setOnClickListener { view ->
+                performSecureImeHaptic(view, currentHapticsLevel, VetraHapticIntent.SEGMENT_TICK)
                 val next = controller.cycleNextEntry()
                 renderState(next)
             }
@@ -186,20 +190,40 @@ class VetraSecureImeService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         val rowTop = createKeyRow(bottomMarginDp = 8)
-        val userBtn = createKeycapButton(getString(R.string.ime_action_fill_username), accent = false, palette = palette) {
+        val userBtn = createKeycapButton(
+            label = getString(R.string.ime_action_fill_username),
+            accent = false,
+            palette = palette,
+            hapticIntent = VetraHapticIntent.CONFIRM,
+        ) {
             controller.commitUsername { text -> currentInputConnection?.commitText(text, 1) == true }
         }
-        val passBtn = createKeycapButton(getString(R.string.ime_action_fill_password), accent = true, palette = palette) {
+        val passBtn = createKeycapButton(
+            label = getString(R.string.ime_action_fill_password),
+            accent = true,
+            palette = palette,
+            hapticIntent = VetraHapticIntent.CONFIRM,
+        ) {
             controller.commitPassword { text -> currentInputConnection?.commitText(text, 1) == true }
         }
         rowTop.addView(userBtn)
         rowTop.addView(passBtn)
 
         val rowBottom = createKeyRow(bottomMarginDp = 0)
-        val otpBtn = createKeycapButton(getString(R.string.ime_action_fill_otp), accent = false, palette = palette) {
+        val otpBtn = createKeycapButton(
+            label = getString(R.string.ime_action_fill_otp),
+            accent = false,
+            palette = palette,
+            hapticIntent = VetraHapticIntent.CONFIRM,
+        ) {
             controller.commitOtp { text -> currentInputConnection?.commitText(text, 1) == true }
         }
-        val switchBtn = createKeycapButton(getString(R.string.ime_action_switch_keyboard), accent = false, palette = palette) {
+        val switchBtn = createKeycapButton(
+            label = getString(R.string.ime_action_switch_keyboard),
+            accent = false,
+            palette = palette,
+            hapticIntent = VetraHapticIntent.SEGMENT_TICK,
+        ) {
             switchBackToSystemIme()
         }
         rowBottom.addView(otpBtn)
@@ -220,13 +244,23 @@ class VetraSecureImeService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         val lockedRowTop = createKeyRow(bottomMarginDp = 8)
-        val unlockBtn = createKeycapButton(getString(R.string.ime_action_unlock_vault), accent = true, palette = palette) {
+        val unlockBtn = createKeycapButton(
+            label = getString(R.string.ime_action_unlock_vault),
+            accent = true,
+            palette = palette,
+            hapticIntent = VetraHapticIntent.CONFIRM,
+        ) {
             launchVetraForUnlock()
         }
         lockedRowTop.addView(unlockBtn)
 
         val lockedRowBottom = createKeyRow(bottomMarginDp = 0)
-        val lockedSwitchBtn = createKeycapButton(getString(R.string.ime_action_switch_keyboard), accent = false, palette = palette) {
+        val lockedSwitchBtn = createKeycapButton(
+            label = getString(R.string.ime_action_switch_keyboard),
+            accent = false,
+            palette = palette,
+            hapticIntent = VetraHapticIntent.SEGMENT_TICK,
+        ) {
             switchBackToSystemIme()
         }
         lockedRowBottom.addView(lockedSwitchBtn)
@@ -295,12 +329,15 @@ class VetraSecureImeService : InputMethodService() {
     }
 
     private fun applyPalette(palette: SecureImePalette) {
+        currentHapticsLevel = palette.hapticsLevel
         rootContainer?.setBackgroundColor(palette.boardBg)
         entryCapsule?.apply {
             setTextColor(palette.keyText)
             background = GradientDrawable().apply {
                 setColor(palette.capsuleBg)
-                setStroke(dpToPx(1), palette.capsuleStroke)
+                if (palette.capsuleStrokeWidthPx > 0) {
+                    setStroke(palette.capsuleStrokeWidthPx, palette.capsuleStroke)
+                }
                 cornerRadius = dpToPx(24).toFloat()
             }
         }
@@ -325,6 +362,7 @@ class VetraSecureImeService : InputMethodService() {
         label: String,
         accent: Boolean,
         palette: SecureImePalette,
+        hapticIntent: VetraHapticIntent,
         onClick: () -> Unit,
     ): Button = Button(this).apply {
         text = label
@@ -339,7 +377,10 @@ class VetraSecureImeService : InputMethodService() {
             setMargins(dpToPx(4), 0, dpToPx(4), 0)
         }
         styleSecureImeKeycap(this, accent = accent, palette = palette)
-        setOnClickListener { onClick() }
+        setOnClickListener { view ->
+            performSecureImeHaptic(view, currentHapticsLevel, hapticIntent)
+            onClick()
+        }
     }
 
     private fun switchBackToSystemIme() {

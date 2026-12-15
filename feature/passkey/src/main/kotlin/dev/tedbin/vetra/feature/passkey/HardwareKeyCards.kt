@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -53,7 +52,6 @@ internal fun HardwareDeviceInfoCard(
     VetraConnectedCard(
         index = index,
         count = totalCount,
-        contentPadding = PaddingValues(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.hw_key_info_title), style = MaterialTheme.typography.titleSmall)
@@ -114,7 +112,7 @@ private fun InfoGridRow(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(leftLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (leftMonospace) {
-                VetraForceLtr { Text(leftValue, style = monoStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                VetraForceLtr { Text(leftValue, style = monoStyle, maxLines = 2) }
             } else {
                 Text(leftValue, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -122,7 +120,7 @@ private fun InfoGridRow(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(rightLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (rightMonospace) {
-                VetraForceLtr { Text(rightValue, style = monoStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                VetraForceLtr { Text(rightValue, style = monoStyle, maxLines = 2) }
             } else {
                 Text(rightValue, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -165,7 +163,6 @@ internal fun HardwarePinManagementCard(
     VetraConnectedCard(
         index = index,
         count = totalCount,
-        contentPadding = PaddingValues(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.hw_key_pin_title), style = MaterialTheme.typography.titleSmall)
@@ -238,7 +235,6 @@ internal fun HardwareResidentCredentialsCard(
     VetraConnectedCard(
         index = index,
         count = totalCount,
-        contentPadding = PaddingValues(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(

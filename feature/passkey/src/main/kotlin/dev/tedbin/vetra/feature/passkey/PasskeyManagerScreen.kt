@@ -5,18 +5,19 @@ import android.nfc.tech.IsoDep
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -40,21 +41,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
+import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
+import dev.tedbin.vetra.core.designsystem.vetraGlassScrollSource
 import dev.tedbin.vetra.core.model.PasskeyMatch
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
@@ -218,48 +227,57 @@ fun PasskeyManagerScreen(
     val glassState = rememberVetraGlassState()
     val vaultListState = rememberLazyListState()
     val hwListState = rememberLazyListState()
-    Column(modifier = modifier.fillMaxSize()) {
-        VetraSimpleGlassTopBar(
-            glassState = glassState,
-            title = stringResource(R.string.passkey_manager_title),
-            scrolled = if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) hwListState.canScrollBackward else vaultListState.canScrollBackward,
-            navigationIcon = {
-                FilledTonalIconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) {
-                    Icon(VetraIcons.Back, contentDescription = stringResource(R.string.passkey_manager_back))
-                }
-            },
-        )
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    val density = LocalDensity.current
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val topBarHeightDp = if (topBarHeightPx > 0) {
+        with(density) { topBarHeightPx.toDp() }
+    } else {
+        VetraTopBarTokens.ContentHeight
+    }
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val listBottomPadding = maxOf(LocalVetraBottomDockClearance.current, navBarBottom) + 16.dp
+    val listContentPadding = PaddingValues(
+        start = VetraM3eTokens.ListHorizontalPadding,
+        end = VetraM3eTokens.ListHorizontalPadding,
+        top = topBarHeightDp + 12.dp,
+        bottom = listBottomPadding,
+    )
 
-        VetraScreenRecordingBanner(
-            visible = isScreenRecordingActive,
-            message = stringResource(R.string.hw_key_pin_screen_recording_notice),
-        )
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = activeTab == PasskeyManagerTab.VAULT_PASSKEYS,
-                onClick = { activeTab = PasskeyManagerTab.VAULT_PASSKEYS },
-                label = { Text(stringResource(R.string.passkey_tab_vault)) },
-                modifier = Modifier.heightIn(min = 48.dp),
-            )
-            FilterChip(
-                selected = activeTab == PasskeyManagerTab.HARDWARE_KEYS,
-                onClick = { activeTab = PasskeyManagerTab.HARDWARE_KEYS },
-                label = { Text(stringResource(R.string.passkey_tab_hardware)) },
-                modifier = Modifier.heightIn(min = 48.dp),
-            )
-        }
-
-        statusMsg?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
-        errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-
+    Box(modifier = modifier.fillMaxSize()) {
         if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) {
-            LazyColumn(state = hwListState, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
+            LazyColumn(
+                state = hwListState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .vetraGlassScrollSource(glassState),
+                contentPadding = listContentPadding,
+                verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
+            ) {
+                if (isScreenRecordingActive) {
+                    item(key = "screen_recording_banner") {
+                        VetraScreenRecordingBanner(
+                            visible = true,
+                            message = stringResource(R.string.hw_key_pin_screen_recording_notice),
+                        )
+                    }
+                }
+                item(key = "tab_selector") {
+                    PasskeyTabRow(
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it },
+                    )
+                }
+                statusMsg?.let { msg ->
+                    item(key = "status_msg") {
+                        Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                errorMsg?.let { msg ->
+                    item(key = "error_msg") {
+                        Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                item(key = "hardware_key_section") {
                     HardwareKeyManagementSection(
                         state = hardwareKeyState,
                         isScreenRecordingActive = isScreenRecordingActive,
@@ -269,78 +287,129 @@ fun PasskeyManagerScreen(
                         onRefreshResidentCredentials = onRefreshResidentCredentials,
                     )
                 }
-                item { Spacer(modifier = Modifier.height(24.dp)) }
             }
         } else {
-            VetraConnectedCard(
-                index = 0,
-                count = 1,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            LazyColumn(
+                state = vaultListState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .vetraGlassScrollSource(glassState),
+                contentPadding = listContentPadding,
+                verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VetraStatusPill(text = stringResource(R.string.passkey_manager_count, passkeys.size))
-                    FilledTonalButton(
-                        enabled = !isBusy,
-                        onClick = { showCxfDialog = true },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.passkey_cxf_button))
+                if (isScreenRecordingActive) {
+                    item(key = "screen_recording_banner") {
+                        VetraScreenRecordingBanner(
+                            visible = true,
+                            message = stringResource(R.string.hw_key_pin_screen_recording_notice),
+                        )
                     }
                 }
-            }
+                item(key = "tab_selector") {
+                    PasskeyTabRow(
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it },
+                    )
+                }
+                statusMsg?.let { msg ->
+                    item(key = "status_msg") {
+                        Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                errorMsg?.let { msg ->
+                    item(key = "error_msg") {
+                        Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                item(key = "cxf_summary_card") {
+                    VetraConnectedCard(
+                        position = ConnectedCardPosition.Single,
+                        contentPadding = PaddingValues(
+                            horizontal = VetraSpacing.CardPaddingHorizontal,
+                            vertical = 10.dp,
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VetraStatusPill(text = stringResource(R.string.passkey_manager_count, passkeys.size))
+                            FilledTonalButton(
+                                enabled = !isBusy,
+                                onClick = { showCxfDialog = true },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.passkey_cxf_button))
+                            }
+                        }
+                    }
+                }
 
-            if (passkeys.isEmpty()) {
-                VetraConnectedCard(
-                    index = 0,
-                    count = 1,
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        VetraEmptyIllustration(
-                            kind = VetraEmptyIllustrationKind.EMPTY_VAULT,
-                            size = 84.dp,
-                        )
-                        Text(
-                            text = stringResource(R.string.passkey_manager_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
+                if (passkeys.isEmpty()) {
+                    item(key = "empty_passkeys") {
+                        VetraConnectedCard(
+                            position = ConnectedCardPosition.Single,
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                VetraEmptyIllustration(
+                                    kind = VetraEmptyIllustrationKind.EMPTY_VAULT,
+                                    size = 84.dp,
+                                )
+                                Text(
+                                    text = stringResource(R.string.passkey_manager_empty),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
                     }
-                }
-            } else {
-                LazyColumn(
-                    state = vaultListState,
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
-                ) {
-                    itemsIndexed(
+                } else {
+                    items(
                         items = passkeys,
-                        key = { _, it -> "${it.entryUuid}:${it.credentialIdB64Url}" },
-                    ) { idx, item ->
+                        key = { "${it.entryUuid}:${it.credentialIdB64Url}" },
+                    ) { item ->
                         VaultPasskeyCard(
                             item = item,
-                            index = idx,
-                            totalCount = passkeys.size,
+                            index = 0,
+                            totalCount = 1,
                             isReadOnly = isReadOnly,
                             isBusy = isBusy,
                             onOpenEntry = { onOpenEntry(item.entryUuid) },
                             onRequestDelete = { pendingDelete = item },
                         )
                     }
-                    item { Spacer(modifier = Modifier.height(24.dp)) }
                 }
             }
         }
-        }
+
+        VetraSimpleGlassTopBar(
+            glassState = glassState,
+            title = stringResource(R.string.passkey_manager_title),
+            scrolled = if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) {
+                hwListState.canScrollBackward
+            } else {
+                vaultListState.canScrollBackward
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { topBarHeightPx = it.height },
+            navigationIcon = {
+                FilledTonalIconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = VetraIcons.Back,
+                        contentDescription = stringResource(R.string.passkey_manager_back),
+                        modifier = Modifier.size(VetraIconSize.Action),
+                    )
+                }
+            },
+        )
     }
 
     if (showCxfDialog) {
@@ -421,5 +490,26 @@ fun PasskeyManagerScreen(
         ) {
             Text(stringResource(R.string.passkey_manager_delete_body, target.rpId, target.userName.ifBlank { target.entryTitle }))
         }
+    }
+}
+
+@Composable
+private fun PasskeyTabRow(
+    activeTab: PasskeyManagerTab,
+    onSelectTab: (PasskeyManagerTab) -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = activeTab == PasskeyManagerTab.VAULT_PASSKEYS,
+            onClick = { onSelectTab(PasskeyManagerTab.VAULT_PASSKEYS) },
+            label = { Text(stringResource(R.string.passkey_tab_vault)) },
+            modifier = Modifier.heightIn(min = 48.dp),
+        )
+        FilterChip(
+            selected = activeTab == PasskeyManagerTab.HARDWARE_KEYS,
+            onClick = { onSelectTab(PasskeyManagerTab.HARDWARE_KEYS) },
+            label = { Text(stringResource(R.string.passkey_tab_hardware)) },
+            modifier = Modifier.heightIn(min = 48.dp),
+        )
     }
 }
