@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.roborazziSystemPropertyOutputDirectory
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraTheme
 import dev.tedbin.vetra.core.designsystem.VetraUiScale
@@ -130,7 +131,7 @@ class VaultEntryDetailVisualTest {
 
         composeRule
             .onNodeWithTag("vault_visual_root")
-            .captureRoboImage("vault_entry_detail_${id}.png")
+            .captureRoboImage("${roborazziSystemPropertyOutputDirectory()}/vault_entry_detail_${id}.png")
     }
 }
 

@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.roborazziSystemPropertyOutputDirectory
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,7 +69,7 @@ class VetraDesignSystemVisualTest {
 
         composeRule
             .onNodeWithTag("visual_root")
-            .captureRoboImage("designsystem_${scenario.id}.png")
+            .captureRoboImage("${roborazziSystemPropertyOutputDirectory()}/designsystem_${scenario.id}.png")
     }
 }
 
