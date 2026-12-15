@@ -153,4 +153,5 @@
     <string name="settings_auto_backup_keep_n">保留 %1$d 份</string>
     <string name="settings_auto_backup_charging_only">仅在充电时备份</string>
     <string name="settings_auto_backup_run_now">立即创建本地加密备份</string>
+    <string name="settings_hardware_keys">硬件密钥</string>
 </resources>

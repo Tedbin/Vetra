@@ -25,13 +25,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
-import dev.tedbin.vetra.core.designsystem.VetraAvatarTokens
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
@@ -89,6 +89,7 @@ internal fun AuthenticatorEmptyStateCard(
         position = ConnectedCardPosition.Single,
         containerColor = VetraM3eTokens.listCardContainerColor(),
         border = VetraM3eTokens.cardBorderStroke(),
+        shadowElevation = 0.dp,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
     ) {
         Column(
@@ -178,7 +179,7 @@ internal fun AuthenticatorTotpTileGrid(
 }
 
 /**
- * Single compact tile card for the 2-column Authenticator grid view.
+ * Ente Auth minimalist compact tile card for the 2-column Authenticator grid view.
  */
 @Composable
 internal fun AuthenticatorTotpTileCard(
@@ -195,12 +196,13 @@ internal fun AuthenticatorTotpTileCard(
 ) {
     val extendedColors = LocalVetraExtendedColors.current
     val code = snapshot?.code.orEmpty()
-    val remaining = snapshot?.remainingSec ?: 30
+    val remaining = (snapshot?.remainingSec ?: 30).coerceAtLeast(0)
     val period = (snapshot?.periodSec ?: 30).coerceAtLeast(1)
     val isWarning = remaining in 1..5
     val displayCode = formatAuthenticatorDisplayCode(code, isSteam)
     val placeholderCode = if (isSteam) "•••••" else "••• •••"
-    val codeColor = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.primary
+    val codeColor = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.onSurface
+    val countdownColor = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.onSurfaceVariant
 
     ExpiringOtpVibrationEffect(isWarning && code.isNotBlank(), period, remaining)
 
@@ -213,6 +215,7 @@ internal fun AuthenticatorTotpTileCard(
         }),
         containerColor = VetraM3eTokens.listCardContainerColor(),
         border = VetraM3eTokens.cardBorderStroke(),
+        shadowElevation = 0.dp,
         contentPadding = PaddingValues(12.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -226,17 +229,35 @@ internal fun AuthenticatorTotpTileCard(
                     urls = entry.urls,
                     iconKey = entry.iconKey,
                     fallbackIcon = if (isSteam) VetraIcons.Authenticator else null,
-                    size = VetraAvatarTokens.CompactTileSize,
-                    cornerRadius = VetraAvatarTokens.CompactTileCornerRadius,
+                    size = 32.dp,
+                    cornerRadius = 8.dp,
                 )
-                if (onPinLiveNotification != null) {
-                    PinLiveNotificationButton(isPinnedLiveNotification, onPinLiveNotification, iconSize = 18.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    VetraForceLtr {
+                        Text(
+                            text = "${remaining}s",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum, zero",
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = countdownColor,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    if (onPinLiveNotification != null) {
+                        PinLiveNotificationButton(isPinnedLiveNotification, onPinLiveNotification, iconSize = 16.dp)
+                    }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = entry.title,
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -262,16 +283,16 @@ internal fun AuthenticatorTotpTileCard(
                         text = displayCode.ifBlank { placeholderCode },
                         style = VetraSecretTypography.otpInline.copy(
                             color = codeColor,
-                            fontSize = 19.sp,
-                            lineHeight = 23.sp,
-                            letterSpacing = 1.sp,
+                            fontSize = 21.sp,
+                            lineHeight = 25.sp,
+                            letterSpacing = 1.2.sp,
                         ),
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Clip,
+                        overflow = TextOverflow.Visible,
                         autoSize = TextAutoSize.StepBased(
-                            minFontSize = 12.sp,
-                            maxFontSize = 19.sp,
+                            minFontSize = 13.sp,
+                            maxFontSize = 21.sp,
                             stepSize = 1.sp,
                         ),
                         modifier = Modifier
@@ -281,7 +302,7 @@ internal fun AuthenticatorTotpTileCard(
                 }
             }
             val tileNextCode = nextSnapshot?.code
-            if (isWarning && !isScreenRecordingActive && !tileNextCode.isNullOrBlank()) {
+            if (!isScreenRecordingActive && !tileNextCode.isNullOrBlank()) {
                 VetraForceLtr {
                     BasicText(
                         text = stringResource(
@@ -289,12 +310,16 @@ internal fun AuthenticatorTotpTileCard(
                             formatAuthenticatorDisplayCode(tileNextCode, isSteam),
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = extendedColors.otpWarning,
+                            color = if (isWarning) {
+                                extendedColors.otpWarning
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                            },
                             fontFeatureSettings = "tnum, zero",
                         ),
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Clip,
+                        overflow = TextOverflow.Visible,
                         autoSize = TextAutoSize.StepBased(
                             minFontSize = 9.sp,
                             maxFontSize = 11.sp,
@@ -305,9 +330,9 @@ internal fun AuthenticatorTotpTileCard(
                 }
             }
             VetraOtpLinearProgress(
-                remainingSeconds = remaining.coerceAtLeast(0),
+                remainingSeconds = remaining,
                 periodSeconds = period,
-                height = 2.5.dp,
+                height = 2.dp,
             )
         }
     }

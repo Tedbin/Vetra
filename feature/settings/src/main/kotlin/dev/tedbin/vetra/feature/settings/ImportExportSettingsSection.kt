@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraHairlineDivider
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.model.CsvImportFormat
 
@@ -49,7 +49,7 @@ internal fun SettingsAutofillRulesCard(
     onRemoveExcludedPackage: (String) -> Unit,
 ) {
     var packageInput by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -65,6 +65,7 @@ internal fun SettingsAutofillRulesCard(
             }
             Switch(checked = subdomainMatch, onCheckedChange = onSubdomainMatchChanged)
         }
+        VetraHairlineDivider(startIndent = 0.dp)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -80,6 +81,7 @@ internal fun SettingsAutofillRulesCard(
             }
             Switch(checked = autoCopyTotp, onCheckedChange = onAutoCopyTotpChanged)
         }
+        VetraHairlineDivider(startIndent = 0.dp)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -209,7 +211,7 @@ internal fun SettingsImportCenterSheet(
                 onDismiss()
                 onImportCsv(fmt)
             }
-            HorizontalDivider()
+            VetraHairlineDivider(startIndent = 0.dp)
             SettingsLosslessImportSection(
                 enabled = enabled,
                 onImportBitwardenJson = {

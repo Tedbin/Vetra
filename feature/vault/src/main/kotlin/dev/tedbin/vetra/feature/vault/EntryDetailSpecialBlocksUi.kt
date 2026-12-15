@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -20,9 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
+import dev.tedbin.vetra.core.designsystem.VetraGroupedSection
+import dev.tedbin.vetra.core.designsystem.VetraHairlineDivider
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
@@ -64,23 +66,25 @@ internal fun EntryDetailSpecialBlocksSection(
                 )
             },
         ) {
-            block.fields.forEachIndexed { index, field ->
-                val protectedKey = field.protectedVaultKey
-                val localKey = "${block.sourceKey}::${field.label}"
-                val isRevealed = when {
-                    isScreenRecordingActive -> false
-                    protectedKey != null -> revealedProtectedFields.containsKey(protectedKey)
-                    field.isSensitive -> localKey in localRevealedKeys
-                    else -> true
-                }
-                val displayValue = when {
-                    !isRevealed -> "••••••••••••"
-                    protectedKey != null -> revealedProtectedFields[protectedKey].orEmpty()
-                    else -> field.value.orEmpty()
-                }
-                VetraConnectedCard(index = index, count = block.fields.size) {
+            VetraGroupedSection {
+                block.fields.forEachIndexed { index, field ->
+                    val protectedKey = field.protectedVaultKey
+                    val localKey = "${block.sourceKey}::${field.label}"
+                    val isRevealed = when {
+                        isScreenRecordingActive -> false
+                        protectedKey != null -> revealedProtectedFields.containsKey(protectedKey)
+                        field.isSensitive -> localKey in localRevealedKeys
+                        else -> true
+                    }
+                    val displayValue = when {
+                        !isRevealed -> "••••••••••••"
+                        protectedKey != null -> revealedProtectedFields[protectedKey].orEmpty()
+                        else -> field.value.orEmpty()
+                    }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -166,6 +170,9 @@ internal fun EntryDetailSpecialBlocksSection(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
+                    }
+                    if (index < block.fields.lastIndex) {
+                        VetraHairlineDivider(startIndent = 16.dp)
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -26,6 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -55,7 +58,6 @@ import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
-import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.designsystem.vetraGlassScrollSource
@@ -208,15 +210,16 @@ private fun resolveSectionLabelsForSort(
 }
 
 /**
- * Compact floating overlay fast-scroll index rail anchored at `Alignment.CenterEnd` (UI_DESIGN_SPEC §2.3).
- * Tucked cleanly at the trailing edge (`<= 18.dp` visual width) so it never touches trailing TOTP pills,
- * works across all sort modes, and displays a magnified section bubble while dragging.
+ * Compact floating overlay fast-scroll index rail anchored at `Alignment.CenterEnd`.
+ * Shown ONLY while actively scrolling (`isScrolling`) or dragging the rail; fades to `0f` alpha at rest
+ * so resting vault screens stay completely clean.
  */
 @Composable
 internal fun VaultFloatingSectionIndexOverlay(
     sections: List<VaultFastScrollSection>,
     onSectionSelected: (VaultFastScrollSection) -> Unit,
     modifier: Modifier = Modifier,
+    isScrolling: Boolean = false,
 ) {
     if (sections.size < 2) return
     val haptics = rememberVetraHaptics()
@@ -224,115 +227,122 @@ internal fun VaultFloatingSectionIndexOverlay(
     var railHeightPx by remember { mutableIntStateOf(1) }
     var activeSection by remember { mutableStateOf<VaultFastScrollSection?>(null) }
     var lastSelectedIdx by remember { mutableIntStateOf(-1) }
+    val isRailVisible = isScrolling || activeSection != null
 
-    Row(
+    AnimatedVisibility(
+        visible = isRailVisible,
+        enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(120)),
+        exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(260)),
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        AnimatedVisibility(
-            visible = activeSection != null,
-            enter = if (reducedMotion) fadeIn() else fadeIn() + scaleIn(initialScale = 0.85f),
-            exit = if (reducedMotion) fadeOut() else fadeOut() + scaleOut(targetScale = 0.85f),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val bubbleText = activeSection?.bubbleLabel.orEmpty()
-            Surface(
-                shape = if (bubbleText.length <= 2) CircleShape else RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                shadowElevation = 6.dp,
-                tonalElevation = 0.dp,
-                border = VetraM3eTokens.chromeBorderStroke(),
-                modifier = Modifier.sizeIn(minWidth = 56.dp, minHeight = 56.dp),
+            AnimatedVisibility(
+                visible = activeSection != null,
+                enter = if (reducedMotion) fadeIn() else fadeIn() + scaleIn(initialScale = 0.85f),
+                exit = if (reducedMotion) fadeOut() else fadeOut() + scaleOut(targetScale = 0.85f),
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                val bubbleText = activeSection?.bubbleLabel.orEmpty()
+                Surface(
+                    shape = if (bubbleText.length <= 2) CircleShape else RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shadowElevation = 6.dp,
+                    tonalElevation = 0.dp,
+                    border = VetraM3eTokens.chromeBorderStroke(),
+                    modifier = Modifier.sizeIn(minWidth = 56.dp, minHeight = 56.dp),
                 ) {
-                    Text(
-                        text = bubbleText,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = bubbleText,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-        }
 
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
-            border = VetraM3eTokens.chromeBorderStroke(),
-            shadowElevation = if (activeSection != null) 4.dp else 0.dp,
-            tonalElevation = 0.dp,
-            modifier = Modifier
-                .widthIn(max = 18.dp)
-                .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
-                .pointerInput(sections) {
-                    detectVerticalDragGestures(
-                        onDragStart = { offset ->
-                            val fraction = (offset.y / railHeightPx.toFloat()).coerceIn(0f, 0.999f)
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
+                border = VetraM3eTokens.chromeBorderStroke(),
+                shadowElevation = if (activeSection != null) 4.dp else 0.dp,
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .widthIn(max = 18.dp)
+                    .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
+                    .pointerInput(sections) {
+                        detectVerticalDragGestures(
+                            onDragStart = { offset ->
+                                val fraction = (offset.y / railHeightPx.toFloat()).coerceIn(0f, 0.999f)
+                                val idx = (fraction * sections.size).toInt().coerceIn(0, sections.lastIndex)
+                                lastSelectedIdx = idx
+                                val section = sections[idx]
+                                activeSection = section
+                                haptics.segmentTick()
+                                onSectionSelected(section)
+                            },
+                            onDragEnd = {
+                                lastSelectedIdx = -1
+                                activeSection = null
+                            },
+                            onDragCancel = {
+                                lastSelectedIdx = -1
+                                activeSection = null
+                            },
+                        ) { change, _ ->
+                            change.consume()
+                            val fraction = (change.position.y / railHeightPx.toFloat()).coerceIn(0f, 0.999f)
                             val idx = (fraction * sections.size).toInt().coerceIn(0, sections.lastIndex)
-                            lastSelectedIdx = idx
-                            val section = sections[idx]
-                            activeSection = section
-                            haptics.segmentTick()
-                            onSectionSelected(section)
-                        },
-                        onDragEnd = {
-                            lastSelectedIdx = -1
-                            activeSection = null
-                        },
-                        onDragCancel = {
-                            lastSelectedIdx = -1
-                            activeSection = null
-                        },
-                    ) { change, _ ->
-                        change.consume()
-                        val fraction = (change.position.y / railHeightPx.toFloat()).coerceIn(0f, 0.999f)
-                        val idx = (fraction * sections.size).toInt().coerceIn(0, sections.lastIndex)
-                        if (idx != lastSelectedIdx) {
-                            lastSelectedIdx = idx
-                            val section = sections[idx]
-                            activeSection = section
-                            haptics.segmentTick()
-                            onSectionSelected(section)
-                        }
-                    }
-                },
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
-                sections.forEach { section ->
-                    val isActive = activeSection == section
-                    Box(
-                        modifier = Modifier
-                            .clickable {
+                            if (idx != lastSelectedIdx) {
+                                lastSelectedIdx = idx
+                                val section = sections[idx]
+                                activeSection = section
                                 haptics.segmentTick()
                                 onSectionSelected(section)
                             }
-                            .padding(horizontal = 1.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = section.railLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                lineHeight = 12.sp,
-                            ),
-                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            color = if (isActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        }
+                    },
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    sections.forEach { section ->
+                        val isActive = activeSection == section
+                        Box(
+                            modifier = Modifier
+                                .clickable {
+                                    haptics.segmentTick()
+                                    onSectionSelected(section)
+                                }
+                                .padding(horizontal = 1.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = section.railLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                ),
+                                fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (isActive) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }
@@ -430,32 +440,35 @@ internal fun VaultEntriesListBody(
         modifier = modifier
             .fillMaxSize()
             .vetraGlassScrollSource(glassState),
-        verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         leadingItems()
 
         if (emptyStateContent != null) {
             item(key = "vault_empty_state") {
-                Box(modifier = Modifier.padding(top = 8.dp)) {
+                Box(modifier = Modifier.padding(top = 4.dp)) {
                     emptyStateContent()
                 }
             }
         } else if (groupMode == VaultGroupMode.BY_KIND) {
-            groupedSections.forEach { (kind, groupEntries) ->
+            groupedSections.forEachIndexed { sectionIdx, (kind, groupEntries) ->
                 item(key = "hdr_${kind.name}") {
                     Text(
                         text = stringResource(entryKindLabelRes(kind)),
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(
+                            top = if (sectionIdx == 0) 4.dp else 16.dp,
+                            bottom = 6.dp,
+                            start = 4.dp,
+                        ),
                     )
                 }
-                itemsIndexed(groupEntries, key = { _, item -> item.uuid }) { _, entry ->
-                    // Standalone card corners for independent entries (§2.2)
+                itemsIndexed(groupEntries, key = { _, item -> item.uuid }) { idx, entry ->
                     VaultEntryRowItem(
                         entry = entry,
-                        index = 0,
-                        totalCount = 1,
+                        index = idx,
+                        totalCount = groupEntries.size,
                         state = state,
                         density = listDensity,
                         isScreenRecordingActive = isScreenRecordingActive,
@@ -466,18 +479,21 @@ internal fun VaultEntriesListBody(
                         onRequestPermanentDelete = onRequestPermanentDelete,
                         onCopySensitive = onCopySensitive,
                         onCopiedSnackbar = onCopiedSnackbar,
+                        showBottomDivider = idx < groupEntries.lastIndex,
                     )
                 }
             }
         } else {
-            smartStackedSlots.forEach { slot ->
+            val totalSlots = smartStackedSlots.size
+            smartStackedSlots.forEachIndexed { slotIdx, slot ->
+                val isFirstSlot = slotIdx == 0
+                val isLastSlot = slotIdx == smartStackedSlots.lastIndex
                 when (slot) {
                     is VaultListSlot.Single -> item(key = slot.entry.uuid) {
-                        // Standalone card corners for independent entries (§2.2)
                         VaultEntryRowItem(
                             entry = slot.entry,
-                            index = 0,
-                            totalCount = 1,
+                            index = slotIdx,
+                            totalCount = totalSlots,
                             state = state,
                             density = listDensity,
                             isScreenRecordingActive = isScreenRecordingActive,
@@ -488,12 +504,11 @@ internal fun VaultEntriesListBody(
                             onRequestPermanentDelete = onRequestPermanentDelete,
                             onCopySensitive = onCopySensitive,
                             onCopiedSnackbar = onCopiedSnackbar,
+                            showBottomDivider = !isLastSlot,
                             cardModifier = if (reducedMotion) Modifier else Modifier.animateItem(placementSpec = VetraMotionTokens.bouncySpring()),
                         )
                     }
                     is VaultListSlot.DomainStack -> {
-                        // Render expanded same-domain stack as a single connected-card group (2dp seams, First/Middle/Last);
-                        // collapsed stack uses standalone Single corners with 12dp list gap (§2.2).
                         item(key = "stack_${slot.domain}") {
                             val itemAnimModifier = if (reducedMotion) {
                                 Modifier
@@ -503,20 +518,29 @@ internal fun VaultEntriesListBody(
                             if (slot.isExpanded) {
                                 Column(
                                     modifier = itemAnimModifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+                                    verticalArrangement = Arrangement.spacedBy(0.dp),
                                 ) {
+                                    val headerPosition = if (isFirstSlot) {
+                                        ConnectedCardPosition.First
+                                    } else {
+                                        ConnectedCardPosition.Middle
+                                    }
                                     VaultDomainStackHeaderCard(
                                         domain = slot.domain,
                                         entries = slot.entries,
                                         isExpanded = true,
-                                        position = ConnectedCardPosition.First,
+                                        position = headerPosition,
+                                        showBottomDivider = true,
                                         onToggleExpand = { onToggleDomainExpand(slot.domain) },
                                     )
                                     slot.entries.forEachIndexed { childIdx, childEntry ->
+                                        val isLastChild = childIdx == slot.entries.lastIndex
+                                        val rowIdx = if (isLastChild && isLastSlot) 1 else 1
+                                        val rowCount = if (isLastChild && isLastSlot) 2 else 3
                                         VaultEntryRowItem(
                                             entry = childEntry,
-                                            index = childIdx + 1,
-                                            totalCount = slot.entries.size + 1,
+                                            index = rowIdx,
+                                            totalCount = rowCount,
                                             state = state,
                                             density = listDensity,
                                             isScreenRecordingActive = isScreenRecordingActive,
@@ -527,15 +551,21 @@ internal fun VaultEntriesListBody(
                                             onRequestPermanentDelete = onRequestPermanentDelete,
                                             onCopySensitive = onCopySensitive,
                                             onCopiedSnackbar = onCopiedSnackbar,
+                                            showBottomDivider = !(isLastChild && isLastSlot),
                                         )
                                     }
                                 }
                             } else {
+                                val collapsedPosition = ConnectedCardPosition.fromIndex(
+                                    index = slotIdx,
+                                    count = totalSlots,
+                                )
                                 VaultDomainStackHeaderCard(
                                     domain = slot.domain,
                                     entries = slot.entries,
                                     isExpanded = false,
-                                    position = ConnectedCardPosition.Single,
+                                    position = collapsedPosition,
+                                    showBottomDivider = !isLastSlot,
                                     onToggleExpand = { onToggleDomainExpand(slot.domain) },
                                     modifier = itemAnimModifier,
                                 )
@@ -563,6 +593,7 @@ internal fun VaultEntryRowItem(
     onRequestPermanentDelete: (EntrySummary) -> Unit,
     onCopySensitive: (label: String, secret: String) -> Unit,
     onCopiedSnackbar: () -> Unit,
+    showBottomDivider: Boolean = index < totalCount - 1,
     cardModifier: Modifier = Modifier,
 ) {
     val haptics = rememberVetraHaptics()
@@ -611,6 +642,7 @@ internal fun VaultEntryRowItem(
             else onEvent(VaultListEvent.SwipeTrashEntry(entry.uuid, resolvedTitle))
         },
         onRestoreClick = { onEvent(VaultListEvent.RestoreEntry(entry.uuid)) },
+        showBottomDivider = showBottomDivider,
         cardModifier = cardModifier,
     )
 }
@@ -623,147 +655,182 @@ internal fun extractEntryDomain(entry: EntrySummary): String {
         ?: entry.title
 }
 
+/**
+ * Single crisp horizontal control row (1Password 8 spec):
+ * `All (N)` / flat tonal [VetraFilterPill]s + inline Tag dropdown + `Sort ▾`.
+ * Never spawns a 2nd chip row above the fold.
+ */
 @Composable
 internal fun VaultFilterChipsSection(
     state: VaultListUiState,
+    totalCount: Int = state.entries.size,
     walletFilterActive: Boolean = false,
     walletSubFilter: VaultWalletSubFilter = VaultWalletSubFilter.ALL_WALLET,
     onWalletFilterChanged: (Boolean) -> Unit = {},
     onWalletSubFilterChanged: (VaultWalletSubFilter) -> Unit = {},
+    onOpenSortSheet: (() -> Unit)? = null,
     onEvent: (VaultListEvent) -> Unit,
 ) {
     val haptics = rememberVetraHaptics()
-    Column(
+    var showTagMenu by remember { mutableStateOf(false) }
+    var showWalletMenu by remember { mutableStateOf(false) }
+    val allSelected = !state.favoritesOnly && state.selectedKind == null && !walletFilterActive && state.selectedTag == null
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        VetraFilterPill(
+            label = if (totalCount > 0) "${stringResource(R.string.vault_filter_all)} ($totalCount)" else stringResource(R.string.vault_filter_all),
+            selected = allSelected,
+            onClick = {
+                haptics.segmentTick()
+                onWalletFilterChanged(false)
+                if (state.favoritesOnly) onEvent(VaultListEvent.ToggleFavoritesOnly(false))
+                if (state.selectedKind != null) onEvent(VaultListEvent.SelectKind(null))
+                if (state.selectedTag != null) onEvent(VaultListEvent.SelectTag(null))
+            },
+        )
+        VetraFilterPill(
+            label = stringResource(R.string.vault_filter_favorites),
+            selected = state.favoritesOnly,
+            onClick = { haptics.segmentTick(); onEvent(VaultListEvent.ToggleFavoritesOnly(!state.favoritesOnly)) },
+        )
+        VetraFilterPill(
+            label = stringResource(R.string.vault_kind_login),
+            selected = !walletFilterActive && state.selectedKind == EntryKind.Login,
+            onClick = {
+                haptics.segmentTick()
+                onWalletFilterChanged(false)
+                onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.Login) null else EntryKind.Login))
+            },
+        )
+        Box {
+            val walletLabel = when {
+                !walletFilterActive -> stringResource(R.string.vault_filter_wallet)
+                walletSubFilter == VaultWalletSubFilter.BANK_CARD -> "${stringResource(R.string.vault_kind_card)} ▾"
+                walletSubFilter == VaultWalletSubFilter.IDENTITY_DOC -> "${stringResource(R.string.vault_kind_identity)} ▾"
+                else -> "${stringResource(R.string.vault_filter_wallet)} ▾"
+            }
             VetraFilterPill(
-                label = stringResource(R.string.vault_filter_all),
-                selected = !state.favoritesOnly && state.selectedKind == null && !walletFilterActive,
-                onClick = {
-                    haptics.segmentTick()
-                    onWalletFilterChanged(false)
-                    if (state.favoritesOnly) onEvent(VaultListEvent.ToggleFavoritesOnly(false))
-                    if (state.selectedKind != null) onEvent(VaultListEvent.SelectKind(null))
-                },
-            )
-            VetraFilterPill(
-                label = stringResource(R.string.vault_filter_favorites),
-                selected = state.favoritesOnly,
-                onClick = { haptics.segmentTick(); onEvent(VaultListEvent.ToggleFavoritesOnly(!state.favoritesOnly)) },
-            )
-            VetraFilterPill(
-                label = stringResource(R.string.vault_kind_login),
-                selected = !walletFilterActive && state.selectedKind == EntryKind.Login,
-                onClick = {
-                    haptics.segmentTick()
-                    onWalletFilterChanged(false)
-                    onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.Login) null else EntryKind.Login))
-                },
-            )
-            VetraFilterPill(
-                label = stringResource(R.string.vault_filter_wallet),
+                label = walletLabel,
                 selected = walletFilterActive,
                 onClick = {
                     haptics.segmentTick()
-                    val nextWallet = !walletFilterActive
-                    onWalletFilterChanged(nextWallet)
-                    if (nextWallet) {
+                    if (!walletFilterActive) {
+                        onWalletFilterChanged(true)
                         onWalletSubFilterChanged(VaultWalletSubFilter.ALL_WALLET)
                         onEvent(VaultListEvent.SelectKind(null))
+                    } else {
+                        showWalletMenu = true
                     }
                 },
             )
-            VetraFilterPill(
-                label = stringResource(R.string.vault_kind_note),
-                selected = !walletFilterActive && state.selectedKind == EntryKind.SecureNote,
-                onClick = {
-                    haptics.segmentTick()
-                    onWalletFilterChanged(false)
-                    onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.SecureNote) null else EntryKind.SecureNote))
-                },
-            )
-            VetraFilterPill(
-                label = stringResource(R.string.vault_kind_passkey),
-                selected = !walletFilterActive && state.selectedKind == EntryKind.Passkey,
-                onClick = {
-                    haptics.segmentTick()
-                    onWalletFilterChanged(false)
-                    onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.Passkey) null else EntryKind.Passkey))
-                },
-            )
-        }
-
-        if (walletFilterActive) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            DropdownMenu(
+                expanded = showWalletMenu,
+                onDismissRequest = { showWalletMenu = false },
             ) {
-                VetraFilterPill(
-                    label = stringResource(R.string.vault_kind_card),
-                    selected = walletSubFilter == VaultWalletSubFilter.BANK_CARD,
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.vault_filter_wallet)) },
                     onClick = {
                         haptics.segmentTick()
-                        onWalletSubFilterChanged(
-                            if (walletSubFilter == VaultWalletSubFilter.BANK_CARD) {
-                                VaultWalletSubFilter.ALL_WALLET
-                            } else {
-                                VaultWalletSubFilter.BANK_CARD
-                            },
-                        )
+                        onWalletSubFilterChanged(VaultWalletSubFilter.ALL_WALLET)
+                        showWalletMenu = false
                     },
                 )
-                VetraFilterPill(
-                    label = stringResource(R.string.vault_kind_identity),
-                    selected = walletSubFilter == VaultWalletSubFilter.IDENTITY_DOC,
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.vault_kind_card)) },
                     onClick = {
                         haptics.segmentTick()
-                        onWalletSubFilterChanged(
-                            if (walletSubFilter == VaultWalletSubFilter.IDENTITY_DOC) {
-                                VaultWalletSubFilter.ALL_WALLET
-                            } else {
-                                VaultWalletSubFilter.IDENTITY_DOC
-                            },
-                        )
+                        onWalletSubFilterChanged(VaultWalletSubFilter.BANK_CARD)
+                        showWalletMenu = false
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.vault_kind_identity)) },
+                    onClick = {
+                        haptics.segmentTick()
+                        onWalletSubFilterChanged(VaultWalletSubFilter.IDENTITY_DOC)
+                        showWalletMenu = false
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.vault_filter_all)) },
+                    onClick = {
+                        haptics.segmentTick()
+                        onWalletFilterChanged(false)
+                        showWalletMenu = false
                     },
                 )
             }
         }
-
+        VetraFilterPill(
+            label = stringResource(R.string.vault_kind_note),
+            selected = !walletFilterActive && state.selectedKind == EntryKind.SecureNote,
+            onClick = {
+                haptics.segmentTick()
+                onWalletFilterChanged(false)
+                onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.SecureNote) null else EntryKind.SecureNote))
+            },
+        )
+        VetraFilterPill(
+            label = stringResource(R.string.vault_kind_passkey),
+            selected = !walletFilterActive && state.selectedKind == EntryKind.Passkey,
+            onClick = {
+                haptics.segmentTick()
+                onWalletFilterChanged(false)
+                onEvent(VaultListEvent.SelectKind(if (state.selectedKind == EntryKind.Passkey) null else EntryKind.Passkey))
+            },
+        )
         if (state.availableTags.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            Box {
                 VetraFilterPill(
-                    label = stringResource(R.string.vault_tag_all),
-                    selected = state.selectedTag == null,
+                    label = state.selectedTag?.let { "#$it ▾" } ?: "${stringResource(R.string.vault_tag_all)} ▾",
+                    selected = state.selectedTag != null,
                     leadingIcon = VetraExtraIcons.Tag,
-                    onClick = { haptics.segmentTick(); onEvent(VaultListEvent.SelectTag(null)) },
+                    onClick = {
+                        haptics.segmentTick()
+                        showTagMenu = true
+                    },
                 )
-                state.availableTags.forEach { tag ->
-                    VetraFilterPill(
-                        label = "#$tag",
-                        selected = state.selectedTag.equals(tag, ignoreCase = true),
+                DropdownMenu(
+                    expanded = showTagMenu,
+                    onDismissRequest = { showTagMenu = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.vault_tag_all)) },
                         onClick = {
                             haptics.segmentTick()
-                            onEvent(VaultListEvent.SelectTag(if (state.selectedTag == tag) null else tag))
+                            onEvent(VaultListEvent.SelectTag(null))
+                            showTagMenu = false
                         },
                     )
+                    state.availableTags.forEach { tag ->
+                        DropdownMenuItem(
+                            text = { Text("#$tag") },
+                            onClick = {
+                                haptics.segmentTick()
+                                onEvent(VaultListEvent.SelectTag(if (state.selectedTag == tag) null else tag))
+                                showTagMenu = false
+                            },
+                        )
+                    }
                 }
             }
+        }
+        if (onOpenSortSheet != null) {
+            VetraFilterPill(
+                label = "${stringResource(R.string.vault_sort_button)} ▾",
+                selected = false,
+                leadingIcon = VetraExtraIcons.Sort,
+                onClick = {
+                    haptics.segmentTick()
+                    onOpenSortSheet()
+                },
+            )
         }
     }
 }

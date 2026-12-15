@@ -73,11 +73,11 @@ internal fun VaultKdbx3UpgradeBanner(
 ) {
     val visualPolicy = LocalVetraVisualPolicy.current
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(VetraM3eTokens.CardCornerRadius),
         color = MaterialTheme.colorScheme.tertiaryContainer,
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         border = visualPolicy.cardBorderStroke(MaterialTheme.colorScheme),
-        shadowElevation = VetraM3eTokens.listCardShadowElevation(),
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -324,11 +324,11 @@ internal fun VaultEntryOtpBadge(
     val isWarning = otpSnapshot.remainingSec <= 5
     val extended = LocalVetraExtendedColors.current
     val containerColor = if (isWarning) {
-        extended.otpWarning.copy(alpha = 0.16f)
+        extended.otpWarning.copy(alpha = 0.14f)
     } else {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+        MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    val contentColor = if (isWarning) extended.otpWarning else MaterialTheme.colorScheme.onPrimaryContainer
+    val contentColor = if (isWarning) extended.otpWarning else MaterialTheme.colorScheme.onSurface
     val formattedOtp = remember(otpSnapshot.code, isScreenRecordingActive) {
         if (isScreenRecordingActive) "••••••" else formatOtpCode(otpSnapshot.code)
     }
@@ -348,6 +348,8 @@ internal fun VaultEntryOtpBadge(
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = containerColor,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -367,6 +369,7 @@ internal fun VaultEntryOtpBadge(
                         color = contentColor,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Visible,
                     )
                 }
             }

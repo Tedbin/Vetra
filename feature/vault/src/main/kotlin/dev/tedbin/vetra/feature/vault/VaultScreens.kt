@@ -199,10 +199,6 @@ fun VaultListScreen(
         )
     }
     val showFastScrollOverlay = sortedEntries.isNotEmpty() && fastScrollSections.size >= 2
-    val listEndPadding = maxOf(
-        VetraM3eTokens.ListHorizontalPadding,
-        resolveVaultListEndPaddingDp(if (showFastScrollOverlay) fastScrollSections.size else 0).dp,
-    )
 
     var prevIndex by remember { mutableIntStateOf(0) }
     var prevOffset by remember { mutableIntStateOf(0) }
@@ -248,7 +244,7 @@ fun VaultListScreen(
                     glassState = glassState,
                     contentPadding = PaddingValues(
                         start = VetraM3eTokens.ListHorizontalPadding,
-                        end = listEndPadding,
+                        end = VetraM3eTokens.ListHorizontalPadding,
                         top = measuredTopBarHeightDp + 8.dp,
                         bottom = effectiveBottomClearance + 24.dp,
                     ),
@@ -274,40 +270,50 @@ fun VaultListScreen(
                     leadingItems = {
                         if (isScreenRecordingActive) {
                             item(key = "screen_recording_banner") {
-                                VetraScreenRecordingBanner(
-                                    visible = true,
-                                    message = stringResource(R.string.detail_screen_recording_warning),
-                                )
+                                Box(modifier = Modifier.padding(bottom = 10.dp)) {
+                                    VetraScreenRecordingBanner(
+                                        visible = true,
+                                        message = stringResource(R.string.detail_screen_recording_warning),
+                                    )
+                                }
                             }
                         }
                         if (showKdbx3Banner) {
                             item(key = "kdbx3_upgrade_banner") {
-                                VaultKdbx3UpgradeBanner(
-                                    onUpgradeClick = onUpgradeKdbx3Click,
+                                Box(modifier = Modifier.padding(bottom = 10.dp)) {
+                                    VaultKdbx3UpgradeBanner(
+                                        onUpgradeClick = onUpgradeKdbx3Click,
+                                    )
+                                }
+                            }
+                        }
+                        // Single crisp horizontal control row inside LazyColumn so it scrolls away cleanly.
+                        item(key = "vault_filter_chips") {
+                            Box(modifier = Modifier.padding(bottom = 10.dp)) {
+                                VaultFilterChipsSection(
+                                    state = state,
+                                    totalCount = sortedEntries.size,
+                                    walletFilterActive = walletFilterActive,
+                                    walletSubFilter = walletSubFilter,
+                                    onWalletFilterChanged = { active ->
+                                        walletFilterActive = active
+                                        if (!active) walletSubFilter = VaultWalletSubFilter.ALL_WALLET
+                                    },
+                                    onWalletSubFilterChanged = { walletSubFilter = it },
+                                    onOpenSortSheet = { showSortSheet = true },
+                                    onEvent = onEvent,
                                 )
                             }
                         }
-                        // Viewport protection (UI_DESIGN_SPEC §2.3): filter & tag chips live inside LazyColumn so they scroll away naturally.
-                        item(key = "vault_filter_chips") {
-                            VaultFilterChipsSection(
-                                state = state,
-                                walletFilterActive = walletFilterActive,
-                                walletSubFilter = walletSubFilter,
-                                onWalletFilterChanged = { active ->
-                                    walletFilterActive = active
-                                    if (!active) walletSubFilter = VaultWalletSubFilter.ALL_WALLET
-                                },
-                                onWalletSubFilterChanged = { walletSubFilter = it },
-                                onEvent = onEvent,
-                            )
-                        }
                         if (showEmptyBinButton) {
                             item(key = "empty_recycle_bin_action") {
-                                OutlinedButton(
-                                    enabled = !state.isBusy,
-                                    onClick = { showEmptyBinDialog = true },
-                                ) {
-                                    Text(stringResource(R.string.vault_empty_recycle_bin))
+                                Box(modifier = Modifier.padding(bottom = 10.dp)) {
+                                    OutlinedButton(
+                                        enabled = !state.isBusy,
+                                        onClick = { showEmptyBinDialog = true },
+                                    ) {
+                                        Text(stringResource(R.string.vault_empty_recycle_bin))
+                                    }
                                 }
                             }
                         }
@@ -317,6 +323,7 @@ fun VaultListScreen(
                                     text = msg,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(bottom = 8.dp),
                                 )
                             }
                         }
@@ -326,6 +333,7 @@ fun VaultListScreen(
                                     text = err,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(bottom = 8.dp),
                                 )
                             }
                         }
@@ -361,10 +369,11 @@ fun VaultListScreen(
             }
         }
 
-        // Sleek floating overlay fast-scroll section index tucked at trailing edge
+        // Sleek floating A–Z rail visible ONLY while actively scrolling or dragging (0f alpha at rest).
         if (showFastScrollOverlay) {
             VaultFloatingSectionIndexOverlay(
                 sections = fastScrollSections,
+                isScrolling = listState.isScrollInProgress,
                 onSectionSelected = { section ->
                     coroutineScope.launch {
                         listState.scrollToItem(section.targetLazyIndex)
@@ -476,6 +485,9 @@ fun VaultListScreen(
             sortOrder = sortOrder,
             groupMode = groupMode,
             density = listDensity,
+            availableTags = state.availableTags,
+            selectedTag = state.selectedTag,
+            onSelectTag = { onEvent(VaultListEvent.SelectTag(it)) },
             onSelectSortOrder = { sortOrder = it; onSortOrderChanged(it) },
             onSelectGroupMode = { groupMode = it; onGroupModeChanged(it) },
             onSelectDensity = { listDensity = it; onListDensityChanged(it) },

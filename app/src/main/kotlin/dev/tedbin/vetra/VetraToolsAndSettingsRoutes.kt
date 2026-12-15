@@ -318,6 +318,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onDockTabIdsChanged = m5Callbacks.onDockTabIdsChanged,
             onOpenPermissionDiagnostics = { backStack.add(PermissionDiagnosticsKey) },
             onOpenRecycleBin = { backStack.add(RecycleBinKey) },
+            onOpenSecurityCenter = { backStack.add(SecurityCenterKey) },
+            onOpenHardwareKeys = { backStack.add(PasskeyManagerKey) },
             onImmediateFlushChanged = m5Callbacks.onImmediateFlushChanged,
             onRerunOnboarding = { backStack.add(OnboardingKey) },
             onRunArgon2Benchmark = { mem, par, target ->

@@ -135,9 +135,9 @@ private fun AuthFabMenuItem(
         Surface(
             onClick = onClick,
             shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = VetraM3eTokens.listCardContainerColor(),
             border = VetraM3eTokens.cardBorderStroke(),
-            shadowElevation = VetraM3eTokens.listCardShadowElevation(),
+            shadowElevation = 0.dp,
             modifier = Modifier.heightIn(min = 48.dp),
         ) {
             Row(

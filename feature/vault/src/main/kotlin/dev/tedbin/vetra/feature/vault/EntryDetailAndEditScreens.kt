@@ -61,6 +61,7 @@ fun EntryDetailScreen(
     val context = LocalContext.current
     val haptics = rememberVetraHaptics()
     val snackbarHostState = remember { SnackbarHostState() }
+    val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val detail = state.detail
     var showMoveGroupDialog by remember { mutableStateOf(false) }
@@ -78,7 +79,6 @@ fun EntryDetailScreen(
     val undoLabel = stringResource(R.string.delete_undo_action)
     val trashedMsg = stringResource(R.string.delete_trashed_snackbar, detail?.summary?.title.orEmpty())
     val canMoveGroup = remember(state.groups) { state.groups.count { !it.isRecycleBin } > 1 }
-    val showBottomActionBar = detail != null && !state.isReadOnlyLegacyKdbx3 && !state.isInRecycleBin
     val bottomDockHeight = LocalVetraBottomDockHeight.current
 
     fun triggerCopyWithFeedback(label: String, value: String) {
@@ -100,6 +100,27 @@ fun EntryDetailScreen(
             onEvent(EntryDetailEvent.QuickCopyPassword(::triggerCopyWithFeedback))
         }
     }
+
+    val topBarQrAction: (() -> Unit)? = when {
+        isScreenRecordingActive || detail == null -> null
+        state.otpSnapshot != null -> {
+            {
+                onEvent(
+                    EntryDetailEvent.QuickLoadTotpUri { uri ->
+                        activeQrPayload = DetailQrPayload("TOTP", uri, DetailCodeFormat.QrCode)
+                    },
+                )
+            }
+        }
+        !state.revealedPassword.isNullOrEmpty() -> {
+            { activeQrPayload = DetailQrPayload("Password", state.revealedPassword) }
+        }
+        else -> null
+    }
+
+    val topBarHistoryAction: (() -> Unit)? = if (detail != null && detail.historyTimestampsEpochSec.isNotEmpty()) {
+        { scope.launch { scrollState.animateScrollTo(scrollState.maxValue) } }
+    } else null
 
     LaunchedEffect(isScreenRecordingActive) {
         if (isScreenRecordingActive) {
@@ -143,6 +164,8 @@ fun EntryDetailScreen(
                             onEvent(EntryDetailEvent.TrashWithUndo)
                         }
                     },
+                    onShareQrClick = topBarQrAction,
+                    onHistoryClick = topBarHistoryAction,
                 )
                 VetraScreenRecordingBanner(
                     visible = isScreenRecordingActive,
@@ -150,32 +173,10 @@ fun EntryDetailScreen(
                 )
             }
         },
-        bottomBar = {
-            if (showBottomActionBar && detail != null) {
-                val kind = detail.summary.kind
-                val copyPasswordLabel = stringResource(R.string.detail_copy_password_blind)
-                val copyNotesLabel = stringResource(R.string.detail_copy)
-                val (primaryCopyLabel, onPrimaryCopy) = when {
-                    kind == EntryKind.SecureNote && detail.notes.isNotBlank() ->
-                        copyNotesLabel to { triggerCopyWithFeedback("Notes", detail.notes) }
-                    kind == EntryKind.TotpOnly && state.otpSnapshot != null && !isScreenRecordingActive ->
-                        copyNotesLabel to { state.otpSnapshot?.let { triggerCopyWithFeedback("TOTP", it.code) }; Unit }
-                    kind != EntryKind.BankCard && kind != EntryKind.IdentityDoc && kind != EntryKind.SecureNote ->
-                        copyPasswordLabel to { triggerPasswordCopy() }
-                    else -> null to null
-                }
-                EntryDetailBottomActionBar(
-                    enabled = !state.isBusy,
-                    primaryCopyLabel = primaryCopyLabel,
-                    onPrimaryCopyClick = onPrimaryCopy,
-                    onEditClick = { onEditClick(detail.summary.uuid) },
-                )
-            }
-        },
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = if (showBottomActionBar) Modifier else Modifier.navigationBarsPadding(),
+                modifier = Modifier.navigationBarsPadding(),
             )
         },
     ) { innerPadding ->
@@ -204,7 +205,7 @@ fun EntryDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.SectionVerticalSpacing),
         ) {
@@ -265,9 +266,10 @@ fun EntryDetailScreen(
             val urls = remember(detail.summary.urls, detail.customFields) {
                 collectEntryDetailUrls(detail.summary.urls, detail.customFields)
             }
-            val mergesHttpUrlsIntoCredentials = kind != EntryKind.BankCard &&
+            val mergesCoreCredentials = kind != EntryKind.BankCard &&
                 kind != EntryKind.IdentityDoc &&
                 kind != EntryKind.SecureNote
+            val mergesTotpIntoCredentials = mergesCoreCredentials && kind != EntryKind.TotpOnly
             val (facetUrls, httpUrls) = remember(urls) {
                 urls.partition { EntryFacetAppResolver.isFacetUri(it) }
             }
@@ -305,28 +307,20 @@ fun EntryDetailScreen(
                                     },
                                 )
                             }
-                            EntryKind.SecureNote -> Unit
+                            EntryKind.SecureNote, EntryKind.TotpOnly -> Unit
                             else -> EntryDetailCredentialsGroup(
                                 username = detail.username,
                                 revealedPassword = state.revealedPassword,
                                 passwordStrengthTier = state.passwordStrengthTier,
                                 inlineUrls = httpUrls,
+                                otpSnapshot = if (mergesTotpIntoCredentials) state.otpSnapshot else null,
+                                nextOtpSnapshot = if (mergesTotpIntoCredentials) state.nextOtpSnapshot else null,
                                 isScreenRecordingActive = isScreenRecordingActive,
                                 onToggleRevealPassword = { onEvent(EntryDetailEvent.ToggleRevealPassword) },
                                 onCopyUsername = { triggerCopyWithFeedback("Username", detail.username) },
                                 onCopyPassword = ::triggerPasswordCopy,
                                 onCopyUrl = { url -> triggerCopyWithFeedback("URL", url) },
-                                onShowQr = { activeQrPayload = it },
-                            )
-                        }
-                    }
-
-                    EntryDetailBlockId.TOTP -> {
-                        state.otpSnapshot?.let { otp ->
-                            EntryDetailTotpCard(
-                                otp = otp,
-                                nextOtp = state.nextOtpSnapshot,
-                                isScreenRecordingActive = isScreenRecordingActive,
+                                onCopyTotp = { code -> triggerCopyWithFeedback("TOTP", code) },
                                 onShowTotpQr = {
                                     onEvent(
                                         EntryDetailEvent.QuickLoadTotpUri { uri ->
@@ -334,13 +328,33 @@ fun EntryDetailScreen(
                                         },
                                     )
                                 },
-                                onCopyTotp = { code -> triggerCopyWithFeedback("TOTP", code) },
+                                onShowQr = { activeQrPayload = it },
                             )
                         }
                     }
 
+                    EntryDetailBlockId.TOTP -> {
+                        if (!mergesTotpIntoCredentials) {
+                            state.otpSnapshot?.let { otp ->
+                                EntryDetailTotpCard(
+                                    otp = otp,
+                                    nextOtp = state.nextOtpSnapshot,
+                                    isScreenRecordingActive = isScreenRecordingActive,
+                                    onShowTotpQr = {
+                                        onEvent(
+                                            EntryDetailEvent.QuickLoadTotpUri { uri ->
+                                                activeQrPayload = DetailQrPayload("TOTP", uri, DetailCodeFormat.QrCode)
+                                            },
+                                        )
+                                    },
+                                    onCopyTotp = { code -> triggerCopyWithFeedback("TOTP", code) },
+                                )
+                            }
+                        }
+                    }
+
                     EntryDetailBlockId.URLS -> {
-                        val remainingUrls = if (mergesHttpUrlsIntoCredentials) facetUrls else urls
+                        val remainingUrls = if (mergesCoreCredentials && kind != EntryKind.TotpOnly) facetUrls else urls
                         EntryDetailUrlsCard(
                             urls = remainingUrls,
                             onCopyUrl = { url -> triggerCopyWithFeedback("URL", url) },
@@ -427,12 +441,7 @@ fun EntryDetailScreen(
                 groupName = groupName,
                 onCopyUuid = { uuid -> triggerCopyWithFeedback("UUID", uuid) },
             )
-            val bottomSpacerModifier = if (showBottomActionBar) {
-                Modifier.height(24.dp + bottomDockHeight)
-            } else {
-                Modifier.navigationBarsPadding().height(24.dp + bottomDockHeight)
-            }
-            Spacer(modifier = bottomSpacerModifier)
+            Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp + bottomDockHeight))
         }
     }
 

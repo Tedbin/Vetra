@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraAvatarTokens
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
@@ -152,8 +151,8 @@ internal fun AuthenticatorPasskeySection(
                             title = item.entryTitle.ifBlank { item.rpId },
                             urls = listOf("https://${item.rpId}"),
                             fallbackIcon = VetraIcons.Key,
-                            size = VetraAvatarTokens.ListRowSize,
-                            cornerRadius = VetraAvatarTokens.ListRowCornerRadius,
+                            size = 34.dp,
+                            cornerRadius = 9.dp,
                         )
                         Column(
                             modifier = Modifier.weight(1f),

@@ -1,13 +1,17 @@
 package dev.tedbin.vetra.feature.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -26,15 +30,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraIconBadge
-import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.session.HardwareKeystoreTier
 
 /**
- * Compact biometric unlock settings row with hardware keystore badge (`StrongBox`/`TEE`) and
- * right-aligned toggle. Tapping the row opens a `VetraSheet` for re-enrollment or disabling.
+ * Compact 1Password 8 uniform-height biometric unlock settings row rendered inside a
+ * [dev.tedbin.vetra.core.designsystem.VetraGroupedSection], preserving the StrongBox/TEE
+ * hardware keystore badge and right-aligned toggle. Tapping opens a [VetraSheet] for
+ * re-enrollment or disabling.
  */
 @Composable
 internal fun SettingsBiometricCompactRow(
@@ -47,7 +52,7 @@ internal fun SettingsBiometricCompactRow(
     val ext = LocalVetraExtendedColors.current
     val canTapEnroll = !state.isBusy && state.biometricHardwareAvailable
     val hasHwKeystore = state.hardwareKeystoreTier != HardwareKeystoreTier.UNAVAILABLE
-    val tierColor = if (hasHwKeystore) ext.hardwareBadgeContainer else cs.surfaceVariant
+    val tierColor = if (hasHwKeystore) ext.hardwareBadgeContainer else cs.surfaceContainerHigh
     val tierContentColor = if (hasHwKeystore) ext.hardwareBadgeContent else cs.onSurfaceVariant
     val tierLabel = when (state.hardwareKeystoreTier) {
         HardwareKeystoreTier.STRONG_BOX -> stringResource(R.string.settings_biometric_tier_strongbox)
@@ -61,53 +66,66 @@ internal fun SettingsBiometricCompactRow(
         else -> stringResource(R.string.settings_biometric_not_enrolled)
     }
 
-    VetraSegmentedCard(index = 0, count = 4, onClick = { showManageSheet = true }) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable { showManageSheet = true }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = VetraActionIcons.Fingerprint,
+            contentDescription = null,
+            tint = cs.onSurfaceVariant,
+            modifier = Modifier.size(VetraIconSize.Action),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            VetraIconBadge(icon = VetraActionIcons.Fingerprint)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_biometric_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    VetraStatusPill(
-                        text = tierLabel,
-                        containerColor = tierColor,
-                        contentColor = tierContentColor,
-                    )
-                }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
-                    text = statusSummary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
+                    text = stringResource(R.string.settings_biometric_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = cs.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                VetraStatusPill(
+                    text = tierLabel,
+                    containerColor = tierColor,
+                    contentColor = tierContentColor,
                 )
             }
-            Switch(
-                checked = state.hasBiometricEnrolled,
-                enabled = !state.isBusy && (state.hasBiometricEnrolled || state.biometricHardwareAvailable),
-                onCheckedChange = { checked ->
-                    if (checked) onEnrollBiometric() else onDisableBiometric()
-                },
+            Text(
+                text = statusSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+        Switch(
+            checked = state.hasBiometricEnrolled,
+            enabled = !state.isBusy && (state.hasBiometricEnrolled || state.biometricHardwareAvailable),
+            onCheckedChange = { checked ->
+                if (checked) onEnrollBiometric() else onDisableBiometric()
+            },
+        )
     }
 
     if (showManageSheet) {
         VetraSheet(onDismissRequest = { showManageSheet = false }) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
@@ -118,7 +136,9 @@ internal fun SettingsBiometricCompactRow(
                     Text(
                         text = stringResource(R.string.settings_biometric_title),
                         style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f).semantics { heading() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { heading() },
                     )
                     VetraStatusPill(
                         text = tierLabel,

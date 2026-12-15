@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraGlassCard
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
@@ -63,7 +64,7 @@ enum class VaultListDensity {
 }
 
 /**
- * ModalBottomSheet for Vault list sorting, grouping, and density display controls.
+ * ModalBottomSheet for Vault list sorting, grouping, tag filtering, and density display controls.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -75,6 +76,9 @@ internal fun VaultSortSheet(
     onSelectGroupMode: (VaultGroupMode) -> Unit,
     onSelectDensity: (VaultListDensity) -> Unit,
     onDismiss: () -> Unit,
+    availableTags: List<String> = emptyList(),
+    selectedTag: String? = null,
+    onSelectTag: (String?) -> Unit = {},
 ) {
     val haptics = rememberVetraHaptics()
     VetraSheet(onDismissRequest = onDismiss) {
@@ -114,6 +118,37 @@ internal fun VaultSortSheet(
                         },
                         label = { Text(stringResource(labelRes)) },
                     )
+                }
+            }
+
+            if (availableTags.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.vault_tag_all),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    VetraFilterPill(
+                        label = stringResource(R.string.vault_tag_all),
+                        selected = selectedTag == null,
+                        onClick = {
+                            haptics.segmentTick()
+                            onSelectTag(null)
+                        },
+                    )
+                    availableTags.forEach { tag ->
+                        VetraFilterPill(
+                            label = "#$tag",
+                            selected = selectedTag.equals(tag, ignoreCase = true),
+                            onClick = {
+                                haptics.segmentTick()
+                                onSelectTag(if (selectedTag.equals(tag, ignoreCase = true)) null else tag)
+                            },
+                        )
+                    }
                 }
             }
 

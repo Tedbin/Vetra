@@ -50,10 +50,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraGroupedSection
+import dev.tedbin.vetra.core.designsystem.VetraHairlineDivider
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
@@ -105,10 +105,11 @@ internal fun EntryEditAddContentBar(
     onClickAddContent: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = VetraM3eTokens.chromeBorderStroke(),
         tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth().imePadding(),
     ) {
         Row(
@@ -118,7 +119,7 @@ internal fun EntryEditAddContentBar(
             FilledTonalButton(
                 enabled = enabled,
                 onClick = onClickAddContent,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Icon(VetraIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -160,21 +161,36 @@ internal fun EntryEditAddContentSheet(
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
             } else {
-                VetraConnectedCardGroup(horizontalPadding = 0.dp) {
+                VetraGroupedSection {
                     addableBlocks.forEachIndexed { idx, block ->
-                        VetraConnectedCard(index = idx, count = totalCount, onClick = { onSelectBlock(block); onDismiss() }) {
-                            Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text(stringResource(block.labelRes()), style = MaterialTheme.typography.bodyLarge)
-                                Icon(VetraIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                            }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectBlock(block); onDismiss() }
+                                .heightIn(min = 52.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stringResource(block.labelRes()), style = MaterialTheme.typography.bodyLarge)
+                            Icon(VetraIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
+                        if (idx < addableBlocks.lastIndex || onOpenExpiryPicker != null) {
+                            VetraHairlineDivider(startIndent = 16.dp)
                         }
                     }
                     if (onOpenExpiryPicker != null) {
-                        VetraConnectedCard(index = addableBlocks.size, count = totalCount, onClick = { onDismiss(); onOpenExpiryPicker() }) {
-                            Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text(stringResource(R.string.edit_expiry_label), style = MaterialTheme.typography.bodyLarge)
-                                Icon(VetraIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                            }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onDismiss(); onOpenExpiryPicker() }
+                                .heightIn(min = 52.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stringResource(R.string.edit_expiry_label), style = MaterialTheme.typography.bodyLarge)
+                            Icon(VetraIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         }
                     }
                 }

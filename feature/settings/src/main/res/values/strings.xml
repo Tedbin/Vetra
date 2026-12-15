@@ -153,4 +153,5 @@
     <string name="settings_auto_backup_keep_n">Keep %1$d</string>
     <string name="settings_auto_backup_charging_only">Only while charging</string>
     <string name="settings_auto_backup_run_now">Back Up Encrypted Vault Now</string>
+    <string name="settings_hardware_keys">Hardware Keys</string>
 </resources>

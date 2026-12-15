@@ -24,11 +24,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,8 +39,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraConnectedGroupHeader
+import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraGlassOverlayScaffold
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
+import dev.tedbin.vetra.core.designsystem.VetraGroupedSection
+import dev.tedbin.vetra.core.designsystem.VetraHairlineDivider
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
@@ -234,10 +235,10 @@ fun WalletCardsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         WalletCardCategory.entries.forEach { category ->
-                            FilterChip(
+                            VetraFilterPill(
+                                label = stringResource(category.labelRes),
                                 selected = selectedCategory == category,
                                 onClick = { selectedCategory = category },
-                                label = { Text(stringResource(category.labelRes)) },
                             )
                         }
                     }
@@ -286,16 +287,21 @@ fun WalletCardsScreen(
                     }
                     if (identityDocs.isNotEmpty()) {
                         item(key = "wallet_identity_section") {
-                            Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 VetraConnectedGroupHeader(title = stringResource(R.string.wallet_category_identity))
-                                identityDocs.forEachIndexed { index, doc ->
-                                    WalletIdentityDocCard(
-                                        detail = doc,
-                                        index = index,
-                                        count = identityDocs.size,
-                                        isScreenRecordingActive = isScreenRecordingActive,
-                                        onClick = { onOpenEntry(doc.summary.uuid) },
-                                    )
+                                VetraGroupedSection {
+                                    identityDocs.forEachIndexed { index, doc ->
+                                        if (index > 0) {
+                                            VetraHairlineDivider()
+                                        }
+                                        WalletIdentityDocCard(
+                                            detail = doc,
+                                            index = index,
+                                            count = identityDocs.size,
+                                            isScreenRecordingActive = isScreenRecordingActive,
+                                            onClick = { onOpenEntry(doc.summary.uuid) },
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -6,7 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,13 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,7 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -43,15 +39,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
-import dev.tedbin.vetra.core.designsystem.LocalVetraOledPureBlack
-import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
+import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
+import dev.tedbin.vetra.core.designsystem.VetraGroupedSection
+import dev.tedbin.vetra.core.designsystem.VetraHairlineDivider
+import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
-import dev.tedbin.vetra.core.designsystem.VetraOtpCountdownRing
 import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
@@ -90,72 +88,95 @@ private fun Modifier.steamOtpWarningPulse(isWarning: Boolean): Modifier = compos
     }
 }
 
+/**
+ * Ente Auth minimalist Steam Guard card:
+ * - Zero-shadow `14.dp` neutral container (no colored hero banner).
+ * - Compact `34.dp` neutral icon container + crisp issuer & account subtitle.
+ * - Large tabular monospace 5-char code (`overflow = TextOverflow.Visible`, never ellipsized).
+ * - Slim `2.dp` horizontal progress bar + countdown seconds + whole-card tap-to-copy.
+ */
 @Composable
 internal fun SteamTokenHeroCard(
     account: SteamGuardMetadata,
     otp: OtpCodeSnapshot?,
     timeOffsetSec: Long,
-    theme: SteamCardTheme,
     isScreenRecordingActive: Boolean,
-    onSelectTheme: (SteamCardTheme) -> Unit,
     onCopyCode: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val visualPolicy = LocalVetraVisualPolicy.current
-    val showBorder = LocalVetraOledPureBlack.current ||
-        visualPolicy.isOledPureBlack ||
-        visualPolicy.isSolidSurfaceForced ||
-        theme == SteamCardTheme.MIDNIGHT
-    val isWarning = otp != null && otp.remainingSec in 1..5
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .steamCardBackdrop(theme = theme, showBorder = showBorder)
-            .padding(18.dp),
+    val extendedColors = LocalVetraExtendedColors.current
+    val remaining = (otp?.remainingSec ?: 0).coerceAtLeast(0)
+    val period = (otp?.periodSec ?: 30).coerceAtLeast(1)
+    val isWarning = otp != null && remaining in 1..5
+    val codeColor = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.onSurface
+    val countdownColor = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.onSurfaceVariant
+
+    VetraConnectedCard(
+        position = ConnectedCardPosition.Single,
+        modifier = modifier,
+        onClick = if (isScreenRecordingActive || otp == null) {
+            null
+        } else {
+            { onCopyCode(otp.code.uppercase(Locale.US)) }
+        },
+        containerColor = VetraM3eTokens.listCardContainerColor(),
+        border = VetraM3eTokens.cardBorderStroke(),
+        shadowElevation = 0.dp,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = theme.accent.copy(alpha = 0.16f),
-                    border = if (showBorder) BorderStroke(1.dp, theme.accent.copy(alpha = 0.42f)) else null,
-                    modifier = Modifier.size(44.dp),
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_steam_guard),
-                            contentDescription = stringResource(R.string.steam_title),
-                            tint = theme.accent,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_steam_guard),
+                        contentDescription = stringResource(R.string.steam_title),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
                     Text(
-                        text = stringResource(R.string.steam_header_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.accent,
+                        text = stringResource(R.string.steam_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = account.accountName.ifBlank { account.steamId },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (otp != null) {
-                    VetraOtpCountdownRing(
-                        remainingSeconds = otp.remainingSec.coerceAtLeast(0),
-                        periodSeconds = otp.periodSec.coerceAtLeast(1),
-                    )
+                    VetraForceLtr {
+                        Text(
+                            text = "${remaining}s",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFeatureSettings = "tnum, zero",
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = countdownColor,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
 
@@ -171,105 +192,57 @@ internal fun SteamTokenHeroCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        val displayCode = (otp?.code ?: "-----").uppercase(Locale.US)
-                        val codeColor = if (isWarning) theme.warningColor else theme.accent
-                        VetraForceLtr {
-                            BasicText(
-                                text = displayCode,
-                                style = VetraSecretTypography.otpHero.copy(color = codeColor),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Clip,
-                                autoSize = TextAutoSize.StepBased(
-                                    minFontSize = 20.sp,
-                                    maxFontSize = 32.sp,
-                                    stepSize = 1.sp,
-                                ),
-                                modifier = Modifier.steamOtpWarningPulse(isWarning),
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.steam_remaining_offset,
-                                otp?.remainingSec ?: 0,
-                                timeOffsetSec,
+                    val displayCode = (otp?.code ?: "-----").uppercase(Locale.US)
+                    VetraForceLtr {
+                        BasicText(
+                            text = displayCode,
+                            style = VetraSecretTypography.otpHero.copy(
+                                color = codeColor,
+                                fontSize = 30.sp,
+                                lineHeight = 34.sp,
+                                letterSpacing = 2.4.sp,
                             ),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum, zero"),
-                            color = theme.subtleText,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
+                            overflow = TextOverflow.Visible,
+                            autoSize = TextAutoSize.StepBased(
+                                minFontSize = 20.sp,
+                                maxFontSize = 30.sp,
+                                stepSize = 1.sp,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .steamOtpWarningPulse(isWarning),
                         )
                     }
                     if (otp != null) {
-                        Button(
-                            onClick = { onCopyCode(otp.code.uppercase(Locale.US)) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = theme.accent,
-                                contentColor = theme.onAccent,
-                            ),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.steam_copy_code),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
+                        Icon(
+                            imageVector = VetraIcons.Copy,
+                            contentDescription = stringResource(R.string.steam_copy_code),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
             }
 
             if (otp != null) {
                 VetraOtpLinearProgress(
-                    remainingSeconds = otp.remainingSec,
-                    periodSeconds = otp.periodSec,
+                    remainingSeconds = remaining,
+                    periodSeconds = period,
+                    height = 2.dp,
                 )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SteamCardTheme.entries.forEach { option ->
-                    val labelRes = when (option) {
-                        SteamCardTheme.CLASSIC -> R.string.steam_card_theme_classic
-                        SteamCardTheme.CYBER -> R.string.steam_card_theme_cyber
-                        SteamCardTheme.MIDNIGHT -> R.string.steam_card_theme_midnight
-                    }
-                    val isSelected = theme == option
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onSelectTheme(option) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = Color.White.copy(alpha = 0.08f),
-                            labelColor = theme.subtleText,
-                            selectedContainerColor = theme.accent,
-                            selectedLabelColor = theme.onAccent,
-                        ),
-                        border = if (showBorder || isSelected) {
-                            FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isSelected,
-                                borderColor = theme.accent.copy(alpha = 0.35f),
-                                selectedBorderColor = theme.accent,
-                            )
-                        } else {
-                            null
-                        },
-                        label = {
-                            Text(
-                                text = stringResource(labelRes),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        },
-                    )
-                }
+                Text(
+                    text = stringResource(
+                        R.string.steam_remaining_offset,
+                        remaining,
+                        timeOffsetSec,
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum, zero"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -289,37 +262,36 @@ internal fun SteamIdentityAndRecoveryCard(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+        verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
     ) {
         if (bundle != null) {
-            VetraConnectedCard(
-                position = ConnectedCardPosition.First,
-                containerColor = VetraM3eTokens.listCardContainerColor(),
-                border = VetraM3eTokens.cardBorderStroke(),
-                contentPadding = PaddingValues(16.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            VetraGroupedSection {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.steam_identity_section),
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 4.dp),
                     )
                     SteamIdentityRow(
                         label = stringResource(R.string.steam_friend_code_label),
                         value = bundle.friendCode,
                         onCopy = { onCopyValue(bundle.friendCode) },
                     )
+                    VetraHairlineDivider()
                     SteamIdentityRow(
                         label = stringResource(R.string.steam_id64_label),
                         value = bundle.steamId64,
                         onCopy = { onCopyValue(bundle.steamId64) },
                     )
+                    VetraHairlineDivider()
                     SteamIdentityRow(
                         label = stringResource(R.string.steam_id3_label),
                         value = bundle.steamId3,
                         onCopy = { onCopyValue(bundle.steamId3) },
                     )
+                    VetraHairlineDivider()
                     SteamIdentityRow(
                         label = stringResource(R.string.steam_id2_label),
                         value = bundle.steamId2,
@@ -329,59 +301,56 @@ internal fun SteamIdentityAndRecoveryCard(
             }
         }
 
-        VetraConnectedCard(
-            position = if (bundle != null) ConnectedCardPosition.Last else ConnectedCardPosition.Single,
-            containerColor = VetraM3eTokens.listCardContainerColor(),
-            border = VetraM3eTokens.cardBorderStroke(),
-            contentPadding = PaddingValues(16.dp),
-        ) {
-            if (isScreenRecordingActive) {
-                VetraMaskedSecretBox(
-                    maskText = "R•••••",
-                    label = stringResource(R.string.steam_recovery_code_label),
-                    accessibilityDescription = stringResource(R.string.steam_masked_recovery_desc),
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = stringResource(R.string.steam_recovery_code_label),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        val shownRecovery = revealedRecoveryCode?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.steam_recovery_masked)
-                        VetraForceLtr {
+        VetraGroupedSection {
+            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                if (isScreenRecordingActive) {
+                    VetraMaskedSecretBox(
+                        maskText = "R•••••",
+                        label = stringResource(R.string.steam_recovery_code_label),
+                        accessibilityDescription = stringResource(R.string.steam_masked_recovery_desc),
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = shownRecovery,
-                                style = VetraSecretTypography.passwordMono,
-                                fontWeight = FontWeight.SemiBold,
+                                text = stringResource(R.string.steam_recovery_code_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            val shownRecovery = revealedRecoveryCode?.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.steam_recovery_masked)
+                            VetraForceLtr {
+                                Text(
+                                    text = shownRecovery,
+                                    style = VetraSecretTypography.passwordMono,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
-                    }
-                    if (!revealedRecoveryCode.isNullOrBlank()) {
-                        TextButton(
-                            onClick = { onCopyValue(revealedRecoveryCode) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(stringResource(R.string.steam_copy_value), maxLines = 1, softWrap = false)
-                        }
-                        OutlinedButton(
-                            onClick = onHideRecoveryCode,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(stringResource(R.string.steam_recovery_hide), maxLines = 1, softWrap = false)
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = onRequestRevealRecoveryCode,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(stringResource(R.string.steam_recovery_reveal), maxLines = 1, softWrap = false)
+                        if (!revealedRecoveryCode.isNullOrBlank()) {
+                            TextButton(
+                                onClick = { onCopyValue(revealedRecoveryCode) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.steam_copy_value), maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = onHideRecoveryCode,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.steam_recovery_hide), maxLines = 1, softWrap = false)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = onRequestRevealRecoveryCode,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.steam_recovery_reveal), maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }
@@ -397,7 +366,9 @@ private fun SteamIdentityRow(
     onCopy: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -439,6 +410,7 @@ internal fun SteamConfirmationCard(
         count = count,
         containerColor = VetraM3eTokens.listCardContainerColor(),
         border = VetraM3eTokens.cardBorderStroke(),
+        shadowElevation = 0.dp,
         contentPadding = PaddingValues(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -457,8 +429,8 @@ internal fun SteamConfirmationCard(
                 )
                 VetraStatusPill(
                     text = stringResource(R.string.steam_confirmation_badge),
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (item.summary.isNotBlank()) {

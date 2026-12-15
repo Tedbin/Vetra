@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -35,9 +36,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
-import dev.tedbin.vetra.core.designsystem.VetraIconBadge
+import dev.tedbin.vetra.core.designsystem.VetraGroupedSection
+import dev.tedbin.vetra.core.designsystem.VetraHairlineDivider
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 
@@ -161,15 +163,19 @@ fun DockCustomizationSheet(
     var draftTabs by remember(currentTabIds) { mutableStateOf(DockCustomizationRules.normalize(currentTabIds)) }
     val orderedModules = remember(draftTabs) { DockCustomizationRules.orderedDisplayModules(draftTabs) }
     val validationState = remember(draftTabs) { DockCustomizationRules.validate(draftTabs) }
+    val cs = MaterialTheme.colorScheme
 
     VetraSheet(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(stringResource(R.string.m5_t4_dock_sheet_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Text(stringResource(R.string.m5_t4_dock_sheet_subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.m5_t4_dock_preview_label, draftTabs.size), style = MaterialTheme.typography.labelLarge, color = if (validationState == DockValidationState.VALID) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            Text(stringResource(R.string.m5_t4_dock_sheet_subtitle), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Text(stringResource(R.string.m5_t4_dock_preview_label, draftTabs.size), style = MaterialTheme.typography.labelLarge, color = if (validationState == DockValidationState.VALID) cs.primary else cs.error)
             if (validationState != DockValidationState.VALID) {
                 Text(
                     text = stringResource(
@@ -178,7 +184,7 @@ fun DockCustomizationSheet(
                         DockCustomizationRules.MAX_TABS,
                     ),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = cs.error,
                 )
             }
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -190,32 +196,43 @@ fun DockCustomizationSheet(
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            VetraGroupedSection {
                 orderedModules.forEachIndexed { idx, module ->
+                    if (idx > 0) VetraHairlineDivider(startIndent = SETTINGS_ROW_DIVIDER_INDENT)
                     val enabledIndex = draftTabs.indexOf(module.id)
                     val isEnabled = enabledIndex >= 0
-                    VetraSegmentedCard(index = idx, count = orderedModules.size) {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            VetraIconBadge(icon = module.icon())
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(stringResource(module.titleRes), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (module.required) {
-                                        Text(stringResource(R.string.m5_t4_dock_required_badge), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(
+                            imageVector = module.icon(),
+                            contentDescription = null,
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(VetraIconSize.Action),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(stringResource(module.titleRes), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (module.required) {
+                                    Text(stringResource(R.string.m5_t4_dock_required_badge), style = MaterialTheme.typography.labelSmall, color = cs.primary)
                                 }
-                                Text(stringResource(module.descRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            if (isEnabled) {
-                                IconButton(onClick = { draftTabs = DockCustomizationRules.moveModule(draftTabs, module.id, -1) }, enabled = enabledIndex > 0) {
-                                    Icon(VetraExtraIcons.ExpandLess, contentDescription = stringResource(R.string.m5_t4_dock_move_up))
-                                }
-                                IconButton(onClick = { draftTabs = DockCustomizationRules.moveModule(draftTabs, module.id, +1) }, enabled = enabledIndex < draftTabs.lastIndex) {
-                                    Icon(VetraExtraIcons.ExpandMore, contentDescription = stringResource(R.string.m5_t4_dock_move_down))
-                                }
-                            }
-                            Switch(checked = isEnabled, enabled = !module.required, onCheckedChange = { draftTabs = DockCustomizationRules.toggleModule(draftTabs, module.id, it) })
+                            Text(stringResource(module.descRes), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        if (isEnabled) {
+                            IconButton(onClick = { draftTabs = DockCustomizationRules.moveModule(draftTabs, module.id, -1) }, enabled = enabledIndex > 0) {
+                                Icon(VetraExtraIcons.ExpandLess, contentDescription = stringResource(R.string.m5_t4_dock_move_up))
+                            }
+                            IconButton(onClick = { draftTabs = DockCustomizationRules.moveModule(draftTabs, module.id, +1) }, enabled = enabledIndex < draftTabs.lastIndex) {
+                                Icon(VetraExtraIcons.ExpandMore, contentDescription = stringResource(R.string.m5_t4_dock_move_down))
+                            }
+                        }
+                        Switch(checked = isEnabled, enabled = !module.required, onCheckedChange = { draftTabs = DockCustomizationRules.toggleModule(draftTabs, module.id, it) })
                     }
                 }
             }

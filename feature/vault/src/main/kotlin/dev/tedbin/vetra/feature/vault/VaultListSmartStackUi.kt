@@ -1,18 +1,14 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,11 +21,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,18 +34,17 @@ import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraAvatarTokens
-import dev.tedbin.vetra.core.designsystem.VetraElevatedCardSurface
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
+import dev.tedbin.vetra.core.designsystem.VetraGroupedSection
+import dev.tedbin.vetra.core.designsystem.VetraHairlineDivider
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
-import dev.tedbin.vetra.core.designsystem.connectedCardShape
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.model.EntrySummary
 
@@ -92,13 +85,11 @@ internal fun VaultThreeStateEmptyCard(
         }
     }
 
-    VetraElevatedCardSurface(
-        modifier = modifier,
-        shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
-    ) {
+    VetraGroupedSection(modifier = modifier) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -125,91 +116,43 @@ internal fun VaultDomainStackHeaderCard(
     isExpanded: Boolean,
     position: ConnectedCardPosition,
     onToggleExpand: () -> Unit,
+    showBottomDivider: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = isVetraReducedMotionEnabled
     val visualPolicy = LocalVetraVisualPolicy.current
     val colorScheme = MaterialTheme.colorScheme
-    val isLightTheme = colorScheme.background.luminance() >= 0.5f
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
 
-    val peekHeight by animateDpAsState(
-        targetValue = if (isExpanded) 0.dp else 4.dp,
-        animationSpec = if (reducedMotion) snap() else VetraMotionTokens.bouncySpring(),
-        label = "domain_stack_peek",
-    )
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         animationSpec = if (reducedMotion) snap() else VetraMotionTokens.bouncySpring(),
         label = "domain_stack_chevron",
     )
-    val shadowElevation by animateDpAsState(
-        targetValue = visualPolicy.cardShadowElevation(
-            isLightTheme = isLightTheme,
-            isPressed = isPressed,
-        ),
-        animationSpec = if (reducedMotion) snap() else VetraMotionTokens.containerMorphSpring(),
-        label = "domain_stack_shadow",
-    )
-    // Connected-card geometry applies only to the expanded same-domain SmartStack sub-group (§2.2)
-    val shape = if (isExpanded) {
-        connectedCardShape(
-            position = position,
-            outerRadius = VetraM3eTokens.ConnectedCardOuterRadius,
-            innerRadius = VetraM3eTokens.ConnectedCardInnerRadius,
-        )
-    } else {
-        RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius)
-    }
-    val cardBorder = visualPolicy.cardBorderStroke(colorScheme)
-    val containerColor = when {
-        isExpanded && !isLightTheme -> colorScheme.surfaceContainerHigh
-        else -> visualPolicy.cardContainerColor(colorScheme)
-    }
+    val shape = groupedRowShape(position)
+    val containerColor = visualPolicy.cardContainerColor(colorScheme)
     val representative = entries.first()
     val untitledFallback = stringResource(R.string.vault_entry_untitled)
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        if (peekHeight > 0.dp) {
-            Surface(
-                shape = RoundedCornerShape(
-                    bottomStart = VetraM3eTokens.ConnectedCardOuterRadius - 4.dp,
-                    bottomEnd = VetraM3eTokens.ConnectedCardOuterRadius - 4.dp,
-                ),
-                color = colorScheme.surfaceContainerHighest,
-                border = cardBorder,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .height(16.dp),
-            ) {}
-        }
-
-        Surface(
-            onClick = onToggleExpand,
-            interactionSource = interactionSource,
-            shape = shape,
-            color = containerColor,
-            contentColor = colorScheme.onSurface,
-            border = cardBorder,
-            tonalElevation = 0.dp,
-            shadowElevation = shadowElevation,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = if (reducedMotion) (if (isExpanded) 0.dp else 4.dp) else peekHeight),
-        ) {
+    Surface(
+        onClick = onToggleExpand,
+        shape = shape,
+        color = containerColor,
+        contentColor = colorScheme.onSurface,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = visualPolicy.cardBorderStroke(colorScheme),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 62.dp)
                     .padding(
                         horizontal = VetraSpacing.CardPaddingHorizontal,
-                        vertical = VetraSpacing.CardPaddingVertical,
+                        vertical = 10.dp,
                     ),
-                horizontalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VaultThreeTierEntryAvatar(
@@ -250,17 +193,20 @@ internal fun VaultDomainStackHeaderCard(
                 }
                 VetraStatusPill(
                     text = stringResource(R.string.vault_domain_stack_count, entries.size),
-                    containerColor = colorScheme.primaryContainer,
-                    contentColor = colorScheme.onPrimaryContainer,
+                    containerColor = colorScheme.surfaceContainerHigh,
+                    contentColor = colorScheme.onSurfaceVariant,
                 )
                 Icon(
                     imageVector = VetraExtraIcons.ExpandMore,
                     contentDescription = null,
-                    tint = colorScheme.primary,
+                    tint = colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .size(VetraIconSize.Action)
                         .rotate(if (reducedMotion) (if (isExpanded) 180f else 0f) else chevronRotation),
                 )
+            }
+            if (showBottomDivider) {
+                VetraHairlineDivider(startIndent = 72.dp)
             }
         }
     }

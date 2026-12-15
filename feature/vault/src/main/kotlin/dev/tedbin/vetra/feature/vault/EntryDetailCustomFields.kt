@@ -2,7 +2,6 @@ package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -22,13 +21,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraGroupedFieldRow
+import dev.tedbin.vetra.core.designsystem.VetraGroupedSection
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
@@ -183,10 +181,7 @@ private fun CustomFieldRowsCard(
     onEvent: (EntryDetailEvent) -> Unit,
     onCopyWithFeedback: (label: String, secret: String) -> Unit,
 ) {
-    VetraConnectedCard(
-        position = ConnectedCardPosition.Single,
-        contentPadding = PaddingValues(vertical = 4.dp),
-    ) {
+    VetraGroupedSection {
         fields.forEachIndexed { index, field ->
             val showDivider = index < fields.lastIndex
             if (field.isProtected) {

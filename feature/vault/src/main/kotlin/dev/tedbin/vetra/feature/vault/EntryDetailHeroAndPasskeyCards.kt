@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.feature.vault
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -27,26 +28,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
-import dev.tedbin.vetra.core.designsystem.VetraAvatarTokens
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
+import dev.tedbin.vetra.core.designsystem.VetraConnectedGroupHeader
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
+import dev.tedbin.vetra.core.designsystem.VetraGroupedSection
+import dev.tedbin.vetra.core.designsystem.VetraHairlineDivider
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.EntryDetail
 
 /**
- * Lightweight on-canvas Entry Detail Hero (§2.4): renders directly on canvas with no outer card
- * frame or multi-pill clutter strip — `56dp` [VetraEntryAvatar], crisp title, concise subtitle,
- * and at most one salient status badge. Secondary metadata (group, tags, timestamps, UUID) is
- * sunk into [EntryDetailMetadataFooter] at the bottom of the scroll view.
+ * Left-aligned frameless 1Password 8 Entry Detail Hero: renders directly on canvas with
+ * a `54.dp` `10.dp`-rounded [VetraEntryAvatar], bold display title, concise subtitle/category,
+ * and at most one salient status badge. Secondary metadata is sunk into [EntryDetailMetadataFooter].
  */
 @Composable
 internal fun EntryDetailLightweightHeroCard(
@@ -60,10 +61,8 @@ internal fun EntryDetailLightweightHeroCard(
 ) {
     val displayTitle = resolveEntryDisplayTitle(detail.summary, stringResource(R.string.vault_entry_untitled))
     val kindLabel = stringResource(entryKindLabelRes(detail.summary.kind))
-    val subtitle = remember(detail.username, detail.summary.subtitle, groupName, kindLabel) {
-        detail.username.trim()
-            .ifBlank { detail.summary.subtitle.trim() }
-            .ifBlank { "$groupName · $kindLabel" }
+    val subtitle = remember(detail.summary.subtitle, groupName, kindLabel) {
+        detail.summary.subtitle.trim().ifBlank { "$groupName · $kindLabel" }
     }
 
     Column(
@@ -74,7 +73,7 @@ internal fun EntryDetailLightweightHeroCard(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             VetraEntryAvatar(
@@ -82,16 +81,16 @@ internal fun EntryDetailLightweightHeroCard(
                 urls = detail.summary.urls,
                 iconKey = detail.summary.iconKey,
                 fallbackIcon = entryKindFallbackIcon(detail.summary.kind),
-                size = 56.dp,
-                cornerRadius = VetraAvatarTokens.DetailHeroCornerRadius,
+                size = 54.dp,
+                cornerRadius = 10.dp,
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
                     text = displayTitle,
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -118,8 +117,8 @@ internal fun EntryDetailLightweightHeroCard(
                     detail.summary.hasPasskey -> {
                         VetraStatusPill(
                             text = stringResource(R.string.vault_kind_passkey),
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
                 }
@@ -138,8 +137,9 @@ internal fun EntryDetailLightweightHeroCard(
 }
 
 /**
- * Sunk secondary metadata footer (§2.4): keeps group path, category, tags, expiry, timestamps,
- * and entry UUID accessible at the bottom of the detail scroll view without cluttering the Hero.
+ * Muted sunk metadata footer at the bottom of the Entry Detail scroll view:
+ * keeps group path, category, tags, timestamps, and entry UUID cleanly accessible
+ * without adding visual weight to the primary credentials flow.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -157,12 +157,27 @@ internal fun EntryDetailMetadataFooter(
         detail.createdAtEpochSec.takeIf { it > 0L }?.let(::formatEpochTimestamp)
     }
 
-    VetraConnectedCardGroup(
-        title = stringResource(R.string.edit_section_organization),
-        modifier = modifier,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        VetraConnectedCard(position = ConnectedCardPosition.Single) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.edit_section_organization),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(horizontal = 4.dp)
+                .semantics { heading() },
+        )
+        VetraGroupedSection {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -172,12 +187,12 @@ internal fun EntryDetailMetadataFooter(
                         imageVector = VetraIcons.Folder,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                     Text(
                         text = "$groupName · $kindLabel",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -194,7 +209,7 @@ internal fun EntryDetailMetadataFooter(
                             imageVector = VetraExtraIcons.Tag,
                             contentDescription = stringResource(R.string.detail_tags),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 2.dp).size(18.dp),
+                            modifier = Modifier.padding(top = 2.dp).size(16.dp),
                         )
                         FlowRow(
                             modifier = Modifier.weight(1f),
@@ -225,50 +240,55 @@ internal fun EntryDetailMetadataFooter(
                             imageVector = VetraExtraIcons.History,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                         Text(
                             text = timestampSummary,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
                     }
                 }
+            }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            VetraHairlineDivider(startIndent = 16.dp)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onCopyUuid(detail.summary.uuid) }
+                    .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = VetraIcons.Key,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+                VetraForceLtr {
+                    SelectionContainer(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = detail.summary.uuid,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { onCopyUuid(detail.summary.uuid) },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                     Icon(
-                        imageVector = VetraIcons.Key,
-                        contentDescription = null,
+                        imageVector = VetraIcons.Copy,
+                        contentDescription = stringResource(R.string.detail_copy),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
-                    VetraForceLtr {
-                        SelectionContainer(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = detail.summary.uuid,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { onCopyUuid(detail.summary.uuid) },
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = VetraIcons.Copy,
-                            contentDescription = stringResource(R.string.detail_copy),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
                 }
             }
         }
@@ -287,11 +307,21 @@ internal fun EntryDetailPasskeyInfoCard(
     onCopyWithFeedback: (label: String, secret: String) -> Unit,
 ) {
     var showAdvanced by remember(entryUuid) { mutableStateOf(false) }
-    val cardCount = if (info.advancedFields.isNotEmpty()) 2 else 1
 
-    VetraConnectedCardGroup(title = stringResource(R.string.detail_section_passkey)) {
-        VetraConnectedCard(index = 0, count = cardCount) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        VetraConnectedGroupHeader(title = stringResource(R.string.detail_section_passkey))
+        VetraGroupedSection {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -353,10 +383,15 @@ internal fun EntryDetailPasskeyInfoCard(
                     if (info.supportsPrf) VetraStatusPill(text = stringResource(R.string.detail_passkey_prf_supported))
                 }
             }
-        }
-        if (info.advancedFields.isNotEmpty()) {
-            VetraConnectedCard(index = 1, count = cardCount) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+
+            if (info.advancedFields.isNotEmpty()) {
+                VetraHairlineDivider(startIndent = 16.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

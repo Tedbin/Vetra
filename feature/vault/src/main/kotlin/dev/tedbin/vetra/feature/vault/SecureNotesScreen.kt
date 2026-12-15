@@ -22,11 +22,9 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
+import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraGlassOverlayScaffold
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
@@ -217,16 +216,16 @@ fun SecureNotesScreen(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            FilterChip(
+                            VetraFilterPill(
+                                label = stringResource(R.string.vault_tag_all),
                                 selected = selectedTag == null,
                                 onClick = { selectedTag = null },
-                                label = { Text(stringResource(R.string.vault_tag_all)) },
                             )
                             allTags.forEach { tag ->
-                                FilterChip(
+                                VetraFilterPill(
+                                    label = "#$tag",
                                     selected = selectedTag.equals(tag, ignoreCase = true),
                                     onClick = { selectedTag = if (selectedTag == tag) null else tag },
-                                    label = { Text("#$tag") },
                                 )
                             }
                         }

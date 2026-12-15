@@ -452,6 +452,11 @@ internal fun AuthenticatorTabScreen(
                 .onSizeChanged { measuredTopBarHeightPx = it.height },
             actions = {
                 if (activeSegment == 0) {
+                    if (steamCount > 0) {
+                        IconButton(onClick = { haptics.segmentTick(); onOpenSteamGuard() }) {
+                            Icon(VetraIcons.Security, stringResource(R.string.authenticator_open_steam_guard), modifier = Modifier.size(20.dp))
+                        }
+                    }
                     IconButton(onClick = { haptics.segmentTick(); qrStatus = null; qrError = null; showQrSheet = true }) {
                         Icon(VetraIcons.QrCode, stringResource(R.string.authenticator_import_qr), modifier = Modifier.size(20.dp))
                     }

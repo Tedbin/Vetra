@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,8 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
+import dev.tedbin.vetra.core.designsystem.VetraGroupedSection
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.CustomIconMeta
@@ -329,8 +327,11 @@ fun EntryEditScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             state.errorMessage?.let { err -> VaultBannerCard(err, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer) }
-            VetraConnectedCard(position = ConnectedCardPosition.Single, contentPadding = PaddingValues(vertical = 14.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            VetraGroupedSection {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Box(modifier = Modifier.padding(horizontal = 14.dp)) {
                         EntryEditGroupSelectorRow(availableGroups, selectedGroupUuid) { selectedGroupUuid = it }
                     }
@@ -341,10 +342,10 @@ fun EntryEditScreen(
                         templateSubtype = templateSubtype, onSelectTemplateSubtype = { templateSubtype = it },
                     )
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                        Box(Modifier.clip(RoundedCornerShape(14.dp)).clickable(enabled = !state.isSaving) { showIconPickerDialog = true }.semantics { contentDescription = selectIconDesc }) {
+                        Box(Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = !state.isSaving) { showIconPickerDialog = true }.semantics { contentDescription = selectIconDesc }) {
                             VaultThreeTierEntryAvatar(
                                 title = title.ifBlank { "?" }, urls = urlsMultiline.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList(),
-                                iconKey = selectedIconKey, fallbackIcon = entryKindFallbackIcon(selectedKind), size = 48.dp, cornerRadius = 14.dp,
+                                iconKey = selectedIconKey, fallbackIcon = entryKindFallbackIcon(selectedKind), size = 48.dp, cornerRadius = 10.dp,
                             )
                         }
                         OutlinedTextField(

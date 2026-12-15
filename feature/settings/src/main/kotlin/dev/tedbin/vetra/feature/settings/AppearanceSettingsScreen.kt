@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.feature.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -18,7 +20,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,12 +46,14 @@ import dev.tedbin.vetra.core.designsystem.VetraAmbientBackdrop
 import dev.tedbin.vetra.core.designsystem.VetraCatppuccinFlavor
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
+import dev.tedbin.vetra.core.designsystem.VetraFilterPill
+import dev.tedbin.vetra.core.designsystem.VetraGroupedSection
+import dev.tedbin.vetra.core.designsystem.VetraHairlineDivider
 import dev.tedbin.vetra.core.designsystem.VetraHapticIntent
 import dev.tedbin.vetra.core.designsystem.VetraHapticsLevel
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSeedColor
-import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
 import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraThemeMode
 import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
@@ -201,26 +204,26 @@ internal fun AppearanceSettingsContent(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        Text(text = stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 VetraThemeMode.SYSTEM to R.string.settings_theme_system,
                 VetraThemeMode.LIGHT to R.string.settings_theme_light,
                 VetraThemeMode.DARK to R.string.settings_theme_dark,
             ).forEach { (mode, labelRes) ->
-                FilterChip(
+                VetraFilterPill(
+                    label = stringResource(labelRes),
                     selected = themeMode == mode,
                     onClick = {
                         performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
                         onThemeModeChanged(mode)
                     },
-                    label = { Text(stringResource(labelRes)) },
                 )
             }
         }
     }
 
-    VetraSegmentedCard(index = 0, count = 1, onClick = { onAmoledBlackChanged(!amoledBlack) }) {
+    VetraGroupedSection {
         AppearanceToggleRow(
             title = stringResource(R.string.settings_amoled_black),
             subtitle = stringResource(R.string.settings_amoled_black_desc),
@@ -254,7 +257,7 @@ internal fun AppearanceSettingsContent(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = stringResource(R.string.appearance_ui_scale), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        Text(text = stringResource(R.string.appearance_ui_scale), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             VetraUiScale.entries.forEachIndexed { idx, scale ->
                 SegmentedButton(
@@ -271,7 +274,7 @@ internal fun AppearanceSettingsContent(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = stringResource(R.string.appearance_haptics_level), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        Text(text = stringResource(R.string.appearance_haptics_level), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
         val hapticsOptions = listOf(
             VetraHapticsLevel.OFF to R.string.appearance_haptics_off,
             VetraHapticsLevel.LIGHT to R.string.appearance_haptics_light,
@@ -292,40 +295,32 @@ internal fun AppearanceSettingsContent(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
-        VetraSegmentedCard(index = 0, count = 3, onClick = { onReduceMotionChanged(!reduceMotion) }) {
-            AppearanceToggleRow(
-                title = stringResource(R.string.appearance_reduce_motion),
-                subtitle = stringResource(R.string.appearance_reduce_motion_desc),
-                checked = reduceMotion,
-                onCheckedChange = onReduceMotionChanged,
-            )
-        }
-        VetraSegmentedCard(index = 1, count = 3, onClick = { onSolidHighContrastModeChanged(!solidHighContrastMode) }) {
-            AppearanceToggleRow(
-                title = stringResource(R.string.settings_solid_high_contrast),
-                subtitle = stringResource(R.string.settings_solid_high_contrast_desc),
-                checked = solidHighContrastMode,
-                onCheckedChange = onSolidHighContrastModeChanged,
-            )
-        }
-        VetraSegmentedCard(
-            index = 2,
-            count = 3,
-            onClick = if (!solidHighContrastMode) ({ onGlassEffectChanged(!glassEffectEnabled) }) else null,
-        ) {
-            AppearanceToggleRow(
-                title = stringResource(R.string.settings_glass_effect),
-                subtitle = stringResource(R.string.settings_glass_effect_desc),
-                checked = glassEffectEnabled && !solidHighContrastMode,
-                enabled = !solidHighContrastMode,
-                onCheckedChange = onGlassEffectChanged,
-            )
-        }
+    VetraGroupedSection {
+        AppearanceToggleRow(
+            title = stringResource(R.string.appearance_reduce_motion),
+            subtitle = stringResource(R.string.appearance_reduce_motion_desc),
+            checked = reduceMotion,
+            onCheckedChange = onReduceMotionChanged,
+        )
+        VetraHairlineDivider(startIndent = 16.dp)
+        AppearanceToggleRow(
+            title = stringResource(R.string.settings_solid_high_contrast),
+            subtitle = stringResource(R.string.settings_solid_high_contrast_desc),
+            checked = solidHighContrastMode,
+            onCheckedChange = onSolidHighContrastModeChanged,
+        )
+        VetraHairlineDivider(startIndent = 16.dp)
+        AppearanceToggleRow(
+            title = stringResource(R.string.settings_glass_effect),
+            subtitle = stringResource(R.string.settings_glass_effect_desc),
+            checked = glassEffectEnabled && !solidHighContrastMode,
+            enabled = !solidHighContrastMode,
+            onCheckedChange = onGlassEffectChanged,
+        )
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = stringResource(R.string.settings_language), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+        Text(text = stringResource(R.string.settings_language), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 "" to R.string.settings_language_system,
@@ -333,19 +328,19 @@ internal fun AppearanceSettingsContent(
                 "zh-CN" to R.string.settings_language_zh,
                 "ar" to R.string.settings_language_ar,
             ).forEach { (tag, labelRes) ->
-                FilterChip(
+                VetraFilterPill(
+                    label = stringResource(labelRes),
                     selected = languageTag.equals(tag, ignoreCase = true),
                     onClick = {
                         performVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
                         onLanguageTagChanged(tag)
                     },
-                    label = { Text(stringResource(labelRes)) },
                 )
             }
         }
     }
 
-    VetraSegmentedCard(index = 0, count = 1, onClick = { onFaviconFetchChanged(!faviconFetchEnabled) }) {
+    VetraGroupedSection {
         AppearanceToggleRow(
             title = stringResource(R.string.settings_favicon_fetch),
             subtitle = stringResource(R.string.settings_favicon_fetch_desc),
@@ -364,7 +359,11 @@ internal fun AppearanceToggleRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
