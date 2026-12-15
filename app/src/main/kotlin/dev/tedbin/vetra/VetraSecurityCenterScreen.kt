@@ -171,15 +171,15 @@ internal fun SecurityCenterTabScreen(
 
             if (r != null) {
                 val expiringUuids = (r.expiredUuids + r.expiringSoonUuids).distinct()
-                val riskTiles = listOf(
-                    SecurityRiskTileItem(0, stringResource(R.string.security_risk_weak), r.weakPasswordUuids.size, extendedColors.strengthWeak),
-                    SecurityRiskTileItem(1, stringResource(R.string.security_risk_reused), reusedUuids.size, extendedColors.strengthFair),
-                    SecurityRiskTileItem(2, stringResource(R.string.security_risk_old), r.oldPasswordUuids.size, MaterialTheme.colorScheme.tertiary),
-                    SecurityRiskTileItem(3, stringResource(R.string.security_metric_expiring), expiringUuids.size, extendedColors.otpWarning),
-                    SecurityRiskTileItem(4, stringResource(R.string.security_metric_http), activeHttpUuids.size, extendedColors.strengthWeak),
-                    SecurityRiskTileItem(5, stringResource(R.string.security_risk_no_2fa), r.missing2faUuids.size, MaterialTheme.colorScheme.secondary),
-                )
                 item(key = "risk_grid") {
+                    val riskTiles = listOf(
+                        SecurityRiskTileItem(0, stringResource(R.string.security_risk_weak), r.weakPasswordUuids.size, extendedColors.strengthWeak),
+                        SecurityRiskTileItem(1, stringResource(R.string.security_risk_reused), reusedUuids.size, extendedColors.strengthFair),
+                        SecurityRiskTileItem(2, stringResource(R.string.security_risk_old), r.oldPasswordUuids.size, MaterialTheme.colorScheme.tertiary),
+                        SecurityRiskTileItem(3, stringResource(R.string.security_metric_expiring), expiringUuids.size, extendedColors.otpWarning),
+                        SecurityRiskTileItem(4, stringResource(R.string.security_metric_http), activeHttpUuids.size, extendedColors.strengthWeak),
+                        SecurityRiskTileItem(5, stringResource(R.string.security_risk_no_2fa), r.missing2faUuids.size, MaterialTheme.colorScheme.secondary),
+                    )
                     SecurityRiskTileGrid(
                         tiles = riskTiles,
                         selectedMetricIndex = expandedMetricIndex,

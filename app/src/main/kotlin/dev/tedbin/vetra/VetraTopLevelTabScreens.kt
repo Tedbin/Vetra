@@ -277,7 +277,7 @@ internal fun AuthenticatorTabScreen(
                 headerContent = {
                     item(key = "passkey_header_controls") {
                         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            VetraScreenRecordingBanner(isScreenRecordingActive, stringResource(R.string.authenticator_screen_recording_banner))
+                            VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.authenticator_screen_recording_banner))
                             AuthenticatorSegmentSelector(activeSegment, entries.size, passkeys.size) { activeSegment = it }
                         }
                     }
@@ -302,7 +302,7 @@ internal fun AuthenticatorTabScreen(
                 headerContent = {
                     item(key = "totp_grid_header", span = { GridItemSpan(maxLineSpan) }) {
                         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            VetraScreenRecordingBanner(isScreenRecordingActive, stringResource(R.string.authenticator_screen_recording_banner))
+                            VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.authenticator_screen_recording_banner))
                             AuthenticatorSegmentSelector(activeSegment, entries.size, passkeys.size) { activeSegment = it }
                             AuthenticatorFilterRow(filter, entries.size, totpCount, steamCount) { filter = it }
                         }
@@ -319,7 +319,7 @@ internal fun AuthenticatorTabScreen(
             ) {
                 item(key = "totp_list_header") {
                     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VetraScreenRecordingBanner(isScreenRecordingActive, stringResource(R.string.authenticator_screen_recording_banner))
+                        VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.authenticator_screen_recording_banner))
                         AuthenticatorSegmentSelector(activeSegment, entries.size, passkeys.size) { activeSegment = it }
                         AuthenticatorFilterRow(filter, entries.size, totpCount, steamCount) { filter = it }
                     }
