@@ -95,12 +95,8 @@ class MainActivity(
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isNavigationBarContrastEnforced = false
-            window.isStatusBarContrastEnforced = false
-        }
-        window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        configureEdgeToEdgeSystemBars()
+        disableSystemAutofillForHostUi()
 
         vetraApp = application as VetraApplication
         controller = vetraApp.vaultController
@@ -210,9 +206,21 @@ class MainActivity(
         }
     }
 
-    private fun refreshPrefs() {
-        prefsState.value = controller.prefsStore.read()
+    private fun configureEdgeToEdgeSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
     }
+
+    private fun disableSystemAutofillForHostUi() {
+        window?.decorView?.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        findViewById<View?>(android.R.id.content)?.importantForAutofill =
+            View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+    }
+
+    private fun refreshPrefs() { prefsState.value = controller.prefsStore.read() }
 
     override fun allowTemporaryScreenshot(durationMs: Long) {
         tempScreenshotAllowance.allowTemporarily(durationMs)
@@ -241,6 +249,7 @@ class MainActivity(
 
     override fun onResume() {
         super.onResume()
+        disableSystemAutofillForHostUi()
         biometricRefreshNonce.intValue += 1
     }
 
@@ -249,9 +258,7 @@ class MainActivity(
         WindowPrivacyGuard.applyToActivity(this, prefsState.value.screenCaptureProtectionEnabled)
         screenRecordingGuard.stop()
         clipboardManager.onAppBackgrounded()
-        if (!isChangingConfigurations) {
-            vetraApp.scheduleBackgroundAutoLock(prefsState.value.autoLockBackgroundTimeoutSec)
-        }
+        if (!isChangingConfigurations) vetraApp.scheduleBackgroundAutoLock(prefsState.value.autoLockBackgroundTimeoutSec)
         super.onStop()
     }
 
@@ -365,10 +372,7 @@ class MainActivity(
 
     private fun handleEnrollBiometric() {
         val capability = VetraBiometricHelper.inspectDeviceCapability(this)
-        if (!capability.hardwareAvailable) {
-            postSettingsError(capability.unavailableReason ?: getString(R.string.biometric_err_hardware_unavailable))
-            return
-        }
+        if (!capability.hardwareAvailable) { postSettingsError(capability.unavailableReason ?: getString(R.string.biometric_err_hardware_unavailable)); return }
         if (!capability.systemEnrolled) {
             vetraApp.suppressNextBackgroundLockOnce()
             val enrollIntent = Intent(Settings.ACTION_BIOMETRIC_ENROLL).apply {
@@ -377,10 +381,7 @@ class MainActivity(
             val launched = listOf(enrollIntent, Intent(Settings.ACTION_SECURITY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
                 .any { runCatching { startActivity(it); true }.getOrDefault(false) }
             if (launched) postSettingsStatus(getString(R.string.settings_feedback_biometric_enroll_system))
-            else {
-                vetraApp.clearBackgroundLockSuppression()
-                postSettingsError(getString(R.string.settings_feedback_system_settings_failed))
-            }
+            else { vetraApp.clearBackgroundLockSuppression(); postSettingsError(getString(R.string.settings_feedback_system_settings_failed)) }
             return
         }
         val handle = sessionController.session.value?.vaultHandle ?: return
@@ -399,21 +400,13 @@ class MainActivity(
 
     private fun openSystemAutofillSettings() {
         val afm = getSystemService(AutofillManager::class.java)
-        if (afm != null && afm.hasEnabledAutofillServices()) {
-            postSettingsStatus(getString(R.string.settings_feedback_autofill_active))
-            return
-        }
+        if (afm != null && afm.hasEnabledAutofillServices()) { postSettingsStatus(getString(R.string.settings_feedback_autofill_active)); return }
         vetraApp.suppressNextBackgroundLockOnce()
         val requestIntent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply { data = Uri.parse("package:$packageName") }
-        val launched = runCatching {
-            if (requestIntent.resolveActivity(packageManager) != null) { startActivity(requestIntent); true } else false
-        }.getOrDefault(false)
+        val launched = runCatching { if (requestIntent.resolveActivity(packageManager) != null) { startActivity(requestIntent); true } else false }.getOrDefault(false)
         if (!launched) {
             val fallback = runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)); true }.getOrDefault(false)
-            if (!fallback) {
-                vetraApp.clearBackgroundLockSuppression()
-                postSettingsError(getString(R.string.settings_feedback_system_settings_failed))
-            }
+            if (!fallback) { vetraApp.clearBackgroundLockSuppression(); postSettingsError(getString(R.string.settings_feedback_system_settings_failed)) }
         }
     }
 
@@ -424,15 +417,8 @@ class MainActivity(
             Intent(Settings.ACTION_CREDENTIAL_PROVIDER),
             Intent(Settings.ACTION_SETTINGS),
         )
-        val launched = intents.any { intent ->
-            runCatching {
-                if (intent.resolveActivity(packageManager) != null) { startActivity(intent); true } else false
-            }.getOrDefault(false)
-        }
-        if (!launched) {
-            vetraApp.clearBackgroundLockSuppression()
-            postSettingsError(getString(R.string.settings_feedback_system_settings_failed))
-        }
+        val launched = intents.any { intent -> runCatching { if (intent.resolveActivity(packageManager) != null) { startActivity(intent); true } else false }.getOrDefault(false) }
+        if (!launched) { vetraApp.clearBackgroundLockSuppression(); postSettingsError(getString(R.string.settings_feedback_system_settings_failed)) }
     }
 
     private fun handleSwitchRecentVault(vaultId: String) {

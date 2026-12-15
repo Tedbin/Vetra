@@ -3,27 +3,30 @@ package dev.tedbin.vetra.core.designsystem
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,11 +36,10 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,47 +57,71 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.hazeGlass
 
-private const val SEARCH_SPRING_DAMPING = 0.82f
-private const val SEARCH_SPRING_STIFFNESS = 360f
-private val SEARCH_SWIPE_THRESHOLD = 28.dp
+private const val PILL_MORPH_MILLIS = 300
+private const val SWIPE_DRAG_THRESHOLD_PX = 40f
+
+@Composable
+private fun monicaTitleStyle(title: String, isTopLevel: Boolean): TextStyle = when {
+    !isTopLevel -> MaterialTheme.typography.titleLarge
+    title.length > 18 -> MaterialTheme.typography.bodyLarge
+    title.length > 10 -> MaterialTheme.typography.titleMedium
+    else -> MaterialTheme.typography.headlineLarge
+}
+
+@Composable
+private fun topBarInsetModifier(consumeStatusBarInsets: Boolean): Modifier =
+    if (consumeStatusBarInsets && !LocalVetraStatusBarConsumedByBanner.current) {
+        Modifier.windowInsetsPadding(
+            WindowInsets.statusBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Top)),
+        )
+    } else {
+        Modifier
+    }
+
+@Composable
+private fun TopBarOverflowMenu(
+    moreContentDescription: String,
+    overflowMenuContent: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { expanded = true },
+            modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 48.dp),
+        ) {
+            Icon(VetraActionIcons.MoreVert, moreContentDescription, Modifier.size(VetraIconSize.Action))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            overflowMenuContent { expanded = false }
+        }
+    }
+}
 
 /**
- * Edge-to-Edge large-title immersive top bar with adaptive auto-sizing title (`headlineLarge`,
- * `28.sp` Bold), optional count badge, and a consolidated right-side floating action capsule
- * (`RoundedCornerShape(50)`, `surfaceContainerHigh`, `48.dp` height).
- *
- * Interaction contract (UI_DESIGN_SPEC §2.1):
- * - Content area height is at least [VetraTopBarTokens.ContentHeight] (`80.dp`, excluding status bar
- *   insets) with [VetraTopBarTokens.HorizontalPadding] (`20.dp`) horizontal margins.
- * - Supports both tapping Search and swiping left (or toward start in RTL) on the action capsule
- *   to expand search in-place with a smooth spring [SizeTransform].
- * - Implements 2-stage [BackHandler] when search is expanded:
- *   1st back hides the soft keyboard while keeping query & filtered results visible;
- *   2nd back clears the query and exits search.
+ * Monica Pass Expressive TopBar with dynamic title typography scaling (`headlineLarge` Bold
+ * <= 10 chars -> `titleMedium` 11..18 -> `bodyLarge` > 18), right-anchored `56.dp` capsule
+ * (`surfaceContainerHigh`, `tonalElevation = 2.dp`), horizontal swipe-to-search, animated pill
+ * morph, and two-stage Back handling (1st Back hides IME, 2nd Back exits search).
  */
+@OptIn(ExperimentalLayoutApi::class)
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun VetraSearchableGlassTopBar(
     glassState: VetraGlassState,
@@ -119,253 +146,214 @@ fun VetraSearchableGlassTopBar(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val density = LocalDensity.current
+    val imeVisible = WindowInsets.isImeVisible
     val layoutDirection = LocalLayoutDirection.current
     val latestOnSearchExpandedChange by rememberUpdatedState(onSearchExpandedChange)
+    val latestOnSearchQueryChange by rememberUpdatedState(onSearchQueryChange)
 
-    var overflowExpanded by remember { mutableStateOf(false) }
-    var isInputActive by remember { mutableStateOf(false) }
+    var closeRequested by remember(isSearchExpanded) { mutableStateOf(false) }
+    val searchInteractionSource = remember { MutableInteractionSource() }
+    var fieldValueState by remember {
+        mutableStateOf(TextFieldValue(searchQuery, TextRange(searchQuery.length)))
+    }
+    val resolvedFieldValue = if (fieldValueState.text == searchQuery) {
+        fieldValueState
+    } else {
+        TextFieldValue(searchQuery, TextRange(searchQuery.length))
+    }
 
-    LaunchedEffect(isSearchExpanded) {
-        if (isSearchExpanded) {
-            isInputActive = true
-            runCatching { focusRequester.requestFocus() }
-            keyboardController?.show()
-        } else {
-            isInputActive = false
+    SideEffect {
+        if (fieldValueState != resolvedFieldValue) fieldValueState = resolvedFieldValue
+    }
+
+    fun closeSearch() {
+        if (!isSearchExpanded || closeRequested) return
+        closeRequested = true
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+        latestOnSearchQueryChange("")
+        latestOnSearchExpandedChange(false)
+    }
+
+    LaunchedEffect(searchInteractionSource, isSearchExpanded) {
+        searchInteractionSource.interactions.collect { interaction ->
+            if (interaction is PressInteraction.Press) {
+                runCatching { focusRequester.requestFocus() }
+                keyboardController?.show()
+            }
         }
     }
 
     BackHandler(enabled = isSearchExpanded) {
-        if (isInputActive) {
-            // Stage 1: dismiss soft keyboard while keeping query & filtered results visible
-            isInputActive = false
-            keyboardController?.hide()
-            focusManager.clearFocus(force = true)
-        } else {
-            // Stage 2: clear search query and collapse back to large-title header
-            keyboardController?.hide()
-            onSearchQueryChange("")
-            onSearchExpandedChange(false)
-        }
+        if (imeVisible) keyboardController?.hide() else closeSearch()
     }
 
-    VetraLargeTitleHeaderContainer(
-        glassState = glassState,
-        modifier = modifier,
-        scrolled = scrolled || isSearchExpanded,
-        consumeStatusBarInsets = consumeStatusBarInsets,
-        minContentHeight = VetraTopBarTokens.ContentHeight,
+    val titleAlpha by animateFloatAsState(
+        targetValue = if (isSearchExpanded) 0f else 1f,
+        animationSpec = if (reducedMotion) snap() else tween(200),
+        label = "monica_topbar_title_alpha",
+    )
+    val isLongTitle = title.length > 10
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(topBarInsetModifier(consumeStatusBarInsets))
+            .heightIn(min = 88.dp)
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(
-            targetState = isSearchExpanded,
-            contentAlignment = Alignment.CenterEnd,
-            transitionSpec = {
-                if (reducedMotion) {
-                    (fadeIn(tween(0)) togetherWith fadeOut(tween(0)))
-                        .using(SizeTransform(clip = false) { _, _ -> snap() })
-                } else {
-                    val enterSpring = spring<Float>(
-                        dampingRatio = SEARCH_SPRING_DAMPING,
-                        stiffness = SEARCH_SPRING_STIFFNESS,
-                    )
-                    val sizeSpring = spring<IntSize>(
-                        dampingRatio = SEARCH_SPRING_DAMPING,
-                        stiffness = SEARCH_SPRING_STIFFNESS,
-                    )
-                    (fadeIn(enterSpring) togetherWith fadeOut(tween(VetraMotionTokens.FAST_MICRO_MS)))
-                        .using(SizeTransform(clip = false) { _, _ -> sizeSpring })
-                }
-            },
-            label = "glass_topbar_search",
-            modifier = Modifier.fillMaxWidth(),
-        ) { expanded ->
-            if (expanded) {
-                Surface(
-                    shape = VetraCapsuleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = VetraM3eTokens.chromeBorderStroke(),
-                    tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = VetraTopBarTokens.ActionCapsuleHeight),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        IconButton(
-                            onClick = {
-                                isInputActive = false
-                                keyboardController?.hide()
-                                focusManager.clearFocus(force = true)
-                                onSearchQueryChange("")
-                                onSearchExpandedChange(false)
-                            },
-                            modifier = Modifier.sizeIn(
-                                minWidth = 44.dp,
-                                minHeight = VetraTopBarTokens.ActionCapsuleHeight,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = VetraIcons.Back,
-                                contentDescription = clearSearchContentDescription,
-                                modifier = Modifier.size(VetraIconSize.Action),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (searchQuery.isEmpty()) {
-                                Text(
-                                    text = searchPlaceholder,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            BasicTextField(
-                                value = searchQuery,
-                                onValueChange = onSearchQueryChange,
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                ),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(focusRequester)
-                                    .onFocusChanged { focusState ->
-                                        if (focusState.isFocused) {
-                                            isInputActive = true
-                                        }
-                                    },
-                            )
-                        }
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { onSearchQueryChange("") },
-                                modifier = Modifier.sizeIn(
-                                    minWidth = 44.dp,
-                                    minHeight = VetraTopBarTokens.ActionCapsuleHeight,
-                                ),
-                            ) {
-                                Icon(
-                                    imageVector = VetraIcons.Close,
-                                    contentDescription = clearSearchContentDescription,
-                                    modifier = Modifier.size(VetraIconSize.Action),
-                                )
+        Row(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .graphicsLayer { alpha = titleAlpha }
+                .padding(end = if (isSearchExpanded) 0.dp else 156.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            navigationIcon?.invoke()
+            Text(
+                text = title,
+                style = monicaTitleStyle(title, isTopLevel = true),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = if (isLongTitle) 2 else 1,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (badgeCount != null && badgeCount > 0) VetraStatusPill(text = badgeCount.toString())
+        }
+
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Surface(
+                modifier = Modifier
+                    .height(56.dp)
+                    .pointerInput(isSearchExpanded, layoutDirection) {
+                        var totalDrag = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { totalDrag = 0f },
+                            onDragEnd = { totalDrag = 0f },
+                            onDragCancel = { totalDrag = 0f },
+                        ) { change, dragAmount ->
+                            totalDrag += dragAmount
+                            val isRtl = layoutDirection == LayoutDirection.Rtl
+                            val expand = if (isRtl) totalDrag > SWIPE_DRAG_THRESHOLD_PX else totalDrag < -SWIPE_DRAG_THRESHOLD_PX
+                            val collapse = if (isRtl) totalDrag < -SWIPE_DRAG_THRESHOLD_PX else totalDrag > SWIPE_DRAG_THRESHOLD_PX
+                            if (!isSearchExpanded && expand) {
+                                change.consume()
+                                latestOnSearchExpandedChange(true)
+                                totalDrag = 0f
+                            } else if (isSearchExpanded && collapse) {
+                                change.consume()
+                                closeSearch()
+                                totalDrag = 0f
                             }
                         }
-                    }
-                }
-            } else {
-                val swipeThresholdPx = with(density) { SEARCH_SWIPE_THRESHOLD.toPx() }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (navigationIcon != null) {
-                        navigationIcon()
-                    }
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        AdaptiveLargeHeaderTitle(
-                            title = title,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (badgeCount != null && badgeCount > 0) {
-                            VetraStatusPill(text = badgeCount.toString())
+                    },
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 2.dp,
+                shadowElevation = 0.dp,
+                border = VetraM3eTokens.chromeBorderStroke(),
+            ) {
+                AnimatedContent(
+                    targetState = isSearchExpanded,
+                    contentAlignment = Alignment.CenterEnd,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            (fadeIn(snap()) togetherWith fadeOut(snap()))
+                                .using(SizeTransform(clip = false) { _, _ -> snap() })
+                        } else {
+                            (fadeIn(tween(PILL_MORPH_MILLIS)) togetherWith fadeOut(tween(PILL_MORPH_MILLIS)))
+                                .using(SizeTransform(clip = false) { _, _ -> tween(PILL_MORPH_MILLIS, easing = FastOutSlowInEasing) })
                         }
-                    }
-                    Surface(
-                        shape = VetraCapsuleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = VetraM3eTokens.chromeBorderStroke(),
-                        tonalElevation = 0.dp,
-                        modifier = Modifier
-                            .heightIn(min = VetraTopBarTokens.ActionCapsuleHeight)
-                            .pointerInput(layoutDirection, swipeThresholdPx) {
-                                var accumulatedDragX = 0f
-                                var triggered = false
-                                detectHorizontalDragGestures(
-                                    onDragStart = {
-                                        accumulatedDragX = 0f
-                                        triggered = false
-                                    },
-                                    onDragEnd = {
-                                        accumulatedDragX = 0f
-                                        triggered = false
-                                    },
-                                    onDragCancel = {
-                                        accumulatedDragX = 0f
-                                        triggered = false
-                                    },
-                                    onHorizontalDrag = { _, dragAmount ->
-                                        accumulatedDragX += dragAmount
-                                        val isExpandSwipe = if (layoutDirection == LayoutDirection.Rtl) {
-                                            accumulatedDragX >= swipeThresholdPx
-                                        } else {
-                                            accumulatedDragX <= -swipeThresholdPx
-                                        }
-                                        if (!triggered && isExpandSwipe) {
-                                            triggered = true
-                                            latestOnSearchExpandedChange(true)
-                                        }
-                                    },
-                                )
-                            },
-                    ) {
+                    },
+                    label = "monica_topbar_pill_content",
+                ) { expanded ->
+                    if (expanded) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(0.dp),
                         ) {
-                            IconButton(
-                                onClick = { onSearchExpandedChange(true) },
-                                modifier = Modifier.sizeIn(
-                                    minWidth = 44.dp,
-                                    minHeight = VetraTopBarTokens.ActionCapsuleHeight,
-                                ),
+                            Box(
+                                modifier = Modifier.weight(1f).padding(start = 16.dp),
+                                contentAlignment = Alignment.CenterStart,
                             ) {
-                                Icon(
-                                    imageVector = VetraIcons.Search,
-                                    contentDescription = searchContentDescription,
-                                    modifier = Modifier.size(VetraIconSize.Action),
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = searchPlaceholder,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = resolvedFieldValue,
+                                    enabled = isSearchExpanded,
+                                    onValueChange = { newValue ->
+                                        fieldValueState = newValue
+                                        if (newValue.text != searchQuery) onSearchQueryChange(newValue.text)
+                                    },
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = { keyboardController?.hide() },
+                                        onSearch = { keyboardController?.hide() },
+                                    ),
+                                    interactionSource = searchInteractionSource,
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                                 )
                             }
-                            actions()
-                            if (overflowMenuContent != null) {
-                                Box {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (searchQuery.isNotEmpty()) {
                                     IconButton(
-                                        onClick = { overflowExpanded = true },
-                                        modifier = Modifier.sizeIn(
-                                            minWidth = 44.dp,
-                                            minHeight = VetraTopBarTokens.ActionCapsuleHeight,
-                                        ),
+                                        onClick = { onSearchQueryChange("") },
+                                        modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 48.dp),
                                     ) {
                                         Icon(
-                                            imageVector = VetraActionIcons.MoreVert,
-                                            contentDescription = moreContentDescription,
+                                            imageVector = VetraIcons.Close,
+                                            contentDescription = clearSearchContentDescription,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(VetraIconSize.Action),
                                         )
                                     }
-                                    DropdownMenu(
-                                        expanded = overflowExpanded,
-                                        onDismissRequest = { overflowExpanded = false },
-                                    ) {
-                                        overflowMenuContent { overflowExpanded = false }
-                                    }
                                 }
+                                IconButton(
+                                    onClick = { closeSearch() },
+                                    modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = VetraIcons.ChevronRight,
+                                        contentDescription = clearSearchContentDescription,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(VetraIconSize.Action),
+                                    )
+                                }
+                            }
+                        }
+                        LaunchedEffect(isSearchExpanded) {
+                            if (isSearchExpanded) {
+                                runCatching { focusRequester.requestFocus() }
+                                keyboardController?.show()
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(
+                                onClick = { onSearchExpandedChange(true) },
+                                modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(VetraIcons.Search, searchContentDescription, Modifier.size(VetraIconSize.Action))
+                            }
+                            actions()
+                            if (overflowMenuContent != null) {
+                                TopBarOverflowMenu(moreContentDescription, overflowMenuContent)
                             }
                         }
                     }
@@ -375,11 +363,8 @@ fun VetraSearchableGlassTopBar(
     }
 }
 
-/**
- * Simple title-only immersive top bar for Security Center, Settings, and secondary pages.
- * Top-level pages (`navigationIcon == null`) use the generous [VetraTopBarTokens.ContentHeight]
- * (`80.dp`) large-title header with adaptive font sizing.
- */
+/** Simple title-only Monica Expressive top bar for Security Center, Settings, and secondary pages. */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun VetraSimpleGlassTopBar(
     glassState: VetraGlassState,
@@ -392,211 +377,37 @@ fun VetraSimpleGlassTopBar(
     overflowMenuContent: (@Composable ColumnScope.(dismiss: () -> Unit) -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    var overflowExpanded by remember { mutableStateOf(false) }
     val isTopLevel = navigationIcon == null
-
-    VetraLargeTitleHeaderContainer(
-        glassState = glassState,
-        modifier = modifier,
-        scrolled = scrolled,
-        consumeStatusBarInsets = consumeStatusBarInsets,
-        minContentHeight = if (isTopLevel) VetraTopBarTokens.ContentHeight else 64.dp,
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(topBarInsetModifier(consumeStatusBarInsets))
+            .heightIn(min = if (isTopLevel) 88.dp else 64.dp)
+            .padding(
+                horizontal = if (isTopLevel) 24.dp else 16.dp,
+                vertical = if (isTopLevel) 16.dp else 8.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            navigationIcon?.invoke()
-            if (isTopLevel) {
-                AdaptiveLargeHeaderTitle(
-                    title = title,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                BasicText(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    autoSize = TextAutoSize.StepBased(
-                        minFontSize = 16.sp,
-                        maxFontSize = 20.sp,
-                        stepSize = 1.sp,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { heading() },
-                )
-            }
-            actions()
-            if (overflowMenuContent != null) {
-                Box {
-                    IconButton(
-                        onClick = { overflowExpanded = true },
-                        modifier = Modifier.sizeIn(
-                            minWidth = 44.dp,
-                            minHeight = VetraTopBarTokens.ActionCapsuleHeight,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = VetraActionIcons.MoreVert,
-                            contentDescription = moreContentDescription,
-                            modifier = Modifier.size(VetraIconSize.Action),
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = overflowExpanded,
-                        onDismissRequest = { overflowExpanded = false },
-                    ) {
-                        overflowMenuContent { overflowExpanded = false }
-                    }
-                }
-            }
+        navigationIcon?.invoke()
+        Text(
+            text = title,
+            style = monicaTitleStyle(title, isTopLevel = isTopLevel),
+            fontWeight = if (isTopLevel) FontWeight.Bold else FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = if (isTopLevel && title.length > 10) 2 else 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        actions()
+        if (overflowMenuContent != null) {
+            TopBarOverflowMenu(moreContentDescription, overflowMenuContent)
         }
     }
 }
 
-@Composable
-private fun AdaptiveLargeHeaderTitle(
-    title: String,
-    modifier: Modifier = Modifier,
-) {
-    val baseStyle = MaterialTheme.typography.headlineLarge.copy(
-        fontSize = 28.sp,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-    BasicText(
-        text = title,
-        style = baseStyle,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        autoSize = TextAutoSize.StepBased(
-            minFontSize = 18.sp,
-            maxFontSize = 28.sp,
-            stepSize = 1.sp,
-        ),
-        modifier = modifier.semantics { heading() },
-    )
-}
-
-@Composable
-private fun VetraLargeTitleHeaderContainer(
-    glassState: VetraGlassState,
-    modifier: Modifier,
-    scrolled: Boolean,
-    consumeStatusBarInsets: Boolean,
-    minContentHeight: Dp,
-    content: @Composable RowScope.() -> Unit,
-) {
-    val policy = LocalVetraVisualPolicy.current
-    val view = LocalView.current
-    val isHardwareAccelerated = !view.isAttachedToWindow || view.isHardwareAccelerated
-    val effectiveGlass = isVetraInAppGlassAllowed(
-        policy = policy,
-        role = VetraGlassSurfaceRole.FLOATING_CHROME,
-        isHardwareAccelerated = isHardwareAccelerated,
-    )
-    val scheme = MaterialTheme.colorScheme
-    val isDark = scheme.surface.luminance() < 0.5f
-    val oledPureBlack = LocalVetraOledPureBlack.current || policy.isOledPureBlack
-    val reducedMotion = isVetraReducedMotionEnabled
-    val glassTintAlpha = VetraLiquidGlassTokens.resolveTintAlpha(
-        isDark = isDark,
-        isOledPureBlack = oledPureBlack,
-        isSolidFallback = !effectiveGlass,
-    )
-
-    val scrolledTintColor = when {
-        policy.isSolidSurfaceForced -> scheme.surfaceContainerHigh
-        effectiveGlass && isDark -> scheme.surfaceContainerHigh.copy(alpha = glassTintAlpha)
-        effectiveGlass -> Color.White.copy(alpha = glassTintAlpha)
-        isDark -> scheme.surfaceContainerHigh
-        else -> Color.White.copy(alpha = 0.96f)
-    }
-    // Single-tint rule (UI_DESIGN_SPEC §4.1): keep outer Surface transparent when hazeGlass applies tint
-    val targetSurfaceColor = when {
-        scrolled && effectiveGlass -> Color.Transparent
-        scrolled -> scrolledTintColor
-        policy.isSolidSurfaceForced -> scheme.background
-        else -> Color.Transparent
-    }
-    val surfaceColor by animateColorAsState(
-        targetValue = targetSurfaceColor,
-        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = reducedMotion),
-        label = "vetra_large_topbar_bg",
-    )
-    val dividerColor by animateColorAsState(
-        targetValue = when {
-            !scrolled -> Color.Transparent
-            policy.isSolidSurfaceForced -> scheme.outline
-            oledPureBlack -> LocalVetraExtendedColors.current.oledChromeBorder
-            else -> scheme.outlineVariant.copy(alpha = 0.65f)
-        },
-        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = reducedMotion),
-        label = "vetra_large_topbar_divider",
-    )
-    val elevation by animateDpAsState(
-        targetValue = if (scrolled && !effectiveGlass && !oledPureBlack && !policy.isSolidSurfaceForced) 2.dp else 0.dp,
-        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = reducedMotion),
-        label = "vetra_large_topbar_elevation",
-    )
-
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = surfaceColor,
-        shadowElevation = elevation,
-        tonalElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (scrolled && effectiveGlass) {
-                        Modifier.hazeGlass(
-                            input = HazeInput.Sources(glassState.hazeState),
-                            style = GlassStyle.regular.then { tint(scrolledTintColor) },
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (consumeStatusBarInsets && !LocalVetraStatusBarConsumedByBanner.current) {
-                            Modifier.windowInsetsPadding(
-                                WindowInsets.statusBars.union(
-                                    WindowInsets.displayCutout.only(WindowInsetsSides.Top),
-                                ),
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .heightIn(min = minContentHeight)
-                    .padding(horizontal = VetraTopBarTokens.HorizontalPadding, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                content = content,
-            )
-            HorizontalDivider(
-                thickness = if (oledPureBlack) 0.5.dp else 0.75.dp,
-                color = dividerColor,
-            )
-        }
-    }
-}
-
-/**
- * Compact 4-tier visual password strength pill badge (Weak / Fair / Good / Strong)
- * rendered without exposing plaintext.
- */
+/** Compact 4-tier visual password strength pill badge (Weak / Fair / Good / Strong). */
 @Composable
 fun VetraPasswordStrengthBadge(
     tier: Int,
@@ -610,27 +421,14 @@ fun VetraPasswordStrengthBadge(
         2 -> extended.strengthGood
         else -> extended.strengthStrong
     }
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = tint.copy(alpha = 0.14f),
-        modifier = modifier,
-    ) {
+    Surface(shape = RoundedCornerShape(8.dp), color = tint.copy(alpha = 0.14f), modifier = modifier) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .background(tint, CircleShape),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = tint,
-                maxLines = 1,
-            )
+            Box(modifier = Modifier.size(6.dp).background(tint, CircleShape))
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
         }
     }
 }

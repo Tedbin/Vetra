@@ -38,8 +38,8 @@ enum class VetraGlassSurfaceRole {
 }
 
 /**
- * Elevation and border tokens for regular cards under §3.1 (default no-border) and §3.2
- * (Light mode restrained shadow separation).
+ * Elevation and border tokens for regular cards under default no-border and Light mode
+ * restrained shadow separation contracts.
  */
 @Immutable
 object VetraCardElevationTokens {
@@ -90,10 +90,10 @@ data class VetraVisualPolicy(
     )
 
     /**
-     * Default no-border contract (§3.1):
+     * Default no-border contract:
      * - Standard Light mode (including Dynamic Monet) and standard Dark mode: `null` (no border).
      * - Solid high-contrast mode (or system high contrast): `1.dp` using [ColorScheme.outline].
-     * - OLED pure-black mode: `0.5.dp` hairline using [ColorScheme.outlineVariant] at 55% alpha.
+     * - OLED pure-black mode: `1.dp` border using [ColorScheme.outlineVariant] at 55% alpha.
      */
     fun cardBorderStroke(colorScheme: ColorScheme): BorderStroke? = when {
         isSolidSurfaceForced -> BorderStroke(
@@ -108,7 +108,7 @@ data class VetraVisualPolicy(
     }
 
     /**
-     * Resolves card shadow elevation (§3.2):
+     * Resolves card shadow elevation:
      * - Light mode: restrained shadow (`1.5.dp` resting, `4.dp` pressed) over tinted canvas.
      * - Dark and OLED modes: `0.dp` (hierarchy is expressed via monotonic luminance tiers).
      */
@@ -122,7 +122,7 @@ data class VetraVisualPolicy(
     }
 
     /**
-     * Resolves default regular card container color (§3.2):
+     * Resolves default regular card container color:
      * - Light mode: [ColorScheme.surfaceContainerLowest] (pure/near white) against tinted canvas.
      * - Dark / OLED mode: [ColorScheme.surfaceContainerLow] (one step above canvas).
      */

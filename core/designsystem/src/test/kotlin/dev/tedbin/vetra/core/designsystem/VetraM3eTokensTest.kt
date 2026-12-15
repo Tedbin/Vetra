@@ -79,6 +79,13 @@ class VetraM3eTokensTest {
                 "Expected card surface brighter than canvas in $palette",
                 scheme.surfaceContainerLow.luminance() > scheme.background.luminance(),
             )
+            assertTrue(
+                "Expected non-inverted Light surface ladder in $palette",
+                scheme.surfaceContainerLowest.luminance() > scheme.surfaceContainerLow.luminance() &&
+                    scheme.surfaceContainerLow.luminance() > scheme.surfaceContainer.luminance() &&
+                    scheme.surfaceContainer.luminance() > scheme.surfaceContainerHigh.luminance() &&
+                    scheme.surfaceContainerHigh.luminance() > scheme.surfaceContainerHighest.luminance(),
+            )
         }
     }
 
@@ -123,7 +130,7 @@ class VetraM3eTokensTest {
     fun cardBordersApplyOnlyInOledAndHighContrastModes() {
         assertEquals(Color(0xFF222B2B), oledBorderLow)
         assertEquals(Color(0xFF2A3636), oledBorderHigh)
-        assertEquals(0.5.dp, VetraOledTokens.oledBorderWidth)
+        assertEquals(1.dp, VetraOledTokens.oledBorderWidth)
 
         val highContrastStroke = VetraM3eTokens.resolveCardBorderStroke(
             highContrast = true,
@@ -137,7 +144,7 @@ class VetraM3eTokensTest {
             oledPureBlack = true,
             outlineColor = Color(0xFF7B8989),
         )
-        assertEquals(BorderStroke(0.5.dp, Color(0xFF222B2B)), oledStroke)
+        assertEquals(BorderStroke(1.dp, Color(0xFF222B2B)), oledStroke)
 
         val lightStroke = VetraM3eTokens.resolveCardBorderStroke(
             highContrast = false,
@@ -263,17 +270,14 @@ class VetraM3eTokensTest {
         assertEquals(raw, annotated.text)
         assertEquals(raw.length, annotated.spanStyles.size)
 
-        // Indices 3 ('2') and 7 ('4') get 4.sp visual gap; last index 11 does not
         assertEquals(4.sp, annotated.spanStyles[3].item.letterSpacing)
         assertEquals(4.sp, annotated.spanStyles[7].item.letterSpacing)
         assertNotEquals(4.sp, annotated.spanStyles[11].item.letterSpacing)
 
-        // Digit, letter, symbol three-color highlighting
         assertEquals(DarkVetraExtendedColors.passwordLetter, annotated.spanStyles[0].item.color)
         assertEquals(DarkVetraExtendedColors.passwordDigit, annotated.spanStyles[2].item.color)
         assertEquals(DarkVetraExtendedColors.passwordSymbol, annotated.spanStyles[4].item.color)
 
-        // Secret typography enforces tnum, zero
         assertEquals("tnum, zero", VetraSecretTypography.otpHero.fontFeatureSettings)
         assertEquals("tnum, zero", VetraSecretTypography.otpInline.fontFeatureSettings)
         assertEquals("tnum, zero", VetraSecretTypography.passwordMono.fontFeatureSettings)

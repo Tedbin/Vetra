@@ -39,7 +39,7 @@ data class VetraSurfaceTokens(
 /**
  * Unified Material 3 Expressive (M3E) layout and surface tokens for connected card groups,
  * 16dp horizontal list margins, unified Dock bottom clearance, elevated modal sheets, and
- * borderless-by-default Light/Dark cards with OLED & high-contrast hairline borders.
+ * borderless-by-default Light/Dark cards with OLED & high-contrast borders.
  */
 object VetraM3eTokens {
     val ListHorizontalPadding: Dp = 16.dp
@@ -74,11 +74,6 @@ object VetraM3eTokens {
         else -> null
     }
 
-    /**
-     * Card fill color: crisp `surfaceContainerLowest` in Light mode (paired with subtle
-     * [listCardShadowElevation] for tonal separation without borders) and `surfaceContainerLow`
-     * in Dark/OLED modes.
-     */
     @Composable
     fun listCardContainerColor(): Color {
         val scheme = MaterialTheme.colorScheme
@@ -86,10 +81,6 @@ object VetraM3eTokens {
         return if (isLightSurface) scheme.surfaceContainerLowest else scheme.surfaceContainerLow
     }
 
-    /**
-     * Subtle card elevation in Light mode (UI_DESIGN_SPEC §3.2) so borderless cards retain
-     * tactile depth against the canvas; `0.dp` in Dark, OLED pure-black, and solid high-contrast.
-     */
     @Composable
     fun listCardShadowElevation(
         oledPureBlack: Boolean = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack,
@@ -112,10 +103,6 @@ object VetraM3eTokens {
     @Composable
     fun modalCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerHighest
 
-    /**
-     * Default borderless card policy (UI_DESIGN_SPEC §3.1): returns a border ONLY when
-     * `oledPureBlack` or `solidHighContrastMode` / high-contrast is active via [LocalVetraVisualPolicy].
-     */
     @Composable
     fun cardBorderStroke(
         highContrast: Boolean = LocalVetraVisualPolicy.current.isSolidSurfaceForced,
@@ -147,6 +134,106 @@ object VetraM3eTokens {
  * hosted inside the Compact floating bottom Dock; pair with `navigationBarsPadding()`.
  */
 val VetraDockContentBottomPadding: Dp = VetraM3eTokens.DockContentBottomPadding
+
+/**
+ * Monica Pass detail section layout: external `titleSmall` section header (`onSurfaceVariant`),
+ * `8.dp` header-to-cards gap, and `2.dp` connected item seams.
+ */
+@Composable
+fun MonicaDetailSectionLayout(
+    title: String? = null,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (!title.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { heading() },
+                )
+                trailing?.invoke()
+            }
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
+            content = content,
+        )
+    }
+}
+
+/**
+ * Monica Pass connected detail item surface (`24.dp` outer / `4.dp` inner radius,
+ * `surfaceContainerLow` fill, `0.dp` shadow, OLED/high-contrast border only).
+ */
+@Composable
+fun MonicaDetailGroupItem(
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = connectedCardShape(
+        index = index,
+        count = count,
+        outerRadius = VetraM3eTokens.ConnectedCardOuterRadius,
+        innerRadius = VetraM3eTokens.ConnectedCardInnerRadius,
+    )
+    val border = VetraM3eTokens.cardBorderStroke()
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            enabled = enabled,
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            border = border,
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
+        }
+    } else {
+        Surface(
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            border = border,
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
+        }
+    }
+}
 
 /**
  * Reusable M3E group section header aligned with the connected-list margin grid.
@@ -210,10 +297,7 @@ fun VetraConnectedCardGroup(
 }
 
 /**
- * Single M3E filled connected card with position-aware corners (`24.dp` outer / `4.dp` inner),
- * borderless-by-default surface layering (`surfaceContainerLowest` + subtle shadow in Light mode,
- * hairline border only on OLED pure black or high-contrast), and generous internal breathing room
- * (`16.dp` horizontal / `14.dp` vertical).
+ * Single M3E filled connected card with position-aware corners (`24.dp` outer / `4.dp` inner).
  */
 @Composable
 fun VetraConnectedCard(

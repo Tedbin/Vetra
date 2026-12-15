@@ -218,7 +218,7 @@ internal val CatppuccinLatteScheme = lightColorScheme(
     errorContainer = Color(0xFFFFD9DF), onErrorContainer = Color(0xFF41000E),
     outline = Color(0xFF8C8FA1), outlineVariant = Color(0xFFBCC0CC),
     scrim = ScrimBlack,
-    surfaceBright = Color(0xFFFFFFFF), surfaceDim = Color(0xFFCFD4DF),
+    surfaceBright = Color(0xFFFFFFFF), surfaceDim = Color(0xFFC4C9D4),
     surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF5F7FA),
     surfaceContainer = Color(0xFFE9ECF2), surfaceContainerHigh = Color(0xFFDCE0E8),
     surfaceContainerHighest = Color(0xFFCCD0DA),
