@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockHeight
 import dev.tedbin.vetra.core.designsystem.VetraEmptyStateCard
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
@@ -76,6 +78,8 @@ fun EntryDetailScreen(
     val undoLabel = stringResource(R.string.delete_undo_action)
     val trashedMsg = stringResource(R.string.delete_trashed_snackbar, detail?.summary?.title.orEmpty())
     val canMoveGroup = remember(state.groups) { state.groups.count { !it.isRecycleBin } > 1 }
+    val showBottomActionBar = detail != null && !state.isReadOnlyLegacyKdbx3 && !state.isInRecycleBin
+    val bottomDockHeight = LocalVetraBottomDockHeight.current
 
     fun triggerCopyWithFeedback(label: String, value: String) {
         if (value.isEmpty()) return
@@ -85,6 +89,15 @@ fun EntryDetailScreen(
         scope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
+        }
+    }
+
+    fun triggerPasswordCopy() {
+        val revealed = state.revealedPassword
+        if (revealed != null) {
+            triggerCopyWithFeedback("Password", revealed)
+        } else {
+            onEvent(EntryDetailEvent.QuickCopyPassword(::triggerCopyWithFeedback))
         }
     }
 
@@ -137,10 +150,32 @@ fun EntryDetailScreen(
                 )
             }
         },
+        bottomBar = {
+            if (showBottomActionBar && detail != null) {
+                val kind = detail.summary.kind
+                val copyPasswordLabel = stringResource(R.string.detail_copy_password_blind)
+                val copyNotesLabel = stringResource(R.string.detail_copy)
+                val (primaryCopyLabel, onPrimaryCopy) = when {
+                    kind == EntryKind.SecureNote && detail.notes.isNotBlank() ->
+                        copyNotesLabel to { triggerCopyWithFeedback("Notes", detail.notes) }
+                    kind == EntryKind.TotpOnly && state.otpSnapshot != null && !isScreenRecordingActive ->
+                        copyNotesLabel to { state.otpSnapshot?.let { triggerCopyWithFeedback("TOTP", it.code) }; Unit }
+                    kind != EntryKind.BankCard && kind != EntryKind.IdentityDoc && kind != EntryKind.SecureNote ->
+                        copyPasswordLabel to { triggerPasswordCopy() }
+                    else -> null to null
+                }
+                EntryDetailBottomActionBar(
+                    enabled = !state.isBusy,
+                    primaryCopyLabel = primaryCopyLabel,
+                    onPrimaryCopyClick = onPrimaryCopy,
+                    onEditClick = { onEditClick(detail.summary.uuid) },
+                )
+            }
+        },
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.navigationBarsPadding(),
+                modifier = if (showBottomActionBar) Modifier else Modifier.navigationBarsPadding(),
             )
         },
     ) { innerPadding ->
@@ -168,6 +203,7 @@ fun EntryDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.SectionVerticalSpacing),
@@ -278,14 +314,7 @@ fun EntryDetailScreen(
                                 isScreenRecordingActive = isScreenRecordingActive,
                                 onToggleRevealPassword = { onEvent(EntryDetailEvent.ToggleRevealPassword) },
                                 onCopyUsername = { triggerCopyWithFeedback("Username", detail.username) },
-                                onCopyPassword = {
-                                    val revealed = state.revealedPassword
-                                    if (revealed != null) {
-                                        triggerCopyWithFeedback("Password", revealed)
-                                    } else {
-                                        onEvent(EntryDetailEvent.QuickCopyPassword(::triggerCopyWithFeedback))
-                                    }
-                                },
+                                onCopyPassword = ::triggerPasswordCopy,
                                 onCopyUrl = { url -> triggerCopyWithFeedback("URL", url) },
                                 onShowQr = { activeQrPayload = it },
                             )
@@ -393,7 +422,17 @@ fun EntryDetailScreen(
                 onRestoreHistory = { onEvent(EntryDetailEvent.RestoreHistory(it)) },
                 onSaveAsNewEntry = { onEvent(EntryDetailEvent.SaveHistoryAsNewEntry(it)) },
             )
-            Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp))
+            EntryDetailMetadataFooter(
+                detail = detail,
+                groupName = groupName,
+                onCopyUuid = { uuid -> triggerCopyWithFeedback("UUID", uuid) },
+            )
+            val bottomSpacerModifier = if (showBottomActionBar) {
+                Modifier.height(24.dp + bottomDockHeight)
+            } else {
+                Modifier.navigationBarsPadding().height(24.dp + bottomDockHeight)
+            }
+            Spacer(modifier = bottomSpacerModifier)
         }
     }
 

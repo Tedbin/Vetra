@@ -1,10 +1,9 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -39,10 +37,13 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.LocalVetraOledPureBlack
 import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
+import dev.tedbin.vetra.core.designsystem.VetraElevatedCardSurface
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.model.EntryDetail
 import java.util.Locale
 import kotlin.math.abs
@@ -77,15 +78,13 @@ internal fun SecureNotesEmptyState(
     onCreateNote: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    VetraElevatedCardSurface(
+        modifier = modifier,
         shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
-        color = VetraM3eTokens.listCardContainerColor(),
-        border = VetraM3eTokens.cardBorderStroke(),
-        tonalElevation = 0.dp,
-        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -121,7 +120,7 @@ internal fun SecureNotesEmptyState(
 @Composable
 private fun resolveNoteTileContainerColor(detail: EntryDetail, isMarkdown: Boolean): Color {
     val scheme = MaterialTheme.colorScheme
-    val base = VetraM3eTokens.listCardContainerColor()
+    val base = LocalVetraVisualPolicy.current.cardContainerColor(scheme)
     val isOled = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack
     val isDark = scheme.background.luminance() < 0.5f
     val primaryTag = detail.summary.tags.firstOrNull()?.trim()?.lowercase(Locale.ROOT)
@@ -136,8 +135,8 @@ private fun resolveNoteTileContainerColor(detail: EntryDetail, isMarkdown: Boole
     }
     val tintAlpha = when {
         isOled -> 0.14f
-        isDark -> 0.18f
-        else -> 0.24f
+        isDark -> 0.16f
+        else -> 0.20f
     }
     return accent.copy(alpha = tintAlpha).compositeOver(base)
 }
@@ -153,22 +152,17 @@ internal fun SecureNoteGridCard(
     val updatedLabel = remember(detail.summary.updatedAtEpochSec) {
         if (detail.summary.updatedAtEpochSec > 0L) formatEpochTimestamp(detail.summary.updatedAtEpochSec) else ""
     }
-    val shape = RoundedCornerShape(18.dp)
-    val tileBorder = VetraM3eTokens.cardBorderStroke()
-        ?: BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-    Surface(
-        shape = shape,
-        color = resolveNoteTileContainerColor(detail = detail, isMarkdown = isMarkdown),
-        border = tileBorder,
-        tonalElevation = 0.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .clickable(onClick = onClick),
+    VetraElevatedCardSurface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        containerColor = resolveNoteTileContainerColor(detail = detail, isMarkdown = isMarkdown),
+        contentPadding = PaddingValues(
+            horizontal = VetraSpacing.CardPaddingHorizontal,
+            vertical = VetraSpacing.CardPaddingVertical,
+        ),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -178,12 +172,20 @@ internal fun SecureNoteGridCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = if (isMarkdown) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                    color = if (isMarkdown) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    },
                 ) {
                     Text(
                         text = stringResource(if (isMarkdown) R.string.note_format_markdown else R.string.note_format_plain),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isMarkdown) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = if (isMarkdown) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        },
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }
@@ -192,14 +194,15 @@ internal fun SecureNoteGridCard(
                         imageVector = VetraIcons.Star,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(VetraIconSize.InlineStatus),
                     )
                 }
             }
             Text(
                 text = detail.summary.title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -248,7 +251,7 @@ internal fun NoteTaskProgressRing(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Canvas(modifier = Modifier.size(16.dp)) {
+        Canvas(modifier = Modifier.size(VetraIconSize.InlineStatus)) {
             val strokePx = 2.2.dp.toPx()
             val inset = strokePx / 2f
             val arcSize = Size(size.width - strokePx, size.height - strokePx)

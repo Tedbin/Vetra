@@ -9,7 +9,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,8 +28,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
+import dev.tedbin.vetra.core.designsystem.VetraAvatarTokens
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
@@ -77,6 +87,8 @@ internal fun AuthenticatorEmptyStateCard(
     val haptics = rememberVetraHaptics()
     VetraConnectedCard(
         position = ConnectedCardPosition.Single,
+        containerColor = VetraM3eTokens.listCardContainerColor(),
+        border = VetraM3eTokens.cardBorderStroke(),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
     ) {
         Column(
@@ -117,7 +129,9 @@ internal fun AuthenticatorEmptyStateCard(
 }
 
 /**
- * Compact 2-column tile grid for Authenticator TOTP / Steam Guard items.
+ * Virtualized 2-column tile grid for Authenticator TOTP / Steam Guard items.
+ * Uses [LazyVerticalGrid] instead of non-virtualized Column/Row loops so large vaults
+ * scroll smoothly without eager composition.
  */
 @Composable
 internal fun AuthenticatorTotpTileGrid(
@@ -131,26 +145,34 @@ internal fun AuthenticatorTotpTileGrid(
     onCopyResolved: (EntrySummary, CopyableOtpResolution) -> Unit,
     onPinLiveNotification: ((EntrySummary) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    gridState: LazyGridState = rememberLazyGridState(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    headerContent: (LazyGridScope.() -> Unit)? = null,
 ) {
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        entries.chunked(2).forEach { rowItems ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowItems.forEach { entry ->
-                    AuthenticatorTotpTileCard(
-                        entry = entry,
-                        isSteam = isSteamAuthenticatorEntry(entry, steamEntryUuids),
-                        snapshot = snapshots[entry.uuid],
-                        nextSnapshot = nextSnapshots[entry.uuid],
-                        isScreenRecordingActive = isScreenRecordingActive,
-                        isPinnedLiveNotification = pinnedEntryId == entry.uuid,
-                        onCardClick = { onCardClick(entry) },
-                        onCopyResolved = { resolution -> onCopyResolved(entry, resolution) },
-                        onPinLiveNotification = onPinLiveNotification?.let { cb -> { cb(entry) } },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
-            }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        state = gridState,
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        headerContent?.invoke(this)
+        items(
+            items = entries,
+            key = { it.uuid },
+        ) { entry ->
+            AuthenticatorTotpTileCard(
+                entry = entry,
+                isSteam = isSteamAuthenticatorEntry(entry, steamEntryUuids),
+                snapshot = snapshots[entry.uuid],
+                nextSnapshot = nextSnapshots[entry.uuid],
+                isScreenRecordingActive = isScreenRecordingActive,
+                isPinnedLiveNotification = pinnedEntryId == entry.uuid,
+                onCardClick = { onCardClick(entry) },
+                onCopyResolved = { resolution -> onCopyResolved(entry, resolution) },
+                onPinLiveNotification = onPinLiveNotification?.let { cb -> { cb(entry) } },
+            )
         }
     }
 }
@@ -178,6 +200,7 @@ internal fun AuthenticatorTotpTileCard(
     val isWarning = remaining in 1..5
     val displayCode = formatAuthenticatorDisplayCode(code, isSteam)
     val placeholderCode = if (isSteam) "•••••" else "••• •••"
+    val codeColor = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.primary
 
     ExpiringOtpVibrationEffect(isWarning && code.isNotBlank(), period, remaining)
 
@@ -190,7 +213,7 @@ internal fun AuthenticatorTotpTileCard(
         }),
         containerColor = VetraM3eTokens.listCardContainerColor(),
         border = VetraM3eTokens.cardBorderStroke(),
-        contentPadding = PaddingValues(10.dp),
+        contentPadding = PaddingValues(12.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -203,19 +226,31 @@ internal fun AuthenticatorTotpTileCard(
                     urls = entry.urls,
                     iconKey = entry.iconKey,
                     fallbackIcon = if (isSteam) VetraIcons.Authenticator else null,
-                    size = 32.dp,
-                    cornerRadius = 10.dp,
+                    size = VetraAvatarTokens.CompactTileSize,
+                    cornerRadius = VetraAvatarTokens.CompactTileCornerRadius,
                 )
                 if (onPinLiveNotification != null) {
                     PinLiveNotificationButton(isPinnedLiveNotification, onPinLiveNotification, iconSize = 18.dp)
                 }
             }
-            Text(
-                text = entry.title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = entry.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (entry.subtitle.isNotBlank()) {
+                    Text(
+                        text = entry.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             if (isScreenRecordingActive) {
                 VetraMaskedSecretBox(
                     maskText = placeholderCode,
@@ -223,29 +258,49 @@ internal fun AuthenticatorTotpTileCard(
                 )
             } else {
                 VetraForceLtr {
-                    Text(
+                    BasicText(
                         text = displayCode.ifBlank { placeholderCode },
-                        style = VetraSecretTypography.otpInline,
-                        color = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.primary,
+                        style = VetraSecretTypography.otpInline.copy(
+                            color = codeColor,
+                            fontSize = 19.sp,
+                            lineHeight = 23.sp,
+                            letterSpacing = 1.sp,
+                        ),
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Clip,
+                        autoSize = TextAutoSize.StepBased(
+                            minFontSize = 12.sp,
+                            maxFontSize = 19.sp,
+                            stepSize = 1.sp,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .vetraOtpWarningPulse(isWarning && code.isNotBlank()),
                     )
                 }
             }
             val tileNextCode = nextSnapshot?.code
             if (isWarning && !isScreenRecordingActive && !tileNextCode.isNullOrBlank()) {
                 VetraForceLtr {
-                    Text(
+                    BasicText(
                         text = stringResource(
                             R.string.authenticator_next_code,
                             formatAuthenticatorDisplayCode(tileNextCode, isSteam),
                         ),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum, zero"),
-                        color = extendedColors.otpWarning,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = extendedColors.otpWarning,
+                            fontFeatureSettings = "tnum, zero",
+                        ),
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Clip,
+                        autoSize = TextAutoSize.StepBased(
+                            minFontSize = 9.sp,
+                            maxFontSize = 11.sp,
+                            stepSize = 1.sp,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }

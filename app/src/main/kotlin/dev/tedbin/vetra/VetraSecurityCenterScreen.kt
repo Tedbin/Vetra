@@ -1,7 +1,7 @@
 package dev.tedbin.vetra
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -29,9 +28,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
@@ -41,6 +43,9 @@ import dev.tedbin.vetra.core.designsystem.VetraIconBadge
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
+import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
+import dev.tedbin.vetra.core.designsystem.vetraGlassScrollSource
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.model.VaultHealthReport
@@ -51,12 +56,16 @@ import dev.tedbin.vetra.feature.vault.collectExpiringWalletAlerts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 
 /**
- * Plan 1 "Crystalline Vault" Security Center tab powered by zero-plaintext Rust `auditVaultHealth`
- * and `listAllPasskeys`, featuring a semi-circular 4-segment health gauge, 2x3 M3E connected risk
- * tiles, expandable audit drill-down, 30-day wallet expiry alerts, and M3E quick shortcuts.
+ * Security Center tab powered by zero-plaintext Rust `auditVaultHealth` and `listAllPasskeys`.
+ *
+ * Layering & state contract:
+ * - Large-title [VetraSimpleGlassTopBar] sits in a [Box] overlay above the scrollable content,
+ *   with [vetraGlassScrollSource] attached strictly to the scrollable body.
+ * - While the async audit is running, [SecurityHealthGaugeCard] renders a scanning state and
+ *   NEVER flashes a fake `100` score.
+ * - Bottom clearance is driven dynamically by [LocalVetraBottomDockClearance].
  */
 @Composable
 internal fun SecurityCenterTabScreen(
@@ -70,8 +79,12 @@ internal fun SecurityCenterTabScreen(
     onPersistMutation: suspend () -> Unit,
 ) {
     val extendedColors = LocalVetraExtendedColors.current
+    val haptics = rememberVetraHaptics()
+    val density = LocalDensity.current
+    val bottomDockClearance = LocalVetraBottomDockClearance.current
     val scope = rememberCoroutineScope()
     var report by remember(handle) { mutableStateOf<VaultHealthReport?>(null) }
+    var isAuditing by remember(handle) { mutableStateOf(true) }
     var passkeyCount by remember(handle) { mutableIntStateOf(0) }
     var entryMap by remember(handle) { mutableStateOf<Map<String, EntrySummary>>(emptyMap()) }
     var expandedMetricIndex by remember(handle) { mutableStateOf<Int?>(null) }
@@ -80,17 +93,30 @@ internal fun SecurityCenterTabScreen(
     var reloadTick by remember(handle) { mutableIntStateOf(0) }
 
     LaunchedEffect(handle, reloadTick) {
-        if (handle.isLocked()) return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            val nowSec = System.currentTimeMillis() / 1000L
-            report = runCatching { handle.auditVaultHealth(nowSec) }.getOrNull()
-            passkeyCount = runCatching { handle.listAllPasskeys().size }.getOrDefault(0)
-            val allSummaries = runCatching { handle.listEntries(includeRecycleBin = false) }.getOrDefault(emptyList())
-            entryMap = allSummaries.associateBy { it.uuid }
-            val walletDetails = allSummaries
-                .filter { it.kind == EntryKind.BankCard || it.kind == EntryKind.IdentityDoc }
-                .mapNotNull { s -> runCatching { handle.getEntryDetail(s.uuid) }.getOrNull() }
-            expiringWalletAlerts = collectExpiringWalletAlerts(walletDetails)
+        if (handle.isLocked()) {
+            isAuditing = false
+            return@LaunchedEffect
+        }
+        isAuditing = true
+        try {
+            withContext(Dispatchers.IO) {
+                val nowSec = System.currentTimeMillis() / 1000L
+                val nextReport = runCatching { handle.auditVaultHealth(nowSec) }.getOrNull()
+                val nextPasskeyCount = runCatching { handle.listAllPasskeys().size }.getOrDefault(0)
+                val allSummaries = runCatching { handle.listEntries(includeRecycleBin = false) }.getOrDefault(emptyList())
+                val nextEntryMap = allSummaries.associateBy { it.uuid }
+                val walletDetails = allSummaries
+                    .filter { it.kind == EntryKind.BankCard || it.kind == EntryKind.IdentityDoc }
+                    .mapNotNull { s -> runCatching { handle.getEntryDetail(s.uuid) }.getOrNull() }
+                val nextWalletAlerts = collectExpiringWalletAlerts(walletDetails)
+
+                report = nextReport
+                passkeyCount = nextPasskeyCount
+                entryMap = nextEntryMap
+                expiringWalletAlerts = nextWalletAlerts
+            }
+        } finally {
+            isAuditing = false
         }
     }
 
@@ -109,113 +135,151 @@ internal fun SecurityCenterTabScreen(
     }
 
     val scrollState = rememberScrollState()
-    Column(modifier = Modifier.fillMaxSize()) {
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val topBarClearance = if (topBarHeightPx > 0) {
+        with(density) { topBarHeightPx.toDp() }
+    } else {
+        VetraTopBarTokens.ContentHeight + 36.dp
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .vetraGlassScrollSource(glassState)
+                .verticalScroll(scrollState)
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = topBarClearance + 8.dp,
+                    bottom = bottomDockClearance,
+                ),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            SecurityHealthGaugeCard(
+                score = r?.score,
+                totalAudited = r?.totalLoginEntries,
+                passkeyCount = passkeyCount,
+                strongCount = healthyCount,
+                goodCount = oldOnly,
+                fairCount = reusedOnly,
+                weakCount = weakSet.size,
+                isLoading = isAuditing || r == null,
+            )
+
+            if (r != null) {
+                val expiringUuids = remember(r) { (r.expiredUuids + r.expiringSoonUuids).distinct() }
+                val riskTiles = listOf(
+                    SecurityRiskTileItem(0, stringResource(R.string.security_risk_weak), r.weakPasswordUuids.size, extendedColors.strengthWeak),
+                    SecurityRiskTileItem(1, stringResource(R.string.security_risk_reused), reusedUuids.size, extendedColors.strengthFair),
+                    SecurityRiskTileItem(2, stringResource(R.string.security_risk_old), r.oldPasswordUuids.size, MaterialTheme.colorScheme.tertiary),
+                    SecurityRiskTileItem(3, stringResource(R.string.security_metric_expiring), expiringUuids.size, extendedColors.otpWarning),
+                    SecurityRiskTileItem(4, stringResource(R.string.security_metric_http), activeHttpUuids.size, extendedColors.strengthWeak),
+                    SecurityRiskTileItem(5, stringResource(R.string.security_risk_no_2fa), r.missing2faUuids.size, MaterialTheme.colorScheme.secondary),
+                )
+                SecurityRiskTileGrid(
+                    tiles = riskTiles,
+                    selectedMetricIndex = expandedMetricIndex,
+                    onSelectMetric = { idx ->
+                        haptics.segmentTick()
+                        expandedMetricIndex = if (expandedMetricIndex == idx) null else idx
+                    },
+                )
+
+                val metrics = listOf(
+                    R.string.security_metric_weak to r.weakPasswordUuids,
+                    R.string.security_metric_reused to reusedUuids,
+                    R.string.security_metric_old to r.oldPasswordUuids,
+                    R.string.security_metric_expiring to expiringUuids,
+                    R.string.security_metric_http to activeHttpUuids,
+                    R.string.security_metric_no_2fa to r.missing2faUuids,
+                )
+                val selectedIdx = expandedMetricIndex
+                val selectedMetric = selectedIdx?.let { metrics.getOrNull(it) }
+                if (selectedMetric != null && selectedMetric.second.isNotEmpty()) {
+                    val (labelRes, uuids) = selectedMetric
+                    val isHttpMetric = labelRes == R.string.security_metric_http
+                    SecurityMetricRowCard(
+                        index = 0,
+                        totalCount = 1,
+                        label = stringResource(labelRes),
+                        uuids = uuids,
+                        entryMap = entryMap,
+                        isExpanded = true,
+                        onToggleExpand = {
+                            haptics.segmentTick()
+                            expandedMetricIndex = null
+                        },
+                        onOpenEntry = onOpenEntry,
+                        onIgnoreEntry = if (canIgnoreHttpAuditEntry(isHttpMetric, handle.isReadOnlyLegacyKdbx3())) {
+                            { targetUuid ->
+                                haptics.confirm()
+                                ignoredHttpUuids = ignoredHttpUuids + targetUuid
+                                if (!handle.isLocked() && !handle.isReadOnlyLegacyKdbx3()) {
+                                    scope.launch {
+                                        val updated = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val detail = handle.getEntryDetail(targetUuid)
+                                                handle.updateEntry(targetUuid, buildIgnoreHttpEntryDraft(detail))
+                                                true
+                                            }.getOrDefault(false)
+                                        }
+                                        if (updated) {
+                                            runCatching { onPersistMutation() }
+                                            reloadTick += 1
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+
+            if (expiringWalletAlerts.isNotEmpty()) {
+                WalletExpiryAlertsCard(
+                    alerts = expiringWalletAlerts,
+                    onOpenEntry = onOpenEntry,
+                )
+            }
+
+            SecurityQuickActionsGroup(
+                onOpenDedup = {
+                    haptics.segmentTick()
+                    onOpenDedup()
+                },
+                onOpenPasskeyManager = {
+                    haptics.segmentTick()
+                    onOpenPasskeyManager()
+                },
+                onOpenWalletCards = {
+                    haptics.segmentTick()
+                    onOpenWalletCards()
+                },
+                onOpenSecureNotes = {
+                    haptics.segmentTick()
+                    onOpenSecureNotes()
+                },
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
         VetraSimpleGlassTopBar(
             glassState = glassState,
             title = stringResource(R.string.security_center_title),
             scrolled = scrollState.value > 0,
-        )
-        Column(
             modifier = Modifier
-                .weight(1f)
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-
-        SecurityHealthGaugeCard(
-            score = r?.score ?: 100,
-            totalAudited = r?.totalLoginEntries,
-            passkeyCount = passkeyCount,
-            strongCount = healthyCount,
-            goodCount = oldOnly,
-            fairCount = reusedOnly,
-            weakCount = weakSet.size,
-        )
-
-        if (r != null) {
-            val expiringUuids = remember(r) { (r.expiredUuids + r.expiringSoonUuids).distinct() }
-            val riskTiles = listOf(
-                SecurityRiskTileItem(0, stringResource(R.string.security_risk_weak), r.weakPasswordUuids.size, extendedColors.strengthWeak),
-                SecurityRiskTileItem(1, stringResource(R.string.security_risk_reused), reusedUuids.size, extendedColors.strengthFair),
-                SecurityRiskTileItem(2, stringResource(R.string.security_risk_old), r.oldPasswordUuids.size, MaterialTheme.colorScheme.tertiary),
-                SecurityRiskTileItem(3, stringResource(R.string.security_metric_expiring), expiringUuids.size, extendedColors.otpWarning),
-                SecurityRiskTileItem(4, stringResource(R.string.security_metric_http), activeHttpUuids.size, extendedColors.strengthWeak),
-                SecurityRiskTileItem(5, stringResource(R.string.security_risk_no_2fa), r.missing2faUuids.size, MaterialTheme.colorScheme.secondary),
-            )
-            SecurityRiskTileGrid(
-                tiles = riskTiles,
-                selectedMetricIndex = expandedMetricIndex,
-                onSelectMetric = { idx ->
-                    expandedMetricIndex = if (expandedMetricIndex == idx) null else idx
+                .onGloballyPositioned { coords ->
+                    if (coords.size.height > 0 && coords.size.height != topBarHeightPx) {
+                        topBarHeightPx = coords.size.height
+                    }
                 },
-            )
-
-            val metrics = listOf(
-                R.string.security_metric_weak to r.weakPasswordUuids,
-                R.string.security_metric_reused to reusedUuids,
-                R.string.security_metric_old to r.oldPasswordUuids,
-                R.string.security_metric_expiring to expiringUuids,
-                R.string.security_metric_http to activeHttpUuids,
-                R.string.security_metric_no_2fa to r.missing2faUuids,
-            )
-            val selectedIdx = expandedMetricIndex
-            val selectedMetric = selectedIdx?.let { metrics.getOrNull(it) }
-            if (selectedMetric != null && selectedMetric.second.isNotEmpty()) {
-                val (labelRes, uuids) = selectedMetric
-                val isHttpMetric = labelRes == R.string.security_metric_http
-                SecurityMetricRowCard(
-                    index = 0,
-                    totalCount = 1,
-                    label = stringResource(labelRes),
-                    uuids = uuids,
-                    entryMap = entryMap,
-                    isExpanded = true,
-                    onToggleExpand = { expandedMetricIndex = null },
-                    onOpenEntry = onOpenEntry,
-                    onIgnoreEntry = if (canIgnoreHttpAuditEntry(isHttpMetric, handle.isReadOnlyLegacyKdbx3())) {
-                        { targetUuid ->
-                            ignoredHttpUuids = ignoredHttpUuids + targetUuid
-                            if (!handle.isLocked() && !handle.isReadOnlyLegacyKdbx3()) {
-                                scope.launch {
-                                    val updated = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            val detail = handle.getEntryDetail(targetUuid)
-                                            handle.updateEntry(targetUuid, buildIgnoreHttpEntryDraft(detail))
-                                            true
-                                        }.getOrDefault(false)
-                                    }
-                                    if (updated) {
-                                        runCatching { onPersistMutation() }
-                                        reloadTick += 1
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                )
-            }
-        }
-
-        if (expiringWalletAlerts.isNotEmpty()) {
-            WalletExpiryAlertsCard(
-                alerts = expiringWalletAlerts,
-                onOpenEntry = onOpenEntry,
-            )
-        }
-
-        SecurityQuickActionsGroup(
-            onOpenDedup = onOpenDedup,
-            onOpenPasskeyManager = onOpenPasskeyManager,
-            onOpenWalletCards = onOpenWalletCards,
-            onOpenSecureNotes = onOpenSecureNotes,
         )
-
-        Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding))
-        }
     }
 }
 

@@ -20,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
@@ -130,7 +129,7 @@ internal fun EntryDetailSpecialBlocksSection(
                                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                             ) {
                                 Icon(
-                                    imageVector = if (isRevealed) VetraActionIcons.VisibilityOff else VetraActionIcons.Visibility,
+                                    imageVector = if (isRevealed) VetraIcons.VisibilityOff else VetraIcons.VisibilityOn,
                                     contentDescription = stringResource(if (isRevealed) R.string.detail_hide else R.string.detail_reveal),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp),

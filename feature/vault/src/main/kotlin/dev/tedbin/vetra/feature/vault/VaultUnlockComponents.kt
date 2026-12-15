@@ -1,6 +1,5 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -54,9 +53,10 @@ import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraCrystalShieldEmblem
 import dev.tedbin.vetra.core.designsystem.VetraDialog
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.session.contentEqualsConstantTime
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
@@ -126,6 +126,10 @@ internal fun VaultUnlockBiometricHero(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val policy = LocalVetraVisualPolicy.current
+    val haptics = rememberVetraHaptics()
+    val isLightTheme = scheme.background.luminance() >= 0.5f
+
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -142,12 +146,16 @@ internal fun VaultUnlockBiometricHero(
                 shape = CircleShape,
                 color = scheme.primaryContainer,
                 contentColor = scheme.onPrimaryContainer,
-                border = BorderStroke(1.2.dp, scheme.primary.copy(alpha = 0.45f)),
+                border = policy.cardBorderStroke(scheme),
+                shadowElevation = policy.cardShadowElevation(isLightTheme = isLightTheme),
                 tonalElevation = 0.dp,
                 modifier = Modifier
                     .size(68.dp)
                     .clip(CircleShape)
-                    .clickable(enabled = enabled, role = Role.Button, onClick = onUnlockWithBiometric),
+                    .clickable(enabled = enabled, role = Role.Button) {
+                        haptics.confirm()
+                        onUnlockWithBiometric()
+                    },
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -175,6 +183,13 @@ internal fun RecentVaultQuickSwitcherCard(
     onSelectRecentVault: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val policy = LocalVetraVisualPolicy.current
+    val haptics = rememberVetraHaptics()
+    val isLightTheme = scheme.background.luminance() >= 0.5f
+    val border = policy.cardBorderStroke(scheme)
+    val shadowElevation = policy.cardShadowElevation(isLightTheme = isLightTheme)
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -184,19 +199,14 @@ internal fun RecentVaultQuickSwitcherCard(
     ) {
         recentVaults.forEach { item ->
             val selected = item.vaultId == activeVaultId
-            val scheme = MaterialTheme.colorScheme
-            val containerColor = if (selected) scheme.primaryContainer else VetraM3eTokens.listCardContainerColor()
+            val containerColor = if (selected) scheme.primaryContainer else policy.cardContainerColor(scheme)
             val contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface
-            val border = if (selected) {
-                BorderStroke(1.dp, scheme.primary.copy(alpha = 0.55f))
-            } else {
-                VetraM3eTokens.cardBorderStroke() ?: BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.6f))
-            }
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .clickable(enabled = enabled && !selected, role = Role.Button) {
+                        haptics.segmentTick()
                         onSelectRecentVault(item.vaultId)
                     },
                 contentAlignment = Alignment.Center,
@@ -206,6 +216,7 @@ internal fun RecentVaultQuickSwitcherCard(
                     color = containerColor,
                     contentColor = contentColor,
                     border = border,
+                    shadowElevation = if (selected) 0.dp else shadowElevation,
                     tonalElevation = 0.dp,
                 ) {
                     Row(
@@ -217,7 +228,7 @@ internal fun RecentVaultQuickSwitcherCard(
                             imageVector = VetraIcons.Vault,
                             contentDescription = null,
                             tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(VetraIconSize.InlineStatus),
                         )
                         Text(
                             text = item.displayName,
@@ -277,16 +288,24 @@ private fun UnlockSecondaryActionPill(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val policy = LocalVetraVisualPolicy.current
+    val haptics = rememberVetraHaptics()
+    val isLightTheme = scheme.background.luminance() >= 0.5f
+
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = scheme.surfaceContainerLow.copy(alpha = 0.78f),
+        color = policy.cardContainerColor(scheme),
         contentColor = scheme.onSurfaceVariant,
-        border = VetraM3eTokens.cardBorderStroke() ?: BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+        border = policy.cardBorderStroke(scheme),
+        shadowElevation = policy.cardShadowElevation(isLightTheme = isLightTheme),
         tonalElevation = 0.dp,
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button) {
+                haptics.segmentTick()
+                onClick()
+            },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -315,6 +334,7 @@ internal fun CreateVaultDialog(
     val errPwRequired = stringResource(R.string.unlock_err_password_required)
     val errPwMismatch = stringResource(R.string.unlock_err_password_mismatch)
     val focusManager = LocalFocusManager.current
+    val haptics = rememberVetraHaptics()
     var vaultName by remember { mutableStateOf(defaultVaultName) }
     var selectedPreset by remember { mutableStateOf(KdfPreset.Argon2idBalanced) }
     var localError by remember { mutableStateOf<String?>(null) }
@@ -326,10 +346,20 @@ internal fun CreateVaultDialog(
         val pwSeq = pwState.text
         val confirmSeq = confirmState.text
         when {
-            vaultName.isBlank() -> localError = errNameRequired
-            pwSeq.isEmpty() -> localError = errPwRequired
-            !pwSeq.contentEqualsConstantTime(confirmSeq) -> localError = errPwMismatch
+            vaultName.isBlank() -> {
+                haptics.reject()
+                localError = errNameRequired
+            }
+            pwSeq.isEmpty() -> {
+                haptics.reject()
+                localError = errPwRequired
+            }
+            !pwSeq.contentEqualsConstantTime(confirmSeq) -> {
+                haptics.reject()
+                localError = errPwMismatch
+            }
             else -> {
+                haptics.confirm()
                 val chars = pwSeq.toZeroizableCharArray()
                 pwState.clearText()
                 confirmState.clearText()
@@ -378,7 +408,10 @@ internal fun CreateVaultDialog(
             KdfPreset.entries.forEach { preset ->
                 FilterChip(
                     selected = selectedPreset == preset,
-                    onClick = { selectedPreset = preset },
+                    onClick = {
+                        haptics.segmentTick()
+                        selectedPreset = preset
+                    },
                     label = {
                         Text(
                             stringResource(

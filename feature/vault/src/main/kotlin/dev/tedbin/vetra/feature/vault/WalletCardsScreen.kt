@@ -3,28 +3,31 @@ package dev.tedbin.vetra.feature.vault
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,18 +39,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraConnectedGroupHeader
+import dev.tedbin.vetra.core.designsystem.VetraGlassOverlayScaffold
+import dev.tedbin.vetra.core.designsystem.VetraGlassState
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
+import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
+import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
+import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBarsPadding
+import java.util.Locale
 
 @Composable
 fun WalletCardsScreen(
@@ -59,10 +69,14 @@ fun WalletCardsScreen(
     onSaveCardPhoto: (entryUuid: String, jpegBytes: ByteArray) -> Unit = { _, _ -> },
     cardPhotoProvider: (entryUuid: String) -> ByteArray? = { null },
     isScreenRecordingActive: Boolean = false,
+    glassState: VetraGlassState = rememberVetraGlassState(),
     modifier: Modifier = Modifier,
 ) {
     val isReadOnly = remember(handle) { handle.isReadOnlyLegacyKdbx3() }
+    val listState = rememberLazyListState()
     var selectedCategory by remember { mutableStateOf(WalletCardCategory.ALL) }
+    var searchQuery by remember { mutableStateOf("") }
+    var isSearchExpanded by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var cards by remember { mutableStateOf<List<EntryDetail>>(emptyList()) }
     var localPhotos by remember(handle) { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
@@ -109,102 +123,148 @@ fun WalletCardsScreen(
         isLoading = false
     }
 
-    val filteredCards = remember(cards, selectedCategory) {
-        if (selectedCategory == WalletCardCategory.ALL) cards
-        else cards.filter { classifyWalletCardCategory(it.summary) == selectedCategory }
+    val filteredCards = remember(cards, selectedCategory, searchQuery) {
+        val q = searchQuery.trim().lowercase(Locale.ROOT)
+        cards.filter { detail ->
+            val matchesCategory = selectedCategory == WalletCardCategory.ALL ||
+                classifyWalletCardCategory(detail.summary) == selectedCategory
+            val matchesQuery = q.isEmpty() ||
+                detail.summary.title.lowercase(Locale.ROOT).contains(q) ||
+                detail.plainFieldAny("CardBank", "Bank Name").lowercase(Locale.ROOT).contains(q) ||
+                detail.plainFieldAny("CardBrand", "Brand").lowercase(Locale.ROOT).contains(q) ||
+                detail.plainFieldAny("CardHolder", "Card Holder", "DocFullName").lowercase(Locale.ROOT).contains(q)
+            matchesCategory && matchesQuery
+        }
     }
     val heroCards = remember(filteredCards) { filteredCards.filter { it.summary.kind != EntryKind.IdentityDoc } }
     val identityDocs = remember(filteredCards) { filteredCards.filter { it.summary.kind == EntryKind.IdentityDoc } }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockClearance = LocalVetraBottomDockClearance.current
+    val topContentPadding = statusBarTop + VetraTopBarTokens.ContentHeight + 8.dp
+    val bottomContentPadding = maxOf(dockClearance, navBarBottom) + 16.dp
+
+    VetraGlassOverlayScaffold(
+        glassState = glassState,
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         topBar = {
-            Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                VetraSearchableGlassTopBar(
+                    glassState = glassState,
+                    title = stringResource(R.string.wallet_cards_title),
+                    badgeCount = filteredCards.size,
+                    searchQuery = searchQuery,
+                    isSearchExpanded = isSearchExpanded,
+                    onSearchExpandedChange = { isSearchExpanded = it },
+                    onSearchQueryChange = { searchQuery = it },
+                    searchPlaceholder = stringResource(R.string.vault_search_hint),
+                    searchContentDescription = stringResource(R.string.vault_search_hint),
+                    clearSearchContentDescription = stringResource(R.string.vault_clear_search),
+                    scrolled = listState.canScrollBackward,
+                    navigationIcon = {
                         IconButton(
                             onClick = onBackClick,
                             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                        ) { Icon(VetraIcons.Back, contentDescription = null) }
-                        Column {
-                            Text(stringResource(R.string.wallet_cards_title), style = MaterialTheme.typography.titleLarge)
-                            Text(
-                                text = stringResource(R.string.wallet_card_count, filteredCards.size),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            Icon(
+                                imageVector = VetraIcons.Back,
+                                contentDescription = null,
+                                modifier = Modifier.size(VetraIconSize.Action),
                             )
                         }
-                    }
-                    if (!isReadOnly) {
-                        IconButton(
-                            onClick = {
-                                onCreateEntry(
-                                    if (selectedCategory == WalletCardCategory.IDENTITY_DOC) EntryKind.IdentityDoc else EntryKind.BankCard,
+                    },
+                    actions = {
+                        if (!isReadOnly) {
+                            IconButton(
+                                onClick = {
+                                    onCreateEntry(
+                                        if (selectedCategory == WalletCardCategory.IDENTITY_DOC) {
+                                            EntryKind.IdentityDoc
+                                        } else {
+                                            EntryKind.BankCard
+                                        },
+                                    )
+                                },
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = VetraIcons.Add,
+                                    contentDescription = stringResource(R.string.edit_new_entry),
+                                    modifier = Modifier.size(VetraIconSize.Action),
                                 )
-                            },
-                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                        ) { Icon(VetraIcons.Add, contentDescription = stringResource(R.string.edit_new_entry)) }
-                    }
-                }
+                            }
+                        }
+                    },
+                )
                 VetraScreenRecordingBanner(
                     visible = isScreenRecordingActive,
                     message = stringResource(R.string.wallet_screen_recording_banner),
                 )
             }
         },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
+    ) {
+        when {
+            isLoading -> Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .fillMaxSize()
+                    .padding(top = topContentPadding, bottom = bottomContentPadding),
+                contentAlignment = Alignment.Center,
             ) {
-                WalletCardCategory.entries.forEach { category ->
-                    FilterChip(
-                        selected = selectedCategory == category,
-                        onClick = { selectedCategory = category },
-                        label = { Text(stringResource(category.labelRes)) },
-                    )
-                }
+                CircularProgressIndicator()
             }
-
-            when {
-                isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                filteredCards.isEmpty() -> {
-                    val isExtensionSlot = selectedCategory in setOf(
-                        WalletCardCategory.MEMBERSHIP,
-                        WalletCardCategory.LOYALTY,
-                        WalletCardCategory.BOARDING_PASS,
-                    )
-                    WalletEmptyState(
-                        isExtensionSlot = isExtensionSlot,
-                        canCreate = !isReadOnly,
-                        onCreate = {
-                            onCreateEntry(
-                                if (selectedCategory == WalletCardCategory.IDENTITY_DOC) EntryKind.IdentityDoc else EntryKind.BankCard,
+            else -> LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = VetraM3eTokens.ListHorizontalPadding,
+                    end = VetraM3eTokens.ListHorizontalPadding,
+                    top = topContentPadding,
+                    bottom = bottomContentPadding,
+                ),
+                verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
+            ) {
+                item(key = "wallet_category_chips") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WalletCardCategory.entries.forEach { category ->
+                            FilterChip(
+                                selected = selectedCategory == category,
+                                onClick = { selectedCategory = category },
+                                label = { Text(stringResource(category.labelRes)) },
                             )
-                        },
-                        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
-                    )
+                        }
+                    }
                 }
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = VetraM3eTokens.ListHorizontalPadding, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
+
+                if (filteredCards.isEmpty()) {
+                    item(key = "wallet_empty_state") {
+                        val isExtensionSlot = selectedCategory in setOf(
+                            WalletCardCategory.MEMBERSHIP,
+                            WalletCardCategory.LOYALTY,
+                            WalletCardCategory.BOARDING_PASS,
+                        )
+                        WalletEmptyState(
+                            isExtensionSlot = isExtensionSlot,
+                            canCreate = !isReadOnly && searchQuery.isBlank(),
+                            onCreate = {
+                                onCreateEntry(
+                                    if (selectedCategory == WalletCardCategory.IDENTITY_DOC) {
+                                        EntryKind.IdentityDoc
+                                    } else {
+                                        EntryKind.BankCard
+                                    },
+                                )
+                            },
+                        )
+                    }
+                } else {
                     items(heroCards, key = { it.summary.uuid }) { detail ->
                         val importPhotoAction: (() -> Unit)? = if (isReadOnly) {
                             null
@@ -240,7 +300,6 @@ fun WalletCardsScreen(
                             }
                         }
                     }
-                    item { Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp)) }
                 }
             }
         }

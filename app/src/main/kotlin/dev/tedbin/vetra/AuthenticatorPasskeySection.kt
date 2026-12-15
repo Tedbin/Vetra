@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -38,16 +38,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraAvatarTokens
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
-import dev.tedbin.vetra.core.designsystem.VetraDockContentBottomPadding
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryDraft
 import dev.tedbin.vetra.core.model.EntryKind
@@ -70,59 +72,75 @@ internal fun AuthenticatorPasskeySection(
     onOpenCredentialProviderSettings: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues? = null,
+    headerContent: (LazyListScope.() -> Unit)? = null,
 ) {
     val haptics = rememberVetraHaptics()
+    val bottomClearance = LocalVetraBottomDockClearance.current
+    val resolvedPadding = contentPadding ?: PaddingValues(
+        start = 16.dp,
+        end = 16.dp,
+        top = 8.dp,
+        bottom = bottomClearance + 16.dp,
+    )
     var pendingDelete by remember { mutableStateOf<PasskeyMatch?>(null) }
 
-    if (passkeys.isEmpty()) {
-        VetraConnectedCard(
-            position = ConnectedCardPosition.Single,
-            modifier = modifier,
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                VetraEmptyIllustration(kind = VetraEmptyIllustrationKind.EMPTY_AUTHENTICATOR)
-                Text(
-                    text = stringResource(R.string.authenticator_passkey_empty_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = stringResource(R.string.authenticator_passkey_empty_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Button(
-                    onClick = {
-                        haptics.confirm()
-                        onOpenCredentialProviderSettings()
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
+    LazyColumn(
+        state = listState,
+        modifier = modifier,
+        contentPadding = resolvedPadding,
+        verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
+    ) {
+        headerContent?.invoke(this)
+        if (passkeys.isEmpty()) {
+            item(key = "passkeys_empty") {
+                VetraConnectedCard(
+                    position = ConnectedCardPosition.Single,
+                    containerColor = VetraM3eTokens.listCardContainerColor(),
+                    border = VetraM3eTokens.cardBorderStroke(),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
                 ) {
-                    Text(stringResource(R.string.authenticator_passkey_open_settings))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        VetraEmptyIllustration(kind = VetraEmptyIllustrationKind.EMPTY_AUTHENTICATOR)
+                        Text(
+                            text = stringResource(R.string.authenticator_passkey_empty_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = stringResource(R.string.authenticator_passkey_empty_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Button(
+                            onClick = {
+                                haptics.confirm()
+                                onOpenCredentialProviderSettings()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.authenticator_passkey_open_settings))
+                        }
+                    }
                 }
             }
-        }
-    } else {
-        LazyColumn(
-            state = listState,
-            modifier = modifier,
-            verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing),
-        ) {
+        } else {
             itemsIndexed(
                 passkeys,
                 key = { _, item -> "${item.entryUuid}:${item.credentialIdB64Url}" },
-            ) { idx, item ->
+            ) { _, item ->
                 VetraConnectedCard(
-                    index = idx,
-                    count = passkeys.size,
+                    index = 0,
+                    count = 1,
                     onClick = { onOpenEntry(item.entryUuid) },
+                    containerColor = VetraM3eTokens.listCardContainerColor(),
+                    border = VetraM3eTokens.cardBorderStroke(),
                     contentPadding = PaddingValues(14.dp),
                 ) {
                     Row(
@@ -134,8 +152,8 @@ internal fun AuthenticatorPasskeySection(
                             title = item.entryTitle.ifBlank { item.rpId },
                             urls = listOf("https://${item.rpId}"),
                             fallbackIcon = VetraIcons.Key,
-                            size = 44.dp,
-                            cornerRadius = 14.dp,
+                            size = VetraAvatarTokens.ListRowSize,
+                            cornerRadius = VetraAvatarTokens.ListRowCornerRadius,
                         )
                         Column(
                             modifier = Modifier.weight(1f),
@@ -188,7 +206,6 @@ internal fun AuthenticatorPasskeySection(
                     }
                 }
             }
-            item { Spacer(modifier = Modifier.navigationBarsPadding().height(VetraDockContentBottomPadding)) }
         }
     }
 

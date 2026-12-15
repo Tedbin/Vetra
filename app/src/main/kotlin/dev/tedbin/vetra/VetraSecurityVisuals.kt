@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -86,8 +87,7 @@ internal data class SecurityRiskTileItem(
 
 /**
  * 2-column x 3-row M3E connected tile grid for the 6 security risk categories.
- * Zero-risk tiles recede to low-saturation healthy green; active-risk tiles highlight
- * with semantic borders and `>= 48dp` touch targets.
+ * Borderless in Light & standard Dark (borders ONLY in OLED pure-black or high-contrast mode).
  */
 @Composable
 internal fun SecurityRiskTileGrid(
@@ -149,25 +149,33 @@ internal fun SecurityStatTile(
     val scheme = MaterialTheme.colorScheme
     val policy = LocalVetraVisualPolicy.current
     val oledPureBlack = LocalVetraOledPureBlack.current || policy.isOledPureBlack
+    val isLightTheme = scheme.background.luminance() >= 0.5f
     val hasRisk = count > 0
     val containerColor = when {
         hasRisk && isSelected -> accentColor.copy(alpha = 0.16f)
         hasRisk -> VetraM3eTokens.listCardContainerColor()
         else -> extended.strengthStrong.copy(alpha = 0.08f)
     }
+    // Borderless in Light & standard Dark (§3.1); borders ONLY in OLED or high-contrast mode.
     val border = when {
         policy.isSolidSurfaceForced -> BorderStroke(1.dp, if (hasRisk) accentColor else scheme.outline)
-        hasRisk && isSelected -> BorderStroke(1.dp, accentColor)
-        hasRisk -> BorderStroke(0.75.dp, accentColor.copy(alpha = 0.36f))
-        oledPureBlack -> BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.65f))
+        oledPureBlack -> BorderStroke(
+            width = 0.5.dp,
+            color = if (hasRisk && isSelected) accentColor else scheme.outlineVariant.copy(alpha = 0.55f),
+        )
         else -> null
     }
+    val shadowElevation = policy.cardShadowElevation(
+        isLightTheme = isLightTheme,
+        isPressed = hasRisk && isSelected,
+    )
     val valueColor = if (hasRisk) accentColor else extended.strengthStrong
 
     Surface(
         shape = shape,
         color = containerColor,
         border = border,
+        shadowElevation = shadowElevation,
         tonalElevation = 0.dp,
         modifier = modifier
             .heightIn(min = 76.dp)

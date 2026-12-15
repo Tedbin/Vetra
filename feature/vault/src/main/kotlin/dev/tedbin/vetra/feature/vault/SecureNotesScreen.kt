@@ -1,28 +1,31 @@
 package dev.tedbin.vetra.feature.vault
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,16 +37,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
+import dev.tedbin.vetra.core.designsystem.VetraGlassOverlayScaffold
+import dev.tedbin.vetra.core.designsystem.VetraGlassState
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
+import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
+import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
+import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBarsPadding
 
 data class MarkdownTaskProgress(
     val completed: Int,
@@ -87,12 +96,15 @@ fun SecureNotesScreen(
     onOpenNote: (String) -> Unit,
     onCreateNote: () -> Unit,
     onBackClick: () -> Unit,
+    glassState: VetraGlassState = rememberVetraGlassState(),
     modifier: Modifier = Modifier,
 ) {
     val isReadOnly = remember(handle) { handle.isReadOnlyLegacyKdbx3() }
+    val gridState = rememberLazyStaggeredGridState()
     var isLoading by remember { mutableStateOf(true) }
     var notes by remember { mutableStateOf<List<EntryDetail>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
+    var isSearchExpanded by remember { mutableStateOf(false) }
     var selectedTag by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(handle) {
@@ -122,110 +134,115 @@ fun SecureNotesScreen(
         filterSecureNotes(notes = notes, query = searchQuery, selectedTag = selectedTag)
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockClearance = LocalVetraBottomDockClearance.current
+    val topContentPadding = statusBarTop + VetraTopBarTokens.ContentHeight + 8.dp
+    val bottomContentPadding = maxOf(dockClearance, navBarBottom) + 16.dp
+
+    VetraGlassOverlayScaffold(
+        glassState = glassState,
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         topBar = {
-            Row(
-                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            VetraSearchableGlassTopBar(
+                glassState = glassState,
+                title = stringResource(R.string.secure_notes_title),
+                badgeCount = filteredNotes.size,
+                searchQuery = searchQuery,
+                isSearchExpanded = isSearchExpanded,
+                onSearchExpandedChange = { isSearchExpanded = it },
+                onSearchQueryChange = { searchQuery = it },
+                searchPlaceholder = stringResource(R.string.secure_notes_search_hint),
+                searchContentDescription = stringResource(R.string.secure_notes_search_hint),
+                clearSearchContentDescription = stringResource(R.string.vault_clear_search),
+                scrolled = gridState.canScrollBackward,
+                navigationIcon = {
                     IconButton(
                         onClick = onBackClick,
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
-                        Icon(VetraIcons.Back, contentDescription = null)
-                    }
-                    Text(stringResource(R.string.secure_notes_title), style = MaterialTheme.typography.titleLarge)
-                }
-                if (!isReadOnly) {
-                    IconButton(
-                        onClick = onCreateNote,
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(VetraIcons.Add, contentDescription = stringResource(R.string.edit_new_entry))
-                    }
-                }
-            }
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(stringResource(R.string.secure_notes_search_hint)) },
-                leadingIcon = { Icon(VetraIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                trailingIcon = if (searchQuery.isNotEmpty()) {
-                    {
-                        IconButton(
-                            onClick = { searchQuery = "" },
-                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                        ) {
-                            Icon(VetraIcons.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                } else {
-                    null
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
-            )
-
-            if (allTags.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = selectedTag == null,
-                        onClick = { selectedTag = null },
-                        label = { Text(stringResource(R.string.vault_tag_all)) },
-                    )
-                    allTags.forEach { tag ->
-                        FilterChip(
-                            selected = selectedTag.equals(tag, ignoreCase = true),
-                            onClick = { selectedTag = if (selectedTag == tag) null else tag },
-                            label = { Text("#$tag") },
+                        Icon(
+                            imageVector = VetraIcons.Back,
+                            contentDescription = null,
+                            modifier = Modifier.size(VetraIconSize.Action),
                         )
                     }
-                }
+                },
+                actions = {
+                    if (!isReadOnly) {
+                        IconButton(
+                            onClick = onCreateNote,
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = VetraIcons.Add,
+                                contentDescription = stringResource(R.string.edit_new_entry),
+                                modifier = Modifier.size(VetraIconSize.Action),
+                            )
+                        }
+                    }
+                },
+            )
+        },
+    ) {
+        when {
+            isLoading -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = topContentPadding, bottom = bottomContentPadding),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
             }
+            else -> LazyVerticalStaggeredGrid(
+                columns = StaggeredGridCells.Fixed(2),
+                state = gridState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = VetraM3eTokens.ListHorizontalPadding,
+                    end = VetraM3eTokens.ListHorizontalPadding,
+                    top = topContentPadding,
+                    bottom = bottomContentPadding,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
+                verticalItemSpacing = VetraSpacing.CardGap,
+            ) {
+                if (allTags.isNotEmpty()) {
+                    item(key = "secure_notes_tags", span = StaggeredGridItemSpan.FullLine) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = selectedTag == null,
+                                onClick = { selectedTag = null },
+                                label = { Text(stringResource(R.string.vault_tag_all)) },
+                            )
+                            allTags.forEach { tag ->
+                                FilterChip(
+                                    selected = selectedTag.equals(tag, ignoreCase = true),
+                                    onClick = { selectedTag = if (selectedTag == tag) null else tag },
+                                    label = { Text("#$tag") },
+                                )
+                            }
+                        }
+                    }
+                }
 
-            when {
-                isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                filteredNotes.isEmpty() -> {
-                    val isFilteredEmpty = searchQuery.isNotBlank() || selectedTag != null
-                    SecureNotesEmptyState(
-                        isFilteredEmpty = isFilteredEmpty,
-                        canCreate = !isReadOnly && !isFilteredEmpty,
-                        onCreateNote = onCreateNote,
-                        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
-                    )
-                }
-                else -> LazyVerticalStaggeredGrid(
-                    columns = StaggeredGridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        horizontal = VetraM3eTokens.ListHorizontalPadding,
-                        vertical = 8.dp,
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalItemSpacing = 10.dp,
-                ) {
+                if (filteredNotes.isEmpty()) {
+                    item(key = "secure_notes_empty", span = StaggeredGridItemSpan.FullLine) {
+                        val isFilteredEmpty = searchQuery.isNotBlank() || selectedTag != null
+                        SecureNotesEmptyState(
+                            isFilteredEmpty = isFilteredEmpty,
+                            canCreate = !isReadOnly && !isFilteredEmpty,
+                            onCreateNote = onCreateNote,
+                        )
+                    }
+                } else {
                     items(filteredNotes, key = { it.summary.uuid }) { detail ->
                         SecureNoteGridCard(
                             detail = detail,

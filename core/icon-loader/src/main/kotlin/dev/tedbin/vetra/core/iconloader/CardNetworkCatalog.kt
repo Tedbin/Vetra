@@ -49,19 +49,14 @@ object CardNetworkCatalog {
             primaryColorArgb = 0xFF1A1F71,
             secondaryColorArgb = 0xFFF7B600,
             vectorPaths = listOf(
-                // Iconic slanted Visa V-chevron in deep navy
-                CardNetworkVectorPath(
-                    pathData = "M12.4 8.5L17.2 23.5H21.2L26.9 8.5H23.1L19.4 18.9L16.3 8.5H12.4Z",
-                    colorArgb = 0xFF1A1F71,
-                ),
                 // Signature gold wing accent at upper left of V
                 CardNetworkVectorPath(
-                    pathData = "M9.5 8.5L14.2 11.4L13.1 8.5H9.5Z",
+                    pathData = "M3.2 9H7L8 11.8L3.2 9Z",
                     colorArgb = 0xFFF7B600,
                 ),
-                // Clean I-bar & geometric S-mark balance on right
+                // Complete centered 4-letter "VISA" wordmark in deep navy (x: 5.6..44.4, y: 8.8..23.2)
                 CardNetworkVectorPath(
-                    pathData = "M28.6 8.5H32.1L29.6 23.5H26.1L28.6 8.5ZM34.5 11.6C34.5 9.6 36.4 8.3 39.2 8.3C40.7 8.3 41.9 8.6 42.7 9L42 11.8C41.2 11.4 40.3 11.1 39.2 11.1C38.2 11.1 37.7 11.5 37.7 12C37.7 12.6 38.4 12.9 39.7 13.5C41.8 14.4 42.9 15.6 42.9 17.5C42.9 20.3 40.6 23.7 36.5 23.7C34.8 23.7 33.4 23.3 32.5 22.8L33.2 19.9C34.2 20.4 35.4 20.8 36.7 20.8C38 20.8 39 20.2 39 19.2C39 18.4 38.4 17.9 37 17.3C35.1 16.4 34.5 15.1 34.5 11.6Z",
+                    pathData = "M5.6 9H8.5L10.5 18.8L13.2 9H16L11.8 23H9.2L5.6 9ZM18 9H20.8L19 23H16.2L18 9ZM22.8 12.2C22.8 10.1 24.7 8.8 27.6 8.8C29.2 8.8 30.4 9.1 31.2 9.6L30.5 12.1C29.7 11.6 28.7 11.3 27.5 11.3C26.4 11.3 25.8 11.7 25.8 12.3C25.8 12.9 26.5 13.3 28 13.9C30.1 14.8 31.2 16 31.2 18C31.2 20.8 28.9 23.2 25.2 23.2C23.5 23.2 22.1 22.8 21.2 22.2L21.9 19.6C22.9 20.2 24.1 20.6 25.4 20.6C26.7 20.6 27.7 20 27.7 19C27.7 18.2 27.1 17.7 25.6 17.1C23.7 16.2 22.8 14.9 22.8 12.2ZM38 9H41L44.4 23H41.6L41 20H36.3L35 23H32.2L38 9ZM39.2 12.4L37.1 17.6H40.4L39.2 12.4Z",
                     colorArgb = 0xFF1A1F71,
                 ),
             ),

@@ -161,6 +161,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 }
             },
             isScreenRecordingActive = live.isScreenRecordingActive,
+            glassState = glassState,
         )
     }
 
@@ -174,6 +175,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 backStack.add(EntryEditKey(entryUuid = null, groupUuid = null, initialKindName = EntryKind.SecureNote.name))
             },
             onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+            glassState = glassState,
         )
     }
 
@@ -222,6 +224,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
             onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
             onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
             showBackButton = backStack.size > 1,
+            glassState = glassState,
         )
     }
 

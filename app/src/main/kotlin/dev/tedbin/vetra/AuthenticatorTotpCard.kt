@@ -6,28 +6,39 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
-import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
+import dev.tedbin.vetra.core.designsystem.VetraAvatarTokens
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraEntryAvatar
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
@@ -38,6 +49,7 @@ import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
@@ -118,13 +130,49 @@ internal fun ExpiringOtpVibrationEffect(
     guard: OtpExpiringVibrationGuard = GlobalOtpExpiringVibrationGuard,
 ) {
     val context = LocalContext.current
-    val reducedMotion = LocalVetraVisualPolicy.current.isReducedMotionEnabled
+    val reducedMotion = isVetraReducedMotionEnabled
     LaunchedEffect(isWarning, periodSeconds) {
         if (!isWarning || reducedMotion) return@LaunchedEffect
         val safePeriod = periodSeconds.coerceAtLeast(1)
         val cycleBucket = (System.currentTimeMillis() / 1_000L + remainingSeconds.coerceAtLeast(0)) / safePeriod
         if (guard.shouldTrigger("${safePeriod}s_$cycleBucket", SystemClock.elapsedRealtime())) {
             performGentleExpiringVibration(context)
+        }
+    }
+}
+
+/**
+ * Draw-layer-only subtle pulse (`graphicsLayer`) during the final 5-second OTP warning window.
+ * Avoids card recomposition and disables cleanly when reduced motion is active.
+ */
+internal fun Modifier.vetraOtpWarningPulse(isWarning: Boolean): Modifier = composed {
+    val reducedMotion = isVetraReducedMotionEnabled
+    if (!isWarning || reducedMotion) {
+        this
+    } else {
+        val transition = rememberInfiniteTransition(label = "otp_warning_pulse")
+        val pulseAlpha by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.68f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 480),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "otp_warning_alpha",
+        )
+        val pulseScale by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.02f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 480),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "otp_warning_scale",
+        )
+        this.graphicsLayer {
+            alpha = pulseAlpha
+            scaleX = pulseScale
+            scaleY = pulseScale
         }
     }
 }
@@ -176,6 +224,7 @@ internal fun AuthenticatorTotpCard(
     val isWarning = remaining in 1..5
     val displayCode = formatAuthenticatorDisplayCode(code, isSteam)
     val placeholderCode = if (isSteam) "•••••" else "••• •••"
+    val codeColor = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.primary
 
     ExpiringOtpVibrationEffect(isWarning && code.isNotBlank(), period, remaining)
 
@@ -184,21 +233,26 @@ internal fun AuthenticatorTotpCard(
         if (onCopyResolved != null) onCopyResolved(resolution) else onCopyClick()
     }
 
+    val cardPosition = if (count <= 1) {
+        ConnectedCardPosition.Single
+    } else {
+        ConnectedCardPosition.fromIndex(index = index, count = count)
+    }
+
     VetraConnectedCard(
-        index = index,
-        count = count,
+        position = cardPosition,
         modifier = Modifier.vetraSharedEntryBounds(entry.uuid),
         onClick = if (isScreenRecordingActive) null else {
             if (code.isNotBlank()) handleCopy else onCardClick
         },
         containerColor = VetraM3eTokens.listCardContainerColor(),
         border = VetraM3eTokens.cardBorderStroke(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VetraEntryAvatar(
@@ -206,10 +260,14 @@ internal fun AuthenticatorTotpCard(
                     urls = entry.urls,
                     iconKey = entry.iconKey,
                     fallbackIcon = if (isSteam) VetraIcons.Authenticator else null,
-                    size = 38.dp,
-                    cornerRadius = 11.dp,
+                    size = VetraAvatarTokens.ListRowSize,
+                    cornerRadius = VetraAvatarTokens.ListRowCornerRadius,
                 )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    // Line 1: Issuer / service title + optional Steam badge
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +275,8 @@ internal fun AuthenticatorTotpCard(
                     ) {
                         Text(
                             text = entry.title,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
@@ -229,66 +288,84 @@ internal fun AuthenticatorTotpCard(
                                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
                         }
-                        if (entry.subtitle.isNotBlank()) {
-                            Text(
-                                text = entry.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (isScreenRecordingActive) {
-                            VetraMaskedSecretBox(
-                                maskText = placeholderCode,
-                                accessibilityDescription = stringResource(R.string.authenticator_masked_code_desc),
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            VetraForceLtr {
-                                Text(
-                                    text = displayCode.ifBlank { placeholderCode },
-                                    style = VetraSecretTypography.otpInline.copy(
-                                        fontSize = 22.sp,
-                                        lineHeight = 26.sp,
-                                        letterSpacing = 1.6.sp,
-                                    ),
-                                    color = if (isWarning) extendedColors.otpWarning else MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            val nextCode = nextSnapshot?.code
-                            if (isWarning && !nextCode.isNullOrBlank()) {
-                                VetraForceLtr {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.authenticator_next_code,
-                                            formatAuthenticatorDisplayCode(nextCode, isSteam),
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum, zero"),
-                                        color = extendedColors.otpWarning,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
+                    // Line 2: Account subtitle cleanly separated from issuer title
+                    if (entry.subtitle.isNotBlank()) {
+                        Text(
+                            text = entry.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 if (onPinLiveNotification != null) {
                     PinLiveNotificationButton(isPinnedLiveNotification, onPinLiveNotification)
                 }
             }
+
+            // Line 3: Full-width adaptive OTP code (never ellipsized) + next-cycle preview
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (isScreenRecordingActive) {
+                    VetraMaskedSecretBox(
+                        maskText = placeholderCode,
+                        accessibilityDescription = stringResource(R.string.authenticator_masked_code_desc),
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    VetraForceLtr {
+                        BasicText(
+                            text = displayCode.ifBlank { placeholderCode },
+                            style = VetraSecretTypography.otpInline.copy(
+                                color = codeColor,
+                                fontSize = 24.sp,
+                                lineHeight = 28.sp,
+                                letterSpacing = 1.6.sp,
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            autoSize = TextAutoSize.StepBased(
+                                minFontSize = 14.sp,
+                                maxFontSize = 24.sp,
+                                stepSize = 1.sp,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .vetraOtpWarningPulse(isWarning && code.isNotBlank()),
+                        )
+                    }
+                    val nextCode = nextSnapshot?.code
+                    if (isWarning && !nextCode.isNullOrBlank()) {
+                        VetraForceLtr {
+                            BasicText(
+                                text = stringResource(
+                                    R.string.authenticator_next_code,
+                                    formatAuthenticatorDisplayCode(nextCode, isSteam),
+                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = extendedColors.otpWarning,
+                                    fontFeatureSettings = "tnum, zero",
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip,
+                                autoSize = TextAutoSize.StepBased(
+                                    minFontSize = 10.sp,
+                                    maxFontSize = 12.sp,
+                                    stepSize = 1.sp,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
             VetraOtpLinearProgress(
                 remainingSeconds = remaining.coerceAtLeast(0),
                 periodSeconds = period,

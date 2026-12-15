@@ -2,7 +2,6 @@ package dev.tedbin.vetra
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,6 +31,7 @@ import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 
 @Composable
@@ -45,27 +45,23 @@ internal fun AuthenticatorExpandableFab(
     onImportSteam: () -> Unit,
 ) {
     val haptics = rememberVetraHaptics()
+    val effectiveReducedMotion = reducedMotion || isVetraReducedMotionEnabled
     BackHandler(enabled = expanded) {
         haptics.segmentTick()
         onToggle()
     }
-    val dur = if (reducedMotion) 0 else VetraMotionTokens.FAST_MICRO_MS
-    val enterAnim = if (reducedMotion) {
-        fadeIn(tween(0))
-    } else {
-        fadeIn(tween(dur)) + expandVertically(
-            animationSpec = VetraMotionTokens.expressiveSpring(),
-            expandFrom = Alignment.Bottom,
-        )
-    }
-    val exitAnim = if (reducedMotion) {
-        fadeOut(tween(0))
-    } else {
-        fadeOut(tween(dur)) + shrinkVertically(
-            animationSpec = tween(dur),
-            shrinkTowards = Alignment.Bottom,
-        )
-    }
+    val enterAnim = fadeIn(
+        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = effectiveReducedMotion),
+    ) + expandVertically(
+        animationSpec = VetraMotionTokens.expressiveSpring(reducedMotion = effectiveReducedMotion),
+        expandFrom = Alignment.Bottom,
+    )
+    val exitAnim = fadeOut(
+        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = effectiveReducedMotion),
+    ) + shrinkVertically(
+        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = effectiveReducedMotion),
+        shrinkTowards = Alignment.Bottom,
+    )
 
     Column(
         horizontalAlignment = Alignment.End,
@@ -141,8 +137,7 @@ private fun AuthFabMenuItem(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             border = VetraM3eTokens.cardBorderStroke(),
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp,
+            shadowElevation = VetraM3eTokens.listCardShadowElevation(),
             modifier = Modifier.heightIn(min = 48.dp),
         ) {
             Row(

@@ -1,5 +1,11 @@
 package dev.tedbin.vetra.feature.steam
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +17,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -22,15 +30,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.LocalVetraOledPureBlack
+import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
@@ -39,9 +53,42 @@ import dev.tedbin.vetra.core.designsystem.VetraOtpCountdownRing
 import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.model.OtpCodeSnapshot
 import dev.tedbin.vetra.core.model.SteamGuardMetadata
 import java.util.Locale
+
+private fun Modifier.steamOtpWarningPulse(isWarning: Boolean): Modifier = composed {
+    val reducedMotion = isVetraReducedMotionEnabled
+    if (!isWarning || reducedMotion) {
+        this
+    } else {
+        val transition = rememberInfiniteTransition(label = "steam_otp_warning_pulse")
+        val alpha by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.78f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "steam_otp_warning_alpha",
+        )
+        val scale by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.985f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "steam_otp_warning_scale",
+        )
+        this.graphicsLayer {
+            this.alpha = alpha
+            this.scaleX = scale
+            this.scaleY = scale
+        }
+    }
+}
 
 @Composable
 internal fun SteamTokenHeroCard(
@@ -54,11 +101,16 @@ internal fun SteamTokenHeroCard(
     onCopyCode: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isWarning = (otp?.remainingSec ?: 30) in 1..5
+    val visualPolicy = LocalVetraVisualPolicy.current
+    val showBorder = LocalVetraOledPureBlack.current ||
+        visualPolicy.isOledPureBlack ||
+        visualPolicy.isSolidSurfaceForced ||
+        theme == SteamCardTheme.MIDNIGHT
+    val isWarning = otp != null && otp.remainingSec in 1..5
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .steamCardBackdrop(theme)
+            .steamCardBackdrop(theme = theme, showBorder = showBorder)
             .padding(18.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -70,7 +122,7 @@ internal fun SteamTokenHeroCard(
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = theme.accent.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, theme.accent.copy(alpha = 0.42f)),
+                    border = if (showBorder) BorderStroke(1.dp, theme.accent.copy(alpha = 0.42f)) else null,
                     modifier = Modifier.size(44.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -116,18 +168,28 @@ internal fun SteamTokenHeroCard(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         val displayCode = (otp?.code ?: "-----").uppercase(Locale.US)
+                        val codeColor = if (isWarning) theme.warningColor else theme.accent
                         VetraForceLtr {
-                            Text(
+                            BasicText(
                                 text = displayCode,
-                                style = VetraSecretTypography.otpHero,
-                                color = if (isWarning) theme.warningColor else theme.accent,
+                                style = VetraSecretTypography.otpHero.copy(color = codeColor),
                                 maxLines = 1,
                                 softWrap = false,
+                                overflow = TextOverflow.Clip,
+                                autoSize = TextAutoSize.StepBased(
+                                    minFontSize = 20.sp,
+                                    maxFontSize = 32.sp,
+                                    stepSize = 1.sp,
+                                ),
+                                modifier = Modifier.steamOtpWarningPulse(isWarning),
                             )
                         }
                         Text(
@@ -178,8 +240,9 @@ internal fun SteamTokenHeroCard(
                         SteamCardTheme.CYBER -> R.string.steam_card_theme_cyber
                         SteamCardTheme.MIDNIGHT -> R.string.steam_card_theme_midnight
                     }
+                    val isSelected = theme == option
                     FilterChip(
-                        selected = theme == option,
+                        selected = isSelected,
                         onClick = { onSelectTheme(option) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = Color.White.copy(alpha = 0.08f),
@@ -187,12 +250,16 @@ internal fun SteamTokenHeroCard(
                             selectedContainerColor = theme.accent,
                             selectedLabelColor = theme.onAccent,
                         ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = theme == option,
-                            borderColor = theme.accent.copy(alpha = 0.35f),
-                            selectedBorderColor = theme.accent,
-                        ),
+                        border = if (showBorder || isSelected) {
+                            FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                borderColor = theme.accent.copy(alpha = 0.35f),
+                                selectedBorderColor = theme.accent,
+                            )
+                        } else {
+                            null
+                        },
                         label = {
                             Text(
                                 text = stringResource(labelRes),
@@ -227,6 +294,8 @@ internal fun SteamIdentityAndRecoveryCard(
         if (bundle != null) {
             VetraConnectedCard(
                 position = ConnectedCardPosition.First,
+                containerColor = VetraM3eTokens.listCardContainerColor(),
+                border = VetraM3eTokens.cardBorderStroke(),
                 contentPadding = PaddingValues(16.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -262,6 +331,8 @@ internal fun SteamIdentityAndRecoveryCard(
 
         VetraConnectedCard(
             position = if (bundle != null) ConnectedCardPosition.Last else ConnectedCardPosition.Single,
+            containerColor = VetraM3eTokens.listCardContainerColor(),
+            border = VetraM3eTokens.cardBorderStroke(),
             contentPadding = PaddingValues(16.dp),
         ) {
             if (isScreenRecordingActive) {
@@ -366,6 +437,8 @@ internal fun SteamConfirmationCard(
     VetraConnectedCard(
         index = index,
         count = count,
+        containerColor = VetraM3eTokens.listCardContainerColor(),
+        border = VetraM3eTokens.cardBorderStroke(),
         contentPadding = PaddingValues(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

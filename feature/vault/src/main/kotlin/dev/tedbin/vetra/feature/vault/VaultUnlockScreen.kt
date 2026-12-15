@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -143,6 +144,11 @@ fun VaultUnlockScreen(
     val isWindowFocused = LocalWindowInfo.current.isWindowFocused
     val haptics = rememberVetraHaptics()
     val reducedMotion = isVetraReducedMotionEnabled
+    val visualPolicy = LocalVetraVisualPolicy.current
+    val scheme = MaterialTheme.colorScheme
+    val isLightTheme = scheme.background.luminance() >= 0.5f
+    val cardBorder = visualPolicy.cardBorderStroke(scheme)
+    val cardShadow = visualPolicy.cardShadowElevation(isLightTheme = isLightTheme)
     val shakeOffset = remember { Animatable(0f) }
     val orderedRecent = remember(recentVaults) { RecentVaultSwitcherReducer.normalizeRecent(recentVaults) }
     val showQuickSwitcher = shouldShowRecentVaultSwitcher(orderedRecent)
@@ -187,6 +193,7 @@ fun VaultUnlockScreen(
 
     fun submitPassword() {
         if (!VaultUnlockAutoBiometricGate.canSubmitPassword(interactionBlocked)) return
+        haptics.confirm()
         val chars = passwordState.text.toZeroizableCharArray()
         passwordState.clearText()
         onUnlockWithPassword(chars)
@@ -208,8 +215,8 @@ fun VaultUnlockScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     VaultUnlockAmbientEmblem()
@@ -228,15 +235,15 @@ fun VaultUnlockScreen(
                                     text = activeVaultName,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = scheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.widthIn(max = 220.dp),
                                 )
                                 VetraStatusPill(
                                     text = if (boundSafUriDisplay != null) "SAF" else "LOCAL",
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    containerColor = scheme.secondaryContainer,
+                                    contentColor = scheme.onSecondaryContainer,
                                 )
                             }
                             if (hardwareBadge != null) {
@@ -255,16 +262,19 @@ fun VaultUnlockScreen(
                             recentVaults = orderedRecent,
                             enabled = !interactionBlocked,
                             onSelectRecentVault = onSelectRecentVault,
+                            modifier = Modifier.widthIn(max = 440.dp),
                         )
                     }
 
                     Surface(
                         shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
-                        color = VetraM3eTokens.listCardContainerColor(),
-                        border = VetraM3eTokens.cardBorderStroke(),
+                        color = visualPolicy.cardContainerColor(scheme),
+                        border = cardBorder,
+                        shadowElevation = cardShadow,
                         tonalElevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .widthIn(max = 440.dp)
                             .offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
                     ) {
                         Column(
@@ -287,7 +297,7 @@ fun VaultUnlockScreen(
                                 Text(
                                     text = stringResource(R.string.unlock_biometric_invalidated_hint),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.tertiary,
+                                    color = scheme.tertiary,
                                 )
                             }
 
@@ -309,7 +319,10 @@ fun VaultUnlockScreen(
                             ) {
                                 OutlinedButton(
                                     enabled = !interactionBlocked,
-                                    onClick = onPickKeyfile,
+                                    onClick = {
+                                        haptics.segmentTick()
+                                        onPickKeyfile()
+                                    },
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.weight(1f),
                                 ) {
@@ -323,7 +336,13 @@ fun VaultUnlockScreen(
                                     )
                                 }
                                 if (selectedKeyfileName != null) {
-                                    TextButton(enabled = !interactionBlocked, onClick = onClearKeyfile) {
+                                    TextButton(
+                                        enabled = !interactionBlocked,
+                                        onClick = {
+                                            haptics.segmentTick()
+                                            onClearKeyfile()
+                                        },
+                                    ) {
                                         Text(stringResource(R.string.unlock_clear))
                                     }
                                 }
@@ -332,7 +351,10 @@ fun VaultUnlockScreen(
                             if (showKeyfileReselectHint) {
                                 OutlinedButton(
                                     enabled = !interactionBlocked,
-                                    onClick = onPickKeyfile,
+                                    onClick = {
+                                        haptics.segmentTick()
+                                        onPickKeyfile()
+                                    },
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -343,7 +365,7 @@ fun VaultUnlockScreen(
                             if (errorMessage != null) {
                                 Text(
                                     text = errorMessage,
-                                    color = MaterialTheme.colorScheme.error,
+                                    color = scheme.error,
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
@@ -358,7 +380,7 @@ fun VaultUnlockScreen(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
                                         strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        color = scheme.onPrimary,
                                     )
                                     Spacer(modifier = Modifier.size(8.dp))
                                 }
@@ -371,6 +393,7 @@ fun VaultUnlockScreen(
                         enabled = !interactionBlocked,
                         onPickVaultFile = onPickVaultFile,
                         onCreateNewVaultClick = { showCreateDialog = true },
+                        modifier = Modifier.widthIn(max = 440.dp),
                     )
                 }
             }
@@ -380,14 +403,16 @@ fun VaultUnlockScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.42f))
+                    .background(scheme.scrim.copy(alpha = 0.42f))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = VetraM3eTokens.modalSurfaceContainerColor(),
-                    border = VetraM3eTokens.cardBorderStroke(),
+                    border = cardBorder,
+                    shadowElevation = cardShadow,
+                    tonalElevation = 0.dp,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),

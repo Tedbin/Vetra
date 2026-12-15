@@ -127,7 +127,7 @@ internal fun EntryDetailCredentialsGroup(
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                         Icon(
-                            imageVector = if (revealed != null) VetraActionIcons.VisibilityOff else VetraActionIcons.Visibility,
+                            imageVector = if (revealed != null) VetraIcons.VisibilityOff else VetraIcons.VisibilityOn,
                             contentDescription = stringResource(if (revealed == null) R.string.detail_reveal else R.string.detail_hide),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
@@ -222,7 +222,7 @@ internal fun EntryDetailCredentialsGroup(
                                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                             ) {
                                 Icon(
-                                    imageVector = VetraExtraIcons.Globe,
+                                    imageVector = VetraIcons.OpenInNew,
                                     contentDescription = stringResource(R.string.detail_open_url),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp),
@@ -299,7 +299,7 @@ internal fun EntryDetailUrlsCard(
                                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                 ) {
                                     Icon(
-                                        imageVector = VetraExtraIcons.Globe,
+                                        imageVector = VetraIcons.OpenInNew,
                                         contentDescription = stringResource(R.string.detail_open_url),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp),

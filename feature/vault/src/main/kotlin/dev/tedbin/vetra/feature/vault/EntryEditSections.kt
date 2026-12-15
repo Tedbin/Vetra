@@ -137,7 +137,7 @@ internal fun EntryEditKindChipsRow(
             VetraFilterPill(
                 label = stringResource(R.string.detail_toggle_favorite),
                 selected = isFavorite,
-                leadingIcon = if (isFavorite) VetraIcons.Star else VetraExtraIcons.StarOutline,
+                leadingIcon = if (isFavorite) VetraIcons.FavoriteSelected else VetraIcons.FavoriteUnselected,
                 onClick = onToggleFavorite,
             )
         }

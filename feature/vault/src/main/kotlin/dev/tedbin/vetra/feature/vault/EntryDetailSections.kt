@@ -7,17 +7,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,6 +47,7 @@ import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraOtpLinearProgress
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
@@ -82,7 +87,7 @@ internal fun EntryDetailTopBar(
             if (showActions) {
                 IconButton(enabled = !isBusy, onClick = onToggleFavorite, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
                     Icon(
-                        imageVector = VetraIcons.Star,
+                        imageVector = if (isFavorite) VetraIcons.FavoriteSelected else VetraIcons.FavoriteUnselected,
                         contentDescription = stringResource(R.string.detail_toggle_favorite),
                         tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp),
@@ -130,6 +135,72 @@ internal fun EntryDetailTopBar(
             }
         },
     )
+}
+
+/**
+ * Thumb-reachable bottom action bar for EntryDetailScreen (§2.4): surfaces primary copy and
+ * edit actions at the bottom edge while respecting `navigationBarsPadding()` and the
+ * borderless-by-default chrome policy.
+ */
+@Composable
+internal fun EntryDetailBottomActionBar(
+    enabled: Boolean,
+    primaryCopyLabel: String?,
+    onPrimaryCopyClick: (() -> Unit)?,
+    onEditClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = VetraM3eTokens.chromeBorderStroke(),
+        tonalElevation = 0.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (primaryCopyLabel != null && onPrimaryCopyClick != null) {
+                FilledTonalButton(
+                    enabled = enabled,
+                    onClick = onPrimaryCopyClick,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Icon(VetraIcons.Copy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = primaryCopyLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+            }
+            Button(
+                enabled = enabled,
+                onClick = onEditClick,
+                shape = RoundedCornerShape(16.dp),
+                modifier = if (primaryCopyLabel != null && onPrimaryCopyClick != null) {
+                    Modifier.heightIn(min = 48.dp)
+                } else {
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                },
+            ) {
+                Icon(VetraActionIcons.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    text = stringResource(R.string.detail_edit),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable

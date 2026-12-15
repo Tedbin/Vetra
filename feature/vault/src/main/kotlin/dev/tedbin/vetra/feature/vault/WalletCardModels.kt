@@ -5,6 +5,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import dev.tedbin.vetra.core.designsystem.VetraCardExpiryStatus
 import dev.tedbin.vetra.core.designsystem.VetraExpiryPill
+import dev.tedbin.vetra.core.iconloader.CardNetworkCatalog
+import dev.tedbin.vetra.core.iconloader.CardNetworkVectorSpec
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.EntrySummary
@@ -129,6 +131,28 @@ fun collectExpiringWalletAlerts(
         )
     }
     .sortedBy { it.expiryInfo.daysRemaining }
+
+/**
+ * Resolves the offline vector card network badge specification from BIN digits or brand/issuer hint
+ * via [CardNetworkCatalog] (Visa, Mastercard, Amex, UnionPay, JCB, Discover).
+ */
+internal fun resolveWalletCardNetworkSpec(
+    detail: EntryDetail,
+    cardNumberDigits: String? = null,
+): CardNetworkVectorSpec? {
+    val candidateNumber = cardNumberDigits?.takeIf { it.isNotBlank() }
+        ?: detail.plainFieldAny("CardNumber", "CardBin")
+            .takeIf { it.isNotBlank() }
+    val explicitBrand = detail.plainFieldAny("CardBrand", "Brand")
+    val bank = detail.plainFieldAny("CardBank", "Bank Name")
+    val hint = listOf(explicitBrand, bank, detail.summary.title)
+        .filter { it.isNotBlank() }
+        .joinToString(" ")
+    return CardNetworkCatalog.resolve(
+        cardNumber = candidateNumber,
+        networkHint = hint.ifBlank { null },
+    )
+}
 
 internal fun extractMaskedLastFour(detail: EntryDetail): String {
     val explicit = listOf(

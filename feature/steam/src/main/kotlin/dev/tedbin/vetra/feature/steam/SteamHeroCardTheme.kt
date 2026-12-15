@@ -75,9 +75,12 @@ private val MidnightStarCoords = listOf(
     Triple(0.76f, 0.82f, 1.3f),
 )
 
-internal fun Modifier.steamCardBackdrop(theme: SteamCardTheme): Modifier {
+internal fun Modifier.steamCardBackdrop(
+    theme: SteamCardTheme,
+    showBorder: Boolean = false,
+): Modifier {
     val shape = RoundedCornerShape(24.dp)
-    return this
+    val base = this
         .clip(shape)
         .background(Brush.linearGradient(theme.gradient))
         .drawBehind {
@@ -136,9 +139,13 @@ internal fun Modifier.steamCardBackdrop(theme: SteamCardTheme): Modifier {
                 }
             }
         }
-        .border(
+    return if (showBorder) {
+        base.border(
             width = 1.dp,
             brush = Brush.linearGradient(listOf(theme.borderStart, theme.borderEnd)),
             shape = shape,
         )
+    } else {
+        base
+    }
 }

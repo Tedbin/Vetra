@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,10 +35,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraElevatedCardSurface
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryDraft
 import kotlin.math.log2
@@ -202,14 +205,13 @@ internal fun IdentityDocCardView(
     val revealedDocNum = if (isScreenRecordingActive) null else revealedProtectedFields["DocNumber"]
     val expiryInfo = remember(detail) { parseCardOrDocExpiry(detail) }
 
-    Surface(
+    VetraElevatedCardSurface(
         shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        border = VetraM3eTokens.cardBorderStroke(),
-        tonalElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        contentPadding = PaddingValues(VetraSpacing.HeroCardPadding),
     ) {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -275,14 +277,14 @@ internal fun SecureNoteReaderView(
     onToggleTaskItem: ((lineIndex: Int, checked: Boolean) -> Unit)? = null,
 ) {
     val isMarkdown = detail.plainField("VETRA_NOTE_FORMAT").equals("markdown", ignoreCase = true)
-    Surface(
+    VetraElevatedCardSurface(
         shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
-        color = VetraM3eTokens.listCardContainerColor(),
-        border = VetraM3eTokens.cardBorderStroke(),
-        tonalElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(
+            horizontal = VetraSpacing.CardPaddingHorizontal,
+            vertical = VetraSpacing.CardPaddingVertical,
+        ),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
