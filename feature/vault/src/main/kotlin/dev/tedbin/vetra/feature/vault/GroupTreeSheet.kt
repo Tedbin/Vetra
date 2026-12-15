@@ -33,16 +33,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.model.GroupSummary
@@ -115,19 +112,6 @@ fun buildVisibleGroupTreeNodes(
         }
     }
     return result
-}
-
-private val MoreVertIcon: ImageVector by lazy {
-    ImageVector.Builder("MoreVert", 24.dp, 24.dp, 24f, 24f).apply {
-        path(fill = SolidColor(Color.Black)) {
-            moveTo(12f, 8f); curveTo(13.1f, 8f, 14f, 7.1f, 14f, 6f); reflectiveCurveTo(13.1f, 4f, 12f, 4f)
-            reflectiveCurveTo(10f, 4.9f, 10f, 6f); reflectiveCurveTo(10.9f, 8f, 12f, 8f); close()
-            moveTo(12f, 10f); curveTo(10.9f, 10f, 10f, 10.9f, 10f, 12f); reflectiveCurveTo(10.9f, 14f, 12f, 14f)
-            reflectiveCurveTo(14f, 13.1f, 14f, 12f); reflectiveCurveTo(13.1f, 10f, 12f, 10f); close()
-            moveTo(12f, 16f); curveTo(10.9f, 16f, 10f, 16.9f, 10f, 18f); reflectiveCurveTo(10.9f, 20f, 12f, 20f)
-            reflectiveCurveTo(14f, 19.1f, 14f, 18f); reflectiveCurveTo(13.1f, 16f, 12f, 16f); close()
-        }
-    }.build()
 }
 
 /**
@@ -363,13 +347,13 @@ private fun GroupTreeRow(
                 modifier = Modifier.weight(1f).padding(start = 4.dp),
             )
             if (hasPolicyBadge) {
-                Icon(VetraActionIcons.Tune, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(14.dp))
+                Icon(VetraActionIcons.Tune, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(VetraIconSize.InlineStatus))
             }
             Text("(${group.entryCount})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
             if (!isReadOnly) {
                 Box {
                     IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                        Icon(MoreVertIcon, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(VetraIcons.MoreVert, contentDescription = null, modifier = Modifier.size(20.dp))
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.group_new_group)) }, onClick = { menuExpanded = false; onCreateSubgroup() })

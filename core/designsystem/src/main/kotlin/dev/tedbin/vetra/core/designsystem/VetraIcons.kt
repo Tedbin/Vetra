@@ -19,9 +19,11 @@ import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QrCode
@@ -57,6 +59,8 @@ object VetraIcons {
     val Palette: ImageVector get() = Icons.Rounded.Palette
     val Key: ImageVector get() = Icons.Rounded.Key
     val ChevronRight: ImageVector get() = Icons.AutoMirrored.Rounded.KeyboardArrowRight
+    val DragHandle: ImageVector get() = Icons.Rounded.DragHandle
+    val MoreVert: ImageVector get() = Icons.Rounded.MoreVert
 
     // Dual-state bottom navigation icons (Filled/Rounded when selected, Outlined when unselected)
     val VaultSelected: ImageVector get() = Icons.Rounded.Lock

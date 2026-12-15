@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -229,10 +230,11 @@ fun PasskeyManagerScreen(
     val hwListState = rememberLazyListState()
     val density = LocalDensity.current
     var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val topBarHeightDp = if (topBarHeightPx > 0) {
         with(density) { topBarHeightPx.toDp() }
     } else {
-        VetraTopBarTokens.ContentHeight
+        statusBarTop + VetraTopBarTokens.ContentHeight
     }
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val listBottomPadding = maxOf(LocalVetraBottomDockClearance.current, navBarBottom) + 16.dp

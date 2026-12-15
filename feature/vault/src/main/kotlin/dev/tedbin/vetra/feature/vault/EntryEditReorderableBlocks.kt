@@ -37,11 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.focus.onFocusEvent
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
@@ -52,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraConnectedCardGroup
+import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
@@ -60,39 +57,6 @@ import kotlinx.coroutines.launch
 
 private val DRAG_UNIFIED_CORNER_RADIUS = 20.dp
 private const val NON_DRAGGING_DIM_ALPHA = 0.78f
-
-/**
- * Self-contained Material Rounded DragHandle 24dp vector icon (two horizontal rounded bars),
- * cleanly visually distinct from expand/collapse chevrons without pulling material-icons-extended.
- */
-private val EntryDragHandleIcon: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "DragHandle",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        path(fill = SolidColor(Color.Black)) {
-            moveTo(5f, 9f)
-            horizontalLineTo(19f)
-            curveTo(19.55f, 9f, 20f, 9.45f, 20f, 10f)
-            curveTo(20f, 10.55f, 19.55f, 11f, 19f, 11f)
-            horizontalLineTo(5f)
-            curveTo(4.45f, 11f, 4f, 10.55f, 4f, 10f)
-            curveTo(4f, 9.45f, 4.45f, 9f, 5f, 9f)
-            close()
-            moveTo(5f, 13f)
-            horizontalLineTo(19f)
-            curveTo(19.55f, 13f, 20f, 13.45f, 20f, 14f)
-            curveTo(20f, 14.55f, 19.55f, 15f, 19f, 15f)
-            horizontalLineTo(5f)
-            curveTo(4.45f, 15f, 4f, 14.55f, 4f, 14f)
-            curveTo(4f, 13.45f, 4.45f, 13f, 5f, 13f)
-            close()
-        }
-    }.build()
-}
 
 /**
  * Automatically brings focused form inputs into view above the software keyboard.
@@ -322,7 +286,7 @@ private fun EntryEditBlockHeader(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = EntryDragHandleIcon,
+                    imageVector = VetraIcons.DragHandle,
                     contentDescription = null,
                     tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp),
