@@ -1,8 +1,8 @@
 package dev.tedbin.vetra.core.designsystem
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,23 +12,23 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,7 +39,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
@@ -48,6 +51,66 @@ import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+
+/**
+ * Single source of truth for Liquid Glass tint alpha tokens (UI Design Spec §4).
+ *
+ * - Light mode tint alpha is strictly bounded to `0.68f..0.76f`.
+ * - Dark / OLED mode tint alpha is strictly bounded to `0.62f..0.72f`.
+ * - Tinting is applied ONCE inside Haze's [GlassStyle] while outer containers remain
+ *   [Color.Transparent], preventing opaque dead-white/dead-gray double-tinting.
+ */
+object VetraLiquidGlassTokens {
+    const val LIGHT_TINT_ALPHA = 0.72f
+    const val DARK_TINT_ALPHA = 0.68f
+    const val OLED_DARK_TINT_ALPHA = 0.66f
+
+    val LIGHT_TINT_ALPHA_RANGE: ClosedFloatingPointRange<Float> = 0.68f..0.76f
+    val DARK_TINT_ALPHA_RANGE: ClosedFloatingPointRange<Float> = 0.62f..0.72f
+
+    fun resolveTintAlpha(
+        isDark: Boolean,
+        isOledPureBlack: Boolean = false,
+        isSolidFallback: Boolean = false,
+    ): Float = when {
+        isSolidFallback -> 1.0f
+        isDark -> (if (isOledPureBlack) OLED_DARK_TINT_ALPHA else DARK_TINT_ALPHA)
+            .coerceIn(DARK_TINT_ALPHA_RANGE.start, DARK_TINT_ALPHA_RANGE.endInclusive)
+        else -> LIGHT_TINT_ALPHA
+            .coerceIn(LIGHT_TINT_ALPHA_RANGE.start, LIGHT_TINT_ALPHA_RANGE.endInclusive)
+    }
+}
+
+/**
+ * Evaluates in-app Haze Liquid Glass eligibility based ONLY on:
+ * 1. Surface role ([VetraGlassSurfaceRole.LOCK_AMBIENT] or [VetraGlassSurfaceRole.FLOATING_CHROME]).
+ * 2. Android RenderEffect API support (API 31+) and hardware acceleration.
+ * 3. User preferences (`isUserGlassEnabled` / reduce-transparency and `isSolidHighContrastMode` / high-contrast).
+ *
+ * Deliberately does NOT gate on `WindowManager.isCrossWindowBlurEnabled` (UI Design Spec §4.2).
+ */
+fun isVetraInAppGlassAllowed(
+    policy: VetraVisualPolicy,
+    role: VetraGlassSurfaceRole = VetraGlassSurfaceRole.FLOATING_CHROME,
+    isHardwareAccelerated: Boolean = true,
+    solidHighContrastOverride: Boolean = false,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+): Boolean {
+    if (role == VetraGlassSurfaceRole.BODY_CONTENT) return false
+    if (sdkInt < Build.VERSION_CODES.S) return false
+    if (!isHardwareAccelerated) return false
+    if (!policy.isUserGlassEnabled) return false
+    if (policy.isSolidHighContrastMode || policy.isHighContrastEnabled || solidHighContrastOverride) {
+        return false
+    }
+    return true
+}
+
+@Composable
+private fun rememberIsHardwareAccelerated(): Boolean {
+    val view = LocalView.current
+    return !view.isAttachedToWindow || view.isHardwareAccelerated
+}
 
 /**
  * Opaque wrapper hiding Haze implementation details from downstream modules so
@@ -64,8 +127,134 @@ fun rememberVetraGlassState(): VetraGlassState {
     return remember(hazeState) { VetraGlassState(hazeState) }
 }
 
+/**
+ * Marks the underlying scrollable content layer as the sole sampling source for [glassState].
+ *
+ * Layering contract (UI Design Spec §4.1):
+ * - Attach ONLY to the scrollable content container beneath glass overlays.
+ * - NEVER wrap a [VetraGlassTopBar], [VetraGlassBottomBar], or [vetraGlassOverlaySurface] inside this modifier.
+ */
 fun Modifier.vetraGlassBackground(glassState: VetraGlassState): Modifier =
     this.hazeSource(glassState.hazeState)
+
+/**
+ * Semantic alias for [vetraGlassBackground] emphasizing that `hazeSource` belongs strictly
+ * on the scrolling content layer underneath overlay glass chrome.
+ */
+fun Modifier.vetraGlassScrollSource(glassState: VetraGlassState): Modifier =
+    this.hazeSource(glassState.hazeState)
+
+/**
+ * Overlay-safe modifier applying single-pass Liquid Glass ([hazeGlass]) with a [Color.Transparent]
+ * outer backing when in-app blur is allowed, or an opaque solid fallback surface when disabled.
+ *
+ * Place elements using this modifier as siblings ABOVE the [vetraGlassScrollSource] content
+ * inside a [Box] (or use [VetraGlassOverlayScaffold]).
+ */
+@Composable
+fun Modifier.vetraGlassOverlaySurface(
+    glassState: VetraGlassState,
+    shape: Shape = RectangleShape,
+    enabled: Boolean = true,
+    role: VetraGlassSurfaceRole = VetraGlassSurfaceRole.FLOATING_CHROME,
+): Modifier {
+    val policy = LocalVetraVisualPolicy.current
+    val isHardwareAccelerated = rememberIsHardwareAccelerated()
+    val effectiveGlass = enabled && isVetraInAppGlassAllowed(
+        policy = policy,
+        role = role,
+        isHardwareAccelerated = isHardwareAccelerated,
+        solidHighContrastOverride = LocalVetraSolidHighContrast.current,
+    )
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val oledPureBlack = LocalVetraOledPureBlack.current || policy.isOledPureBlack
+
+    return if (effectiveGlass) {
+        val tintAlpha = VetraLiquidGlassTokens.resolveTintAlpha(
+            isDark = isDark,
+            isOledPureBlack = oledPureBlack,
+            isSolidFallback = false,
+        )
+        val tintColor = if (isDark) {
+            scheme.surfaceContainerHigh.copy(alpha = tintAlpha)
+        } else {
+            Color.White.copy(alpha = tintAlpha)
+        }
+        this
+            .clip(shape)
+            .background(Color.Transparent, shape)
+            .hazeGlass(
+                input = HazeInput.Sources(glassState.hazeState),
+                style = GlassStyle.regular.then {
+                    tint(tintColor)
+                    shape(shape as? RoundedCornerShape ?: RoundedCornerShape(0.dp))
+                },
+            )
+    } else {
+        val solidColor = if (!isDark && role == VetraGlassSurfaceRole.FLOATING_CHROME && !policy.isSolidSurfaceForced) {
+            Color.White
+        } else {
+            scheme.surfaceContainerHigh
+        }
+        this
+            .clip(shape)
+            .background(solidColor, shape)
+    }
+}
+
+/**
+ * Overlay-safe container enforcing the Section 4.1 Haze Liquid Glass layering architecture:
+ * - [content] is wrapped in a full-bleed bottom layer carrying [vetraGlassScrollSource].
+ * - [topBar], [bottomBar], and [floatingActionButton] render as sibling overlays ABOVE [content],
+ *   never inside the `hazeSource` subtree.
+ * - Scrollable content inside [content] should reserve header/footer clearance via `contentPadding`
+ *   (combined with system bar insets) so items scroll smoothly underneath the translucent chrome.
+ */
+@Composable
+fun VetraGlassOverlayScaffold(
+    glassState: VetraGlassState = rememberVetraGlassState(),
+    modifier: Modifier = Modifier,
+    topBar: (@Composable BoxScope.() -> Unit)? = null,
+    bottomBar: (@Composable BoxScope.() -> Unit)? = null,
+    floatingActionButton: (@Composable BoxScope.() -> Unit)? = null,
+    content: @Composable BoxScope.(glassState: VetraGlassState) -> Unit,
+) {
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .vetraGlassScrollSource(glassState),
+        ) {
+            content(glassState)
+        }
+
+        if (topBar != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth(),
+                content = topBar,
+            )
+        }
+
+        if (bottomBar != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+                content = bottomBar,
+            )
+        }
+
+        if (floatingActionButton != null) {
+            Box(
+                modifier = Modifier.align(Alignment.BottomEnd),
+                content = floatingActionButton,
+            )
+        }
+    }
+}
 
 /**
  * Signals that a root-level banner above the main content (such as the sync conflict banner)
@@ -152,13 +341,19 @@ private enum class OledEdgeBias {
 
 /**
  * LiquidGlass focus card converged to lock-screen ambient and floating-chrome roles.
- * Raises glass tint opacity via [VetraGlassContrastPolicy] (dark `0.82f` / light `0.92f`)
- * for crisp legibility and falls back cleanly to solid opaque high-contrast surfaces when disabled.
+ * Applies single-pass Haze tinting via [VetraLiquidGlassTokens] (light `0.72f` / dark `0.68f`)
+ * over a [Color.Transparent] outer container and falls back cleanly to solid opaque surfaces
+ * when in-app glass is disabled.
  */
 @Composable
 fun VetraGlassCard(
     glassState: VetraGlassState,
-    glassEnabled: Boolean = LocalVetraVisualPolicy.current.isGlassAllowed,
+    glassEnabled: Boolean = isVetraInAppGlassAllowed(
+        policy = LocalVetraVisualPolicy.current,
+        role = VetraGlassSurfaceRole.LOCK_AMBIENT,
+        isHardwareAccelerated = rememberIsHardwareAccelerated(),
+        solidHighContrastOverride = LocalVetraSolidHighContrast.current,
+    ),
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(20.dp),
     contentPadding: Dp = 16.dp,
@@ -191,16 +386,23 @@ private fun VetraGlassCardInternal(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val policy = LocalVetraVisualPolicy.current
-    val effectiveGlass = glassEnabled && policy.isGlassAllowedFor(role)
+    val isHardwareAccelerated = rememberIsHardwareAccelerated()
+    val effectiveGlass = glassEnabled && isVetraInAppGlassAllowed(
+        policy = policy,
+        role = role,
+        isHardwareAccelerated = isHardwareAccelerated,
+        solidHighContrastOverride = LocalVetraSolidHighContrast.current,
+    )
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
     val oledPureBlack = LocalVetraOledPureBlack.current || policy.isOledPureBlack
     val oledChromeBorder = LocalVetraExtendedColors.current.oledChromeBorder
 
     if (effectiveGlass) {
-        val tintAlpha = VetraGlassContrastPolicy.glassTintAlpha(
+        val tintAlpha = VetraLiquidGlassTokens.resolveTintAlpha(
             isDark = isDark,
-            isSolidHighContrast = false,
+            isOledPureBlack = oledPureBlack,
+            isSolidFallback = false,
         )
         val tintColor = if (isDark) {
             scheme.surfaceContainerHigh.copy(alpha = tintAlpha)
@@ -229,6 +431,7 @@ private fun VetraGlassCardInternal(
                     },
                 )
                 .clip(shape)
+                .background(Color.Transparent, shape)
                 .hazeGlass(
                     input = HazeInput.Sources(glassState.hazeState),
                     style = GlassStyle.regular.then {
@@ -309,8 +512,11 @@ private fun resolveGlassBorderBrush(
 
 /**
  * Edge-to-Edge immersive top bar extending from `y = 0` behind the status bar and consuming
- * `WindowInsets.statusBars` exactly once inside. Blends seamlessly into the canvas at rest
- * (`scrolled = false`) and smoothly transitions to an elevated translucent/solid bar on scroll.
+ * `WindowInsets.statusBars` exactly once inside.
+ *
+ * When in-app Liquid Glass is active, the outer [Surface] remains strictly [Color.Transparent]
+ * so tinting occurs ONCE inside Haze's [GlassStyle] when scrolled (eliminating double-tinting).
+ * Place this bar in a [Box] overlay above scrollable content tagged with [vetraGlassScrollSource].
  */
 @Composable
 fun VetraGlassTopBar(
@@ -321,23 +527,41 @@ fun VetraGlassTopBar(
     content: @Composable RowScope.() -> Unit,
 ) {
     val policy = LocalVetraVisualPolicy.current
-    val effectiveGlass = policy.isGlassAllowedFor(VetraGlassSurfaceRole.FLOATING_CHROME)
+    val isHardwareAccelerated = rememberIsHardwareAccelerated()
+    val effectiveGlass = isVetraInAppGlassAllowed(
+        policy = policy,
+        role = VetraGlassSurfaceRole.FLOATING_CHROME,
+        isHardwareAccelerated = isHardwareAccelerated,
+        solidHighContrastOverride = LocalVetraSolidHighContrast.current,
+    )
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
     val oledPureBlack = LocalVetraOledPureBlack.current || policy.isOledPureBlack
     val reducedMotion = isVetraReducedMotionEnabled
-    val animDur = if (reducedMotion) 0 else VetraMotionTokens.FAST_MICRO_MS
 
-    val scrolledContainerColor = when {
+    val glassTintAlpha = VetraLiquidGlassTokens.resolveTintAlpha(
+        isDark = isDark,
+        isOledPureBlack = oledPureBlack,
+        isSolidFallback = false,
+    )
+    val glassTintColor = if (isDark) {
+        scheme.surfaceContainerHigh.copy(alpha = glassTintAlpha)
+    } else {
+        Color.White.copy(alpha = glassTintAlpha)
+    }
+    val solidScrolledColor = when {
         policy.isSolidSurfaceForced -> scheme.surfaceContainerHigh
-        effectiveGlass && isDark -> scheme.surfaceContainerHigh.copy(alpha = VetraGlassContrastPolicy.DARK_GLASS_TINT_ALPHA)
-        effectiveGlass -> Color.White.copy(alpha = VetraGlassContrastPolicy.LIGHT_GLASS_TINT_ALPHA)
         isDark -> scheme.surfaceContainerHigh
         else -> Color.White.copy(alpha = 0.96f)
     }
+    val outerTargetColor = when {
+        effectiveGlass -> Color.Transparent
+        scrolled -> solidScrolledColor
+        else -> scheme.background
+    }
     val containerColor by animateColorAsState(
-        targetValue = if (scrolled) scrolledContainerColor else scheme.background,
-        animationSpec = tween(animDur),
+        targetValue = outerTargetColor,
+        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = reducedMotion),
         label = "vetra_topbar_bg",
     )
     val dividerColor by animateColorAsState(
@@ -347,12 +571,16 @@ fun VetraGlassTopBar(
             oledPureBlack -> LocalVetraExtendedColors.current.oledChromeBorder
             else -> scheme.outlineVariant.copy(alpha = 0.65f)
         },
-        animationSpec = tween(animDur),
+        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = reducedMotion),
         label = "vetra_topbar_divider",
     )
     val elevation by animateDpAsState(
-        targetValue = if (scrolled && !oledPureBlack && !policy.isSolidSurfaceForced) 2.dp else 0.dp,
-        animationSpec = tween(animDur),
+        targetValue = if (scrolled && !effectiveGlass && !oledPureBlack && !policy.isSolidSurfaceForced) {
+            2.dp
+        } else {
+            0.dp
+        },
+        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = reducedMotion),
         label = "vetra_topbar_elevation",
     )
 
@@ -369,7 +597,7 @@ fun VetraGlassTopBar(
                     if (scrolled && effectiveGlass) {
                         Modifier.hazeGlass(
                             input = HazeInput.Sources(glassState.hazeState),
-                            style = GlassStyle.regular.then { tint(scrolledContainerColor) },
+                            style = GlassStyle.regular.then { tint(glassTintColor) },
                         )
                     } else {
                         Modifier
@@ -404,8 +632,9 @@ fun VetraGlassTopBar(
 
 /**
  * Floating capsule LiquidGlass bottom navigation bar for Compact (< 600dp) layouts
- * with high-opacity (`0.92f`) light backing, `1.dp` outlineVariant border + soft shadow
- * to prevent list text bleed-through, and `0.5dp` top-biased hairline border on OLED black.
+ * with single-pass Haze tinting ([VetraLiquidGlassTokens]: light `0.72f` / dark `0.68f`),
+ * `1.dp` outlineVariant border + soft shadow in light mode, and `0.5dp` top-biased hairline
+ * border on OLED black.
  */
 @Composable
 fun VetraGlassBottomBar(
@@ -413,9 +642,16 @@ fun VetraGlassBottomBar(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val policy = LocalVetraVisualPolicy.current
+    val isHardwareAccelerated = rememberIsHardwareAccelerated()
     VetraGlassCardInternal(
         glassState = glassState,
-        glassEnabled = LocalVetraVisualPolicy.current.isGlassAllowed,
+        glassEnabled = isVetraInAppGlassAllowed(
+            policy = policy,
+            role = VetraGlassSurfaceRole.FLOATING_CHROME,
+            isHardwareAccelerated = isHardwareAccelerated,
+            solidHighContrastOverride = LocalVetraSolidHighContrast.current,
+        ),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp),

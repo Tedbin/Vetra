@@ -20,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +32,43 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+/**
+ * Single-source-of-truth semantic icon & avatar size tokens (UI_DESIGN_SPEC §1.3).
+ * [InlineStatus] enforces a 16.dp minimum legibility floor so status glyphs are never shrunken.
+ */
+@Immutable
+object VetraIconSize {
+    val InlineStatus: Dp = 16.dp
+    val Action: Dp = 20.dp
+    val Standard: Dp = 24.dp
+    val RowAvatar: Dp = 40.dp
+    val DetailAvatar: Dp = 54.dp
+}
+
+/**
+ * Single-source-of-truth semantic spacing tokens for card breathing room and screen margins
+ * (UI_DESIGN_SPEC §2.2).
+ */
+@Immutable
+object VetraSpacing {
+    val CardPaddingHorizontal: Dp = 16.dp
+    val CardPaddingVertical: Dp = 14.dp
+    val HeroCardPadding: Dp = 20.dp
+    val CardGap: Dp = 12.dp
+    val ScreenHorizontal: Dp = 20.dp
+}
+
+/**
+ * Single-source-of-truth layout tokens for top-level large-title headers and floating action
+ * capsules (UI_DESIGN_SPEC §2.1).
+ */
+@Immutable
+object VetraTopBarTokens {
+    val ContentHeight: Dp = 80.dp
+    val HorizontalPadding: Dp = 20.dp
+    val ActionCapsuleHeight: Dp = 48.dp
+}
 
 /**
  * M3E Expressive section title header aligned to the 8dp connected-list grid.
@@ -59,8 +97,8 @@ fun VetraIconBadge(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
     contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
-    size: Dp = 40.dp,
-    iconSize: Dp = 20.dp,
+    size: Dp = VetraIconSize.RowAvatar,
+    iconSize: Dp = VetraIconSize.Action,
 ) {
     Box(
         modifier = modifier
@@ -155,7 +193,7 @@ fun VetraSettingsActionRow(
                 imageVector = VetraIcons.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(VetraIconSize.Action),
             )
         }
     }
@@ -247,6 +285,8 @@ fun VetraEmptyStateCard(
         shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
         color = VetraM3eTokens.listCardContainerColor(),
         border = VetraM3eTokens.cardBorderStroke(),
+        shadowElevation = VetraM3eTokens.listCardShadowElevation(),
+        tonalElevation = 0.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(

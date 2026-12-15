@@ -6,7 +6,6 @@ import android.content.ContextWrapper
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.provider.Settings
-import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -77,30 +76,21 @@ fun resolveHapticConstant(
     level: VetraHapticsLevel,
     intent: VetraHapticIntent,
     sdkInt: Int = Build.VERSION.SDK_INT,
-): Int? = when (level) {
-    VetraHapticsLevel.OFF -> null
-    VetraHapticsLevel.LIGHT -> when (intent) {
-        VetraHapticIntent.SEGMENT_TICK -> HapticFeedbackConstants.CLOCK_TICK
-        VetraHapticIntent.CONFIRM -> if (sdkInt >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
-        VetraHapticIntent.REJECT -> if (sdkInt >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
-        VetraHapticIntent.LONG_PRESS -> HapticFeedbackConstants.KEYBOARD_TAP
-    }
-    VetraHapticsLevel.STRONG -> when (intent) {
-        VetraHapticIntent.SEGMENT_TICK -> HapticFeedbackConstants.VIRTUAL_KEY
-        VetraHapticIntent.CONFIRM -> HapticFeedbackConstants.LONG_PRESS
-        VetraHapticIntent.REJECT -> if (sdkInt >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
-        VetraHapticIntent.LONG_PRESS -> HapticFeedbackConstants.LONG_PRESS
-    }
-}
+): Int? = resolveReliableHapticConstant(
+    level = level,
+    intent = intent,
+    sdkInt = sdkInt,
+)
 
 fun performVetraHaptic(
     view: View,
     level: VetraHapticsLevel,
     intent: VetraHapticIntent = VetraHapticIntent.SEGMENT_TICK,
-): Boolean {
-    val constant = resolveHapticConstant(level = level, intent = intent) ?: return false
-    return view.performHapticFeedback(constant)
-}
+): Boolean = performReliableVetraHaptic(
+    view = view,
+    level = level,
+    intent = intent,
+)
 
 val LocalVetraReduceMotion = staticCompositionLocalOf { false }
 
@@ -199,7 +189,17 @@ fun VetraTheme(
         seedColor = seedColor,
         catppuccinFlavor = catppuccinFlavor,
     )
-    val extendedColors = if (useDarkTheme) DarkVetraExtendedColors else LightVetraExtendedColors
+    val extendedColors = remember(useDarkTheme, effectiveOledPureBlack, finalScheme.outlineVariant) {
+        val baseExtended = if (useDarkTheme) DarkVetraExtendedColors else LightVetraExtendedColors
+        if (effectiveOledPureBlack) {
+            baseExtended.copy(
+                oledCardBorder = finalScheme.outlineVariant.copy(alpha = VetraCardElevationTokens.OLED_BORDER_ALPHA),
+                oledChromeBorder = finalScheme.outlineVariant,
+            )
+        } else {
+            baseExtended
+        }
+    }
     val scaledDensity = remember(baseDensity, uiScale) { resolveScaledDensity(baseDensity, uiScale) }
 
     val componentActivity = context.findComponentActivity()
@@ -216,6 +216,10 @@ fun VetraTheme(
                     navigationBarStyle = barStyle,
                 )
                 WindowCompat.setDecorFitsSystemWindows(componentActivity.window, false)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    componentActivity.window.isNavigationBarContrastEnforced = false
+                    componentActivity.window.isStatusBarContrastEnforced = false
+                }
                 val insetsController = WindowCompat.getInsetsController(componentActivity.window, view)
                 insetsController.isAppearanceLightStatusBars = !useDarkTheme
                 insetsController.isAppearanceLightNavigationBars = !useDarkTheme

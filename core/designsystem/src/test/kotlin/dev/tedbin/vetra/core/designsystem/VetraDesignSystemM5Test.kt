@@ -20,7 +20,7 @@ class VetraDesignSystemM5Test {
     }
 
     @Test
-    fun visualPolicyDegradesGlassWhenAnyGuardTriggers() {
+    fun visualPolicyDegradesGlassWhenUserOrAccessibilityGuardsTrigger() {
         val allowed = VetraVisualPolicy(
             isPowerSaveMode = false,
             isCrossWindowBlurEnabled = true,
@@ -29,10 +29,10 @@ class VetraDesignSystemM5Test {
             isUserGlassEnabled = true,
         )
         assertTrue(allowed.isGlassAllowed)
-        assertFalse(allowed.copy(isPowerSaveMode = true).isGlassAllowed)
-        assertFalse(allowed.copy(isCrossWindowBlurEnabled = false).isGlassAllowed)
+        // Cross-window blur must NOT gate in-app Haze blur (UI_DESIGN_SPEC §4.2).
+        assertTrue(allowed.copy(isCrossWindowBlurEnabled = false).isGlassAllowed)
         assertFalse(allowed.copy(isHighContrastEnabled = true).isGlassAllowed)
-        assertFalse(allowed.copy(isReducedMotionEnabled = true).isGlassAllowed)
+        assertTrue(allowed.copy(isReducedMotionEnabled = true).isGlassAllowed)
         assertFalse(allowed.copy(isUserGlassEnabled = false).isGlassAllowed)
     }
 

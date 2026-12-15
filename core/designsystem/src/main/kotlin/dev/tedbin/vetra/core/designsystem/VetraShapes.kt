@@ -14,6 +14,12 @@ val VetraShapes: Shapes = Shapes(
 )
 
 /**
+ * Full-pill capsule shape (`RoundedCornerShape(50)`) for top-bar floating action capsules
+ * and expanded in-place search fields.
+ */
+val VetraCapsuleShape: RoundedCornerShape = RoundedCornerShape(50)
+
+/**
  * Position of an item inside an M3E connected card group.
  */
 enum class ConnectedCardPosition {

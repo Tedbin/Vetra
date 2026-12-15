@@ -1,7 +1,6 @@
 package dev.tedbin.vetra.core.designsystem
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -17,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.heading
@@ -41,7 +39,7 @@ data class VetraSurfaceTokens(
 /**
  * Unified Material 3 Expressive (M3E) layout and surface tokens for connected card groups,
  * 16dp horizontal list margins, unified Dock bottom clearance, elevated modal sheets, and
- * high-contrast light/dark/OLED hairline borders.
+ * borderless-by-default Light/Dark cards with OLED & high-contrast hairline borders.
  */
 object VetraM3eTokens {
     val ListHorizontalPadding: Dp = 16.dp
@@ -62,6 +60,7 @@ object VetraM3eTokens {
         highContrastOutline = colorScheme.outline,
     )
 
+    @Suppress("UNUSED_PARAMETER")
     fun resolveCardBorderStroke(
         highContrast: Boolean,
         oledPureBlack: Boolean,
@@ -72,12 +71,37 @@ object VetraM3eTokens {
     ): BorderStroke? = when {
         highContrast -> BorderStroke(1.dp, outlineColor)
         oledPureBlack -> BorderStroke(VetraOledTokens.oledBorderWidth, oledBorderColor)
-        isLightSurface -> BorderStroke(0.5.dp, lightBorderColor)
         else -> null
     }
 
+    /**
+     * Card fill color: crisp `surfaceContainerLowest` in Light mode (paired with subtle
+     * [listCardShadowElevation] for tonal separation without borders) and `surfaceContainerLow`
+     * in Dark/OLED modes.
+     */
     @Composable
-    fun listCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerLow
+    fun listCardContainerColor(): Color {
+        val scheme = MaterialTheme.colorScheme
+        val isLightSurface = scheme.background.luminance() >= 0.5f
+        return if (isLightSurface) scheme.surfaceContainerLowest else scheme.surfaceContainerLow
+    }
+
+    /**
+     * Subtle card elevation in Light mode (UI_DESIGN_SPEC §3.2) so borderless cards retain
+     * tactile depth against the canvas; `0.dp` in Dark, OLED pure-black, and solid high-contrast.
+     */
+    @Composable
+    fun listCardShadowElevation(
+        oledPureBlack: Boolean = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack,
+        solidHighContrast: Boolean = LocalVetraVisualPolicy.current.isSolidSurfaceForced,
+    ): Dp {
+        val isLightSurface = MaterialTheme.colorScheme.background.luminance() >= 0.5f
+        return if (isLightSurface && !oledPureBlack && !solidHighContrast) {
+            VetraCardElevationTokens.LightRestingShadowElevation
+        } else {
+            0.dp
+        }
+    }
 
     @Composable
     fun elevatedCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainer
@@ -88,26 +112,27 @@ object VetraM3eTokens {
     @Composable
     fun modalCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerHighest
 
+    /**
+     * Default borderless card policy (UI_DESIGN_SPEC §3.1): returns a border ONLY when
+     * `oledPureBlack` or `solidHighContrastMode` / high-contrast is active via [LocalVetraVisualPolicy].
+     */
     @Composable
     fun cardBorderStroke(
-        highContrast: Boolean = LocalVetraVisualPolicy.current.isHighContrastEnabled,
+        highContrast: Boolean = LocalVetraVisualPolicy.current.isSolidSurfaceForced,
         oledPureBlack: Boolean = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack,
     ): BorderStroke? {
         val scheme = MaterialTheme.colorScheme
-        val isLightSurface = scheme.background.luminance() >= 0.5f
         return resolveCardBorderStroke(
             highContrast = highContrast,
             oledPureBlack = oledPureBlack,
             outlineColor = scheme.outline,
             oledBorderColor = LocalVetraExtendedColors.current.oledCardBorder,
-            isLightSurface = isLightSurface,
-            lightBorderColor = scheme.outlineVariant.copy(alpha = 0.55f),
         )
     }
 
     @Composable
     fun chromeBorderStroke(
-        highContrast: Boolean = LocalVetraVisualPolicy.current.isHighContrastEnabled,
+        highContrast: Boolean = LocalVetraVisualPolicy.current.isSolidSurfaceForced,
         oledPureBlack: Boolean = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack,
     ): BorderStroke? = resolveCardBorderStroke(
         highContrast = highContrast,
@@ -186,7 +211,9 @@ fun VetraConnectedCardGroup(
 
 /**
  * Single M3E filled connected card with position-aware corners (`24.dp` outer / `4.dp` inner),
- * zero tonal washout on OLED pure black, and adaptive light/OLED/high-contrast border.
+ * borderless-by-default surface layering (`surfaceContainerLowest` + subtle shadow in Light mode,
+ * hairline border only on OLED pure black or high-contrast), and generous internal breathing room
+ * (`16.dp` horizontal / `14.dp` vertical).
  */
 @Composable
 fun VetraConnectedCard(
@@ -196,8 +223,12 @@ fun VetraConnectedCard(
     enabled: Boolean = true,
     containerColor: Color = VetraM3eTokens.listCardContainerColor(),
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    contentPadding: PaddingValues = PaddingValues(VetraM3eTokens.CardContentPadding),
+    contentPadding: PaddingValues = PaddingValues(
+        horizontal = VetraSpacing.CardPaddingHorizontal,
+        vertical = VetraSpacing.CardPaddingVertical,
+    ),
     border: BorderStroke? = VetraM3eTokens.cardBorderStroke(),
+    shadowElevation: Dp = VetraM3eTokens.listCardShadowElevation(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = connectedCardShape(
@@ -205,27 +236,38 @@ fun VetraConnectedCard(
         outerRadius = VetraM3eTokens.ConnectedCardOuterRadius,
         innerRadius = VetraM3eTokens.ConnectedCardInnerRadius,
     )
-    Surface(
-        shape = shape,
-        color = containerColor,
-        contentColor = contentColor,
-        tonalElevation = 0.dp,
-        border = border,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(enabled = enabled, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            ),
-    ) {
-        Column(
-            modifier = Modifier.padding(contentPadding),
-            content = content,
-        )
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            enabled = enabled,
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            tonalElevation = 0.dp,
+            shadowElevation = shadowElevation,
+            border = border,
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                content = content,
+            )
+        }
+    } else {
+        Surface(
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            tonalElevation = 0.dp,
+            shadowElevation = shadowElevation,
+            border = border,
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                content = content,
+            )
+        }
     }
 }
 
@@ -241,8 +283,12 @@ fun VetraConnectedCard(
     enabled: Boolean = true,
     containerColor: Color = VetraM3eTokens.listCardContainerColor(),
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    contentPadding: PaddingValues = PaddingValues(VetraM3eTokens.CardContentPadding),
+    contentPadding: PaddingValues = PaddingValues(
+        horizontal = VetraSpacing.CardPaddingHorizontal,
+        vertical = VetraSpacing.CardPaddingVertical,
+    ),
     border: BorderStroke? = VetraM3eTokens.cardBorderStroke(),
+    shadowElevation: Dp = VetraM3eTokens.listCardShadowElevation(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     VetraConnectedCard(
@@ -254,6 +300,7 @@ fun VetraConnectedCard(
         contentColor = contentColor,
         contentPadding = contentPadding,
         border = border,
+        shadowElevation = shadowElevation,
         content = content,
     )
 }

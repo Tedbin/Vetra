@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.glass.GlassStyle
@@ -44,16 +45,29 @@ fun VetraGlassFab(
     modifier: Modifier = Modifier,
 ) {
     val policy = LocalVetraVisualPolicy.current
-    val effectiveGlass = policy.isGlassAllowedFor(VetraGlassSurfaceRole.FLOATING_CHROME)
+    val view = LocalView.current
+    val isHardwareAccelerated = !view.isAttachedToWindow || view.isHardwareAccelerated
+    val effectiveGlass = isVetraInAppGlassAllowed(
+        policy = policy,
+        role = VetraGlassSurfaceRole.FLOATING_CHROME,
+        isHardwareAccelerated = isHardwareAccelerated,
+    )
     val oledPureBlack = LocalVetraOledPureBlack.current || policy.isOledPureBlack
     val oledChromeBorder = LocalVetraExtendedColors.current.oledChromeBorder
     val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val tintAlpha = VetraLiquidGlassTokens.resolveTintAlpha(
+        isDark = isDark,
+        isOledPureBlack = oledPureBlack,
+        isSolidFallback = !effectiveGlass,
+    )
     val shape = CircleShape
     Surface(
         onClick = onClick,
         shape = shape,
-        color = if (effectiveGlass) scheme.primaryContainer.copy(alpha = 0.92f) else scheme.primaryContainer,
+        color = if (effectiveGlass) Color.Transparent else scheme.primaryContainer,
         contentColor = scheme.onPrimaryContainer,
+        tonalElevation = 0.dp,
         border = BorderStroke(
             width = when {
                 oledPureBlack && !policy.isSolidSurfaceForced -> 0.5.dp
@@ -73,7 +87,7 @@ fun VetraGlassFab(
                 Modifier.clip(shape).hazeGlass(
                     input = HazeInput.Sources(glassState.hazeState),
                     style = GlassStyle.regular.then {
-                        tint(scheme.primaryContainer.copy(alpha = 0.80f))
+                        tint(scheme.primaryContainer.copy(alpha = tintAlpha))
                         shape(shape)
                     },
                 )

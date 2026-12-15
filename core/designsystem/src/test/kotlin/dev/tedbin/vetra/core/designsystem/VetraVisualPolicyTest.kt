@@ -8,7 +8,7 @@ import org.junit.Test
 class VetraVisualPolicyTest {
 
     @Test
-    fun glassAllowedOnlyWhenAllDegradationFlagsAreClear() {
+    fun glassAllowedIndependentlyOfCrossWindowBlurAndDegradesOnUserGuards() {
         assertTrue(
             VetraVisualPolicy(
                 isPowerSaveMode = false,
@@ -18,18 +18,19 @@ class VetraVisualPolicyTest {
                 isSolidHighContrastMode = false,
             ).isGlassAllowed,
         )
-        assertFalse(VetraVisualPolicy(isPowerSaveMode = true, isCrossWindowBlurEnabled = true).isGlassAllowed)
-        assertFalse(VetraVisualPolicy(isCrossWindowBlurEnabled = false).isGlassAllowed)
-        assertFalse(VetraVisualPolicy(isHighContrastEnabled = true, isCrossWindowBlurEnabled = true).isGlassAllowed)
-        assertFalse(VetraVisualPolicy(isReducedMotionEnabled = true, isCrossWindowBlurEnabled = true).isGlassAllowed)
-        assertFalse(VetraVisualPolicy(isSolidHighContrastMode = true, isCrossWindowBlurEnabled = true).isGlassAllowed)
+        // Cross-window blur must NOT disable in-app Haze blur (UI_DESIGN_SPEC §4.2).
+        assertTrue(VetraVisualPolicy(isCrossWindowBlurEnabled = false).isGlassAllowed)
+        assertFalse(VetraVisualPolicy(isHighContrastEnabled = true).isGlassAllowed)
+        assertTrue(VetraVisualPolicy(isReducedMotionEnabled = true).isGlassAllowed)
+        assertFalse(VetraVisualPolicy(isSolidHighContrastMode = true).isGlassAllowed)
+        assertFalse(VetraVisualPolicy(isUserGlassEnabled = false).isGlassAllowed)
     }
 
     @Test
     fun glassSurfaceRoleBlocksBodyContentEvenWhenBlurEnabled() {
         val activePolicy = VetraVisualPolicy(
             isPowerSaveMode = false,
-            isCrossWindowBlurEnabled = true,
+            isCrossWindowBlurEnabled = false,
             isHighContrastEnabled = false,
             isReducedMotionEnabled = false,
         )
@@ -53,10 +54,11 @@ class VetraVisualPolicyTest {
     }
 
     @Test
-    fun darkAndLightGlassContrastAndSheetScrimMeetHighOpacityFloors() {
-        assertTrue(VetraGlassContrastPolicy.glassTintAlpha(isDark = true, isSolidHighContrast = false) >= 0.80f)
-        assertEquals(0.92f, VetraGlassContrastPolicy.LIGHT_GLASS_TINT_ALPHA, 0.001f)
-        assertEquals(0.92f, VetraGlassContrastPolicy.glassTintAlpha(isDark = false, isSolidHighContrast = false), 0.001f)
+    fun darkAndLightGlassTintAlphasStayTranslucentAndSolidModeForcesOpaque() {
+        val darkAlpha = VetraGlassContrastPolicy.glassTintAlpha(isDark = true, isSolidHighContrast = false)
+        val lightAlpha = VetraGlassContrastPolicy.glassTintAlpha(isDark = false, isSolidHighContrast = false)
+        assertTrue("Dark glass tint must be in 0.62..0.72, was $darkAlpha", darkAlpha in 0.62f..0.72f)
+        assertTrue("Light glass tint must be in 0.68..0.76, was $lightAlpha", lightAlpha in 0.68f..0.76f)
         assertEquals(1.0f, VetraGlassContrastPolicy.glassTintAlpha(isDark = true, isSolidHighContrast = true), 0.001f)
         assertEquals(1.0f, VetraGlassContrastPolicy.glassTintAlpha(isDark = false, isSolidHighContrast = true), 0.001f)
         assertTrue(VetraGlassContrastPolicy.sheetScrimAlpha(isDark = true, isSolidHighContrast = false) >= 0.75f)

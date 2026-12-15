@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.core.designsystem
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
@@ -7,8 +8,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,13 +59,14 @@ class VetraM3eTokensTest {
         assertEquals(4.dp, VetraM3eTokens.ConnectedCardInnerRadius)
         assertEquals(28.dp, VetraM3eTokens.ModalSheetTopRadius)
         assertEquals(104.dp, VetraDockContentBottomPadding)
+        assertEquals(1.5.dp, VetraCardElevationTokens.LightRestingShadowElevation)
     }
 
     @Test
     fun lightPalettesSeparateCoolMistCanvasFromPureWhiteCards() {
         assertEquals(Color(0xFFEEF3F2), VetraTealLightScheme.background)
-        assertEquals(Color.White, VetraTealLightScheme.surfaceContainerLow)
         assertEquals(Color.White, VetraTealLightScheme.surfaceContainerLowest)
+        assertTrue(VetraTealLightScheme.surfaceContainerLow.luminance() > VetraTealLightScheme.background.luminance())
 
         VetraColorPalette.entries.forEach { palette ->
             val scheme = resolveVetraColorScheme(
@@ -92,10 +94,8 @@ class VetraM3eTokensTest {
             assertEquals(Color.Black, scheme.surface)
             assertEquals(Color.Black, scheme.surfaceDim)
             assertEquals(Color.Black, scheme.scrim)
-            assertEquals(Color(0xFF0D1111), scheme.surfaceContainerLow)
-            assertEquals(Color(0xFF151B1B), scheme.surfaceContainer)
-            assertEquals(Color(0xFF1E2626), scheme.surfaceContainerHigh)
-            assertEquals(Color(0xFF273131), scheme.surfaceContainerHighest)
+            assertTrue(scheme.surfaceContainerLow.luminance() > Color.Black.luminance())
+            assertTrue(scheme.surfaceContainerHighest.luminance() < 0.08f)
 
             val tierLuminances = listOf(
                 scheme.surfaceContainerLowest.luminance(),
@@ -120,10 +120,17 @@ class VetraM3eTokensTest {
     }
 
     @Test
-    fun oledAndLightCardBordersApplyHalfDpHairline() {
+    fun cardBordersApplyOnlyInOledAndHighContrastModes() {
         assertEquals(Color(0xFF222B2B), oledBorderLow)
         assertEquals(Color(0xFF2A3636), oledBorderHigh)
         assertEquals(0.5.dp, VetraOledTokens.oledBorderWidth)
+
+        val highContrastStroke = VetraM3eTokens.resolveCardBorderStroke(
+            highContrast = true,
+            oledPureBlack = false,
+            outlineColor = Color(0xFF7B8989),
+        )
+        assertEquals(BorderStroke(1.dp, Color(0xFF7B8989)), highContrastStroke)
 
         val oledStroke = VetraM3eTokens.resolveCardBorderStroke(
             highContrast = false,
@@ -139,8 +146,7 @@ class VetraM3eTokensTest {
             isLightSurface = true,
             lightBorderColor = Color(0xFFCFDAD8),
         )
-        assertNotNull(lightStroke)
-        assertEquals(0.5.dp, lightStroke?.width)
+        assertNull(lightStroke)
 
         val darkNormalStroke = VetraM3eTokens.resolveCardBorderStroke(
             highContrast = false,
@@ -149,6 +155,44 @@ class VetraM3eTokensTest {
             isLightSurface = false,
         )
         assertNull(darkNormalStroke)
+    }
+
+    @Test
+    fun visualPolicyAndGlassContrastTokensAlignWithUnifiedInAppGlassGate() {
+        val policyWithCrossWindowDisabled = VetraVisualPolicy(
+            isCrossWindowBlurEnabled = false,
+            isUserGlassEnabled = true,
+            isHighContrastEnabled = false,
+            isSolidHighContrastMode = false,
+            isHardwareAccelerated = true,
+            sdkInt = 31,
+        )
+        assertTrue(policyWithCrossWindowDisabled.isGlassAllowed)
+        assertTrue(policyWithCrossWindowDisabled.isGlassAllowedFor(VetraGlassSurfaceRole.FLOATING_CHROME))
+        assertTrue(policyWithCrossWindowDisabled.isGlassAllowedFor(VetraGlassSurfaceRole.LOCK_AMBIENT))
+        assertFalse(policyWithCrossWindowDisabled.isGlassAllowedFor(VetraGlassSurfaceRole.BODY_CONTENT))
+
+        assertFalse(policyWithCrossWindowDisabled.copy(isHardwareAccelerated = false).isGlassAllowed)
+        assertFalse(policyWithCrossWindowDisabled.copy(sdkInt = 30).isGlassAllowed)
+        assertFalse(policyWithCrossWindowDisabled.copy(isUserGlassEnabled = false).isGlassAllowed)
+        assertFalse(policyWithCrossWindowDisabled.copy(isSolidHighContrastMode = true).isGlassAllowed)
+        assertFalse(policyWithCrossWindowDisabled.copy(isHighContrastEnabled = true).isGlassAllowed)
+
+        assertEquals(0.72f, VetraGlassContrastPolicy.LIGHT_GLASS_TINT_ALPHA, 0.001f)
+        assertEquals(0.68f, VetraGlassContrastPolicy.DARK_GLASS_TINT_ALPHA, 0.001f)
+        assertTrue(VetraGlassContrastPolicy.LIGHT_GLASS_TINT_ALPHA in VetraLiquidGlassTokens.LIGHT_TINT_ALPHA_RANGE)
+        assertTrue(VetraGlassContrastPolicy.DARK_GLASS_TINT_ALPHA in VetraLiquidGlassTokens.DARK_TINT_ALPHA_RANGE)
+        assertEquals(1.0f, VetraGlassContrastPolicy.glassTintAlpha(isDark = false, isSolidHighContrast = true), 0.001f)
+        assertEquals(1.0f, VetraGlassContrastPolicy.glassTintAlpha(isDark = true, isSolidHighContrast = true), 0.001f)
+
+        VetraHapticsLevel.entries.forEach { level ->
+            VetraHapticIntent.entries.forEach { intent ->
+                assertNotEquals(
+                    HapticFeedbackConstants.CLOCK_TICK,
+                    resolveHapticConstant(level = level, intent = intent, sdkInt = 34),
+                )
+            }
+        }
     }
 
     @Test

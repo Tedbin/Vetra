@@ -1,12 +1,19 @@
 package dev.tedbin.vetra.core.designsystem
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +28,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,7 +39,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -51,9 +62,80 @@ enum class VetraCardExpiryStatus {
 }
 
 /**
+ * Standard Vetra card surface implementing §3.1 (default no-border contract: borderless in
+ * standard Light/Dark; `0.5.dp` hue-matched hairline in OLED; `1.dp` outline in high contrast)
+ * and §3.2 (Light mode `surfaceContainerLowest` with `1.5.dp` resting / `4.dp` pressed shadow
+ * over a tinted canvas; Dark mode monotonic surface luminance ladder).
+ */
+@Composable
+fun VetraElevatedCardSurface(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    shape: Shape = RoundedCornerShape(20.dp),
+    containerColor: Color = LocalVetraVisualPolicy.current.cardContainerColor(MaterialTheme.colorScheme),
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    border: BorderStroke? = LocalVetraVisualPolicy.current.cardBorderStroke(MaterialTheme.colorScheme),
+    interactionSource: MutableInteractionSource? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val visualPolicy = LocalVetraVisualPolicy.current
+    val isLightTheme = MaterialTheme.colorScheme.background.luminance() >= 0.5f
+    val resolvedInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
+    val isPressed by resolvedInteractionSource.collectIsPressedAsState()
+    val targetShadow = visualPolicy.cardShadowElevation(
+        isLightTheme = isLightTheme,
+        isPressed = onClick != null && enabled && isPressed,
+    )
+    val shadowElevation by animateDpAsState(
+        targetValue = targetShadow,
+        animationSpec = if (visualPolicy.isReducedMotionEnabled) snap() else spring(),
+        label = "vetra_card_shadow",
+    )
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth(),
+            enabled = enabled,
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            tonalElevation = 0.dp,
+            shadowElevation = shadowElevation,
+            border = border,
+            interactionSource = resolvedInteractionSource,
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                content = content,
+            )
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            tonalElevation = 0.dp,
+            shadowElevation = shadowElevation,
+            border = border,
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                content = content,
+            )
+        }
+    }
+}
+
+/**
  * Plan 3 "Tactile Vault" physical-ratio (`1.586:1`) matte card container supporting either
- * brand gradient fills or custom photo [backgroundContent]. Applies a soft edge vignette and
- * bottom contrast scrim to guarantee `>= 4.5:1` legibility for white foreground typography.
+ * brand gradient fills or custom photo [backgroundContent]. Applies [VetraVisualPolicy.cardBorderStroke]
+ * (§3.1 default no-border; OLED/high-contrast border only) and restrained Light-mode shadow elevation (§3.2).
+ * Applies a soft edge vignette and bottom contrast scrim when rendering custom photo [backgroundContent]
+ * to guarantee `>= 4.5:1` legibility for white foreground typography without muddying non-photo cards.
  */
 @Composable
 fun VetraTactileCardSurface(
@@ -67,71 +149,97 @@ fun VetraTactileCardSurface(
     backgroundContent: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val visualPolicy = LocalVetraVisualPolicy.current
+    val colorScheme = MaterialTheme.colorScheme
+    val isLightTheme = colorScheme.background.luminance() >= 0.5f
     val shape = RoundedCornerShape(cornerRadius)
     val safeGradient = when {
         gradientColors.size >= 2 -> gradientColors
         gradientColors.size == 1 -> listOf(gradientColors[0], gradientColors[0])
-        else -> listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
+        else -> listOf(colorScheme.primary, colorScheme.tertiary)
     }
-    val shimmerBorder = Brush.linearGradient(
-        colors = listOf(
-            Color.White.copy(alpha = 0.30f),
-            Color.White.copy(alpha = 0.08f),
-            Color.White.copy(alpha = 0.18f),
-        ),
+    val cardBorder = visualPolicy.cardBorderStroke(colorScheme)
+    val shadowElevation = visualPolicy.cardShadowElevation(
+        isLightTheme = isLightTheme,
+        isPressed = false,
     )
+    val needsLightGradientLegibilityScrim = backgroundContent == null &&
+        (safeGradient.map { it.luminance() }.average() > 0.32)
 
-    Box(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(VETRA_ID1_CARD_ASPECT_RATIO)
-            .clip(shape)
-            .background(Brush.linearGradient(safeGradient))
-            .border(1.dp, shimmerBorder, shape),
+            .aspectRatio(VETRA_ID1_CARD_ASPECT_RATIO),
+        shape = shape,
+        color = safeGradient.first(),
+        tonalElevation = 0.dp,
+        shadowElevation = shadowElevation,
+        border = cardBorder,
     ) {
-        if (backgroundContent != null) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                content = backgroundContent,
-            )
-        }
-        // Soft radial edge vignette + bottom contrast scrim guaranteeing >= 4.5:1 white text contrast
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .drawWithContent {
-                    drawContent()
-                    val center = Offset(size.width * 0.35f, size.height * 0.25f)
-                    val radius = size.maxDimension * 0.92f
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Black.copy(alpha = 0.12f),
-                                0.58f to Color.Black.copy(alpha = 0.30f),
-                                1.0f to Color.Black.copy(alpha = 0.62f),
+                .background(Brush.linearGradient(safeGradient)),
+        ) {
+            if (backgroundContent != null) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    content = backgroundContent,
+                )
+                // Soft radial edge vignette + bottom contrast scrim for photo cards (>= 4.5:1 white text)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            drawContent()
+                            val center = Offset(size.width * 0.35f, size.height * 0.25f)
+                            val radius = size.maxDimension * 0.92f
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.Black.copy(alpha = 0.12f),
+                                        0.58f to Color.Black.copy(alpha = 0.30f),
+                                        1.0f to Color.Black.copy(alpha = 0.62f),
+                                    ),
+                                    center = center,
+                                    radius = radius.coerceAtLeast(1f),
+                                ),
+                            )
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.Black.copy(alpha = 0.14f),
+                                        0.45f to Color.Transparent,
+                                        1.0f to Color.Black.copy(alpha = 0.46f),
+                                    ),
+                                ),
+                            )
+                        },
+                )
+            } else if (needsLightGradientLegibilityScrim) {
+                // Only add a gentle legibility gradient when a non-photo card uses bright pastels
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Black.copy(alpha = 0.16f),
+                                    0.55f to Color.Black.copy(alpha = 0.24f),
+                                    1.0f to Color.Black.copy(alpha = 0.42f),
+                                ),
                             ),
-                            center = center,
-                            radius = radius.coerceAtLeast(1f),
                         ),
-                    )
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Black.copy(alpha = 0.14f),
-                                0.45f to Color.Transparent,
-                                1.0f to Color.Black.copy(alpha = 0.46f),
-                            ),
-                        ),
-                    )
-                },
-        )
-        CompositionLocalProvider(LocalContentColor provides Color.White) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(contentPadding),
-                content = content,
-            )
+                )
+            }
+            CompositionLocalProvider(LocalContentColor provides Color.White) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(contentPadding),
+                    content = content,
+                )
+            }
         }
     }
 }

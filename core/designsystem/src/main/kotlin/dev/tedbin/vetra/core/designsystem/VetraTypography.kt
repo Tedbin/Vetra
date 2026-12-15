@@ -60,8 +60,8 @@ object VetraSecretTypography {
 val VetraTypography: Typography = Typography(
     headlineLarge = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
         letterSpacing = (-0.3).sp,
     ),
     headlineSmall = TextStyle(
