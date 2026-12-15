@@ -25,6 +25,13 @@ sealed interface PendingSteamNetworkAction {
     ) : PendingSteamNetworkAction {
         override val targetHost: String = SteamConfirmationsClient.STEAM_COMMUNITY_HOST
     }
+
+    data class RespondBatchConfirmations(
+        val items: List<SteamConfirmationItem>,
+        val allow: Boolean,
+    ) : PendingSteamNetworkAction {
+        override val targetHost: String = SteamConfirmationsClient.STEAM_COMMUNITY_HOST
+    }
 }
 
 @Composable
@@ -35,11 +42,16 @@ fun SteamNetworkConsentDialog(
 ) {
     if (action == null) return
 
-    val titleRes = when (action) {
-        PendingSteamNetworkAction.AlignTime -> R.string.steam_consent_align_title
-        PendingSteamNetworkAction.RefreshConfirmations -> R.string.steam_consent_conf_title
+    val title = when (action) {
+        PendingSteamNetworkAction.AlignTime -> stringResource(R.string.steam_consent_align_title)
+        PendingSteamNetworkAction.RefreshConfirmations -> stringResource(R.string.steam_consent_conf_title)
         is PendingSteamNetworkAction.RespondConfirmation ->
-            if (action.allow) R.string.steam_consent_allow_title else R.string.steam_consent_reject_title
+            stringResource(if (action.allow) R.string.steam_consent_allow_title else R.string.steam_consent_reject_title)
+        is PendingSteamNetworkAction.RespondBatchConfirmations ->
+            stringResource(
+                if (action.allow) R.string.steam_consent_batch_allow_title else R.string.steam_consent_batch_reject_title,
+                action.items.size,
+            )
     }
     val message = when (action) {
         PendingSteamNetworkAction.AlignTime ->
@@ -52,13 +64,19 @@ fun SteamNetworkConsentDialog(
                 action.item.headline,
                 action.targetHost,
             )
+        is PendingSteamNetworkAction.RespondBatchConfirmations ->
+            stringResource(
+                if (action.allow) R.string.steam_consent_batch_allow_body else R.string.steam_consent_batch_reject_body,
+                action.items.size,
+                action.targetHost,
+            )
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = stringResource(titleRes),
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
             )
         },

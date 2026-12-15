@@ -18,6 +18,7 @@ enum class WalletCardCategory(val labelRes: Int) {
     ALL(R.string.wallet_category_all),
     BANK_CARD(R.string.wallet_category_bank),
     IDENTITY_DOC(R.string.wallet_category_identity),
+    BILLING_ADDRESSES(R.string.wallet_category_billing_address),
     MEMBERSHIP(R.string.wallet_category_membership),
     LOYALTY(R.string.wallet_category_loyalty),
     BOARDING_PASS(R.string.wallet_category_boarding),
@@ -52,6 +53,8 @@ fun classifyWalletCardCategory(entry: EntrySummary): WalletCardCategory {
     val tags = entry.tags.map { it.trim().lowercase(Locale.ROOT) }
     val titleLower = entry.title.lowercase(Locale.ROOT)
     return when {
+        tags.any { it in setOf("billing", "address", "billing_address", "billing-address") } ||
+            "billing" in titleLower -> WalletCardCategory.BILLING_ADDRESSES
         tags.any { it in setOf("boarding", "boarding_pass", "pass", "flight", "ticket") } ||
             "boarding" in titleLower -> WalletCardCategory.BOARDING_PASS
         tags.any { it in setOf("loyalty", "rewards", "points") } -> WalletCardCategory.LOYALTY

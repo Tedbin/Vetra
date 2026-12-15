@@ -3,7 +3,6 @@ package dev.tedbin.vetra.feature.vault
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -46,7 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,11 +52,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
-import dev.tedbin.vetra.core.designsystem.MonicaM3eProgressIndicator
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
-import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
+import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.designsystem.monicaFrostedCardBorder
@@ -95,10 +91,7 @@ internal fun VaultSectionCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    horizontal = VetraSpacing.CardPaddingHorizontal,
-                    vertical = VetraSpacing.CardPaddingVertical,
-                ),
+                .padding(horizontal = VetraSpacing.CardPaddingHorizontal, vertical = VetraSpacing.CardPaddingVertical),
             verticalArrangement = Arrangement.spacedBy(verticalSpacing.dp),
             content = content,
         )
@@ -227,9 +220,9 @@ internal fun VaultEntryRow(
     isReadOnly: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onQuickCopy: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onQuickCopyUsername: (() -> Unit)? = null,
-    @Suppress("UNUSED_PARAMETER") showQuickCopyActions: Boolean = true,
+    onQuickCopy: () -> Unit,
+    onQuickCopyUsername: (() -> Unit)? = null,
+    showQuickCopyActions: Boolean = true,
     onCopyOtp: (String) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onSwipeDelete: () -> Unit,
@@ -239,17 +232,15 @@ internal fun VaultEntryRow(
     val haptics = rememberVetraHaptics()
     val extended = LocalVetraExtendedColors.current
     val visualPolicy = LocalVetraVisualPolicy.current
+    val contentMode = LocalVaultCardContentMode.current
+    val quickCopy = LocalVaultQuickCopyConfig.current
     val scheme = MaterialTheme.colorScheme
     val isLight = scheme.surface.luminance() >= 0.5f
     val isSingleCard = totalCount <= 1
     val shape = RoundedCornerShape(if (isSingleCard) MONICA_SINGLE_CARD_RADIUS else MONICA_NESTED_CARD_RADIUS)
-    val shadowElevation = if (isSingleCard && isLight && !visualPolicy.isOledPureBlack && !visualPolicy.isSolidSurfaceForced) {
-        0.5.dp
-    } else {
-        0.dp
-    }
+    val shadowElevation = if (isSingleCard && isLight && !visualPolicy.isOledPureBlack && !visualPolicy.isSolidSurfaceForced) 0.5.dp else 0.dp
     val canSwipe = !isReadOnly && !isRecycleBin && !isMultiSelectActive
-    val isCompact = density == VaultListDensity.COMPACT
+    val isCompact = density == VaultListDensity.COMPACT || contentMode == VaultCardContentMode.TITLE_ONLY
     val dismissState = rememberSwipeToDismissBoxState()
     val untitledFallback = stringResource(R.string.vault_entry_untitled)
     val maskedNoteSummary = stringResource(R.string.vault_note_masked_summary)
@@ -258,15 +249,11 @@ internal fun VaultEntryRow(
     val displaySubtitle = remember(entry, resolvedTitle, rawSubtitle) {
         if (entry.title.isBlank() && rawSubtitle.equals(resolvedTitle, ignoreCase = true)) {
             normalizeEntryDomain(entry)?.takeIf { !it.equals(resolvedTitle, ignoreCase = true) }.orEmpty()
-        } else {
-            rawSubtitle
-        }
+        } else rawSubtitle
     }
     val expiryRingColor = remember(entry.expires, entry.expiryTimeEpochSec, extended) {
         val expirySec = entry.expiryTimeEpochSec
-        if (!entry.expires || expirySec == null) {
-            null
-        } else {
+        if (!entry.expires || expirySec == null) null else {
             val nowSec = System.currentTimeMillis() / 1000L
             when {
                 expirySec <= nowSec -> extended.strengthWeak
@@ -301,10 +288,7 @@ internal fun VaultEntryRow(
             tonalElevation = 0.dp,
             shadowElevation = shadowElevation,
             border = monicaFrostedCardBorder(isSelected),
-            modifier = Modifier
-                .then(sharedCardModifier)
-                .then(cardModifier)
-                .fillMaxWidth(),
+            modifier = Modifier.then(sharedCardModifier).then(cardModifier).fillMaxWidth(),
         ) {
             Row(
                 modifier = Modifier
@@ -322,12 +306,8 @@ internal fun VaultEntryRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     VaultThreeTierEntryAvatar(
-                        title = resolvedTitle,
-                        urls = entry.urls,
-                        iconKey = entry.iconKey,
-                        fallbackIcon = entryKindFallbackIcon(entry.kind),
-                        size = VetraIconSize.RowAvatar,
-                        cornerRadius = 20.dp,
+                        title = resolvedTitle, urls = entry.urls, iconKey = entry.iconKey,
+                        fallbackIcon = entryKindFallbackIcon(entry.kind), size = VetraIconSize.RowAvatar, cornerRadius = 20.dp,
                     )
                 }
 
@@ -337,6 +317,7 @@ internal fun VaultEntryRow(
                 ) {
                     Row(
                         modifier = Modifier.heightIn(min = if (isCompact) 24.dp else 32.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -344,17 +325,18 @@ internal fun VaultEntryRow(
                             style = if (isSingleCard && !isCompact) {
                                 MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             } else {
-                                MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = if (isCompact) 15.sp else 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                                MaterialTheme.typography.titleMedium.copy(fontSize = if (isCompact) 15.sp else 16.sp, fontWeight = FontWeight.SemiBold)
                             },
                             color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (contentMode == VaultCardContentMode.SHOW_ALL && entry.urls.size > 1) {
+                            VaultExtraUrlCountBadge(extraCount = entry.urls.size - 1)
+                        }
                     }
-                    if (displaySubtitle.isNotBlank()) {
+                    if (contentMode != VaultCardContentMode.TITLE_ONLY && displaySubtitle.isNotBlank()) {
                         VetraForceLtr {
                             Text(
                                 text = displaySubtitle,
@@ -365,7 +347,7 @@ internal fun VaultEntryRow(
                             )
                         }
                     }
-                    if (otpSnapshot != null) {
+                    if (contentMode != VaultCardContentMode.TITLE_ONLY && otpSnapshot != null) {
                         VaultEntryInlineTotpBlock(
                             otpSnapshot = otpSnapshot,
                             isScreenRecordingActive = isScreenRecordingActive,
@@ -384,17 +366,40 @@ internal fun VaultEntryRow(
                         ) {
                             Text(stringResource(R.string.vault_restore), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
-                        else -> IconButton(
-                            enabled = !isReadOnly,
-                            onClick = { haptics.confirm(); onToggleFavorite() },
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (entry.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = stringResource(R.string.vault_swipe_favorite),
-                                tint = if (entry.isFavorite) scheme.primary else scheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
+                        else -> Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (quickCopy.enabled && showQuickCopyActions && !isRecycleBin && !isMultiSelectActive && !isScreenRecordingActive) {
+                                val useUsernameCopy = (entry.kind == EntryKind.Passkey || entry.kind == EntryKind.SecureNote) && entry.subtitle.isNotBlank()
+                                IconButton(
+                                    onClick = {
+                                        haptics.confirm()
+                                        if (useUsernameCopy) {
+                                            (onQuickCopyUsername ?: quickCopy.onCopyUsername?.let { fn -> { fn(entry) } } ?: onQuickCopy).invoke()
+                                        } else {
+                                            onQuickCopy()
+                                        }
+                                    },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = VetraIcons.Copy,
+                                        contentDescription = stringResource(if (useUsernameCopy) R.string.vault_copy_username else R.string.vault_copy_password),
+                                        tint = scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            IconButton(
+                                enabled = !isReadOnly,
+                                onClick = { haptics.confirm(); onToggleFavorite() },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (entry.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = stringResource(R.string.vault_swipe_favorite),
+                                    tint = if (entry.isFavorite) scheme.primary else scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -440,4 +445,3 @@ internal fun VaultEntryRow(
         )
     }
 }
-

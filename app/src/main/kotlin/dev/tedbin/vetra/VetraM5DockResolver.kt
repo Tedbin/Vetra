@@ -3,17 +3,18 @@ package dev.tedbin.vetra
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.navigation.AuthenticatorKey
-import dev.tedbin.vetra.core.navigation.PasskeyManagerKey
+import dev.tedbin.vetra.core.navigation.GeneratorKey
 import dev.tedbin.vetra.core.navigation.SecureNotesKey
-import dev.tedbin.vetra.core.navigation.SecurityCenterKey
 import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.SteamKey
 import dev.tedbin.vetra.core.navigation.VaultListKey
 import dev.tedbin.vetra.core.navigation.VetraRoute
 import dev.tedbin.vetra.core.navigation.WalletCardsKey
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
+import dev.tedbin.vetra.feature.vault.VaultCardContentMode
 import dev.tedbin.vetra.feature.vault.VaultGroupMode
 import dev.tedbin.vetra.feature.vault.VaultListDensity
 import dev.tedbin.vetra.feature.vault.VaultSortOrder
@@ -51,12 +52,6 @@ internal fun resolveDockDestinations(rawDockTabIds: List<String>): List<VetraDoc
                 labelResId = R.string.nav_tab_authenticator,
                 selectedIcon = VetraIcons.Authenticator,
             )
-            VetraSecurityPreferences.DOCK_STEAM -> VetraDockDestination(
-                id = id,
-                route = SteamKey,
-                labelResId = R.string.nav_tab_steam,
-                selectedIcon = VetraIcons.Key,
-            )
             VetraSecurityPreferences.DOCK_WALLET -> VetraDockDestination(
                 id = id,
                 route = WalletCardsKey,
@@ -69,17 +64,17 @@ internal fun resolveDockDestinations(rawDockTabIds: List<String>): List<VetraDoc
                 labelResId = R.string.nav_tab_notes,
                 selectedIcon = VetraActionIcons.Description,
             )
-            VetraSecurityPreferences.DOCK_PASSKEY -> VetraDockDestination(
+            VetraSecurityPreferences.DOCK_STEAM -> VetraDockDestination(
                 id = id,
-                route = PasskeyManagerKey,
-                labelResId = R.string.nav_tab_passkey,
-                selectedIcon = VetraActionIcons.Fingerprint,
+                route = SteamKey,
+                labelResId = R.string.nav_tab_steam,
+                selectedIcon = VetraExtraIcons.SteamDock,
             )
-            VetraSecurityPreferences.DOCK_TOOLS -> VetraDockDestination(
+            VetraSecurityPreferences.DOCK_GENERATOR -> VetraDockDestination(
                 id = id,
-                route = SecurityCenterKey,
-                labelResId = R.string.nav_tab_security,
-                selectedIcon = VetraIcons.Security,
+                route = GeneratorKey,
+                labelResId = R.string.nav_tab_generator,
+                selectedIcon = VetraExtraIcons.Generator,
             )
             VetraSecurityPreferences.DOCK_SETTINGS -> VetraDockDestination(
                 id = id,
@@ -112,3 +107,11 @@ internal fun resolveVaultGroupMode(raw: String?): VaultGroupMode = when (raw?.tr
 internal fun resolveVaultListDensity(raw: String?): VaultListDensity =
     VaultListDensity.entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) }
         ?: VaultListDensity.COMFORTABLE
+
+internal fun resolveVaultCardContentMode(raw: String?): VaultCardContentMode = when (
+    VetraSecurityPreferences.normalizeCardContentMode(raw)
+) {
+    VetraSecurityPreferences.CARD_CONTENT_TITLE_USERNAME -> VaultCardContentMode.TITLE_USERNAME
+    VetraSecurityPreferences.CARD_CONTENT_TITLE_ONLY -> VaultCardContentMode.TITLE_ONLY
+    else -> VaultCardContentMode.SHOW_ALL
+}

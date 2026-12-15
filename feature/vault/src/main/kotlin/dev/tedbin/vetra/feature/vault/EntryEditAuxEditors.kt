@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.iconloader.KeePassBuiltinIcons
 import dev.tedbin.vetra.core.model.CustomIconMeta
@@ -47,6 +48,14 @@ import dev.tedbin.vetra.core.model.VaultTemplateContract
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
 
 private val AUX_FIELD_SHAPE = RoundedCornerShape(14.dp)
+
+private enum class CustomFieldPreset(val labelRes: Int, val defaultKey: String?, val protected: Boolean) {
+    TEXT(R.string.edit_custom_preset_text, null, false),
+    HIDDEN(R.string.edit_custom_preset_hidden, null, true),
+    EMAIL(R.string.edit_custom_preset_email, "Email", false),
+    PHONE(R.string.edit_custom_preset_phone, "Phone", false),
+    DATE(R.string.edit_custom_preset_date, "Date", false),
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -110,6 +119,7 @@ internal fun EntryIconPickerRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CustomFieldsEditorSection(
     selectedKind: EntryKind,
@@ -123,6 +133,7 @@ internal fun CustomFieldsEditorSection(
     val focus = LocalFocusManager.current
     var showKeyError by remember { mutableStateOf(false) }
     var showValueError by remember { mutableStateOf(false) }
+    var selectedPreset by remember { mutableStateOf(CustomFieldPreset.TEXT) }
     val keyError = validateCustomFieldKey(newFieldKey, selectedKind, customFields.map { it.first }, pendingProtectedFields.map { it.first })
     val keyErrorText = if (showKeyError && keyError != null) {
         stringResource(
@@ -151,6 +162,27 @@ internal fun CustomFieldsEditorSection(
                 onClick = { pendingProtectedFields[idx].second.fill('\u0000'); pendingProtectedFields.removeAt(idx) },
                 modifier = Modifier.heightIn(min = 48.dp),
             ) { Text(stringResource(R.string.detail_delete)) }
+        }
+    }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        CustomFieldPreset.entries.forEach { preset ->
+            VetraFilterPill(
+                label = stringResource(preset.labelRes),
+                selected = selectedPreset == preset,
+                onClick = {
+                    selectedPreset = preset
+                    if (preset.protected != newFieldProtected) onNewFieldProtectedToggle()
+                    preset.defaultKey?.let { suggestedKey ->
+                        if (newFieldKey.isBlank() || CustomFieldPreset.entries.any { it.defaultKey == newFieldKey }) {
+                            onNewFieldKeyChange(suggestedKey)
+                        }
+                    }
+                },
+            )
         }
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.navigation3.runtime.EntryProviderScope
 import dev.tedbin.vetra.core.designsystem.VetraCatppuccinFlavor
 import dev.tedbin.vetra.core.designsystem.VetraColorPalette
@@ -65,6 +66,9 @@ data class VetraM5Callbacks(
     val onImmediateFlushChanged: (Boolean) -> Unit,
     val onAuthenticatorTwoColumnChanged: (Boolean) -> Unit,
     val onAuthenticatorLiveNotificationChanged: (Boolean) -> Unit,
+    val onVaultCardContentModeChanged: (String) -> Unit = {},
+    val onAuthenticatorUnifiedProgressBarChanged: (Boolean) -> Unit = {},
+    val onShowListQuickCopyChanged: (Boolean) -> Unit = {},
     val onCompleteOnboarding: (OnboardingResult) -> Unit,
     val onSkipFirstLaunchOnboarding: () -> Unit = {},
 )
@@ -198,6 +202,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraM5Routes(
     entry<ScannerKey> {
         val live = liveState.value
         val handle = live.unlockedHandle
+        val defaultTotpTitle = stringResource(R.string.authenticator_default_totp_title)
+        val unsupportedQrError = stringResource(R.string.authenticator_unsupported_uri)
         var isBusy by remember { mutableStateOf(false) }
         var scanError by remember { mutableStateOf<String?>(null) }
 
@@ -226,7 +232,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraM5Routes(
                                 EntryDraft(
                                     groupUuid = rootGroup,
                                     kind = EntryKind.TotpOnly,
-                                    title = "TOTP",
+                                    title = defaultTotpTitle,
                                     username = "",
                                     totpUriUtf8 = uriBytes,
                                 ),
@@ -239,7 +245,7 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraM5Routes(
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (err: Exception) {
-                        scanError = err.message ?: "Unsupported QR URI"
+                        scanError = err.message ?: unsupportedQrError
                     } finally {
                         uriBytes.fill(0)
                         isBusy = false
@@ -381,6 +387,18 @@ internal fun createVetraM5Callbacks(
     },
     onAuthenticatorLiveNotificationChanged = { enabled ->
         controller.prefsStore.updateAuthenticatorPreferences(liveNotificationEnabled = enabled)
+        onRefreshPrefs()
+    },
+    onVaultCardContentModeChanged = { mode ->
+        controller.prefsStore.updateVaultDisplayFlags(cardContentMode = mode)
+        onRefreshPrefs()
+    },
+    onAuthenticatorUnifiedProgressBarChanged = { enabled ->
+        controller.prefsStore.updateAuthenticatorPreferences(unifiedProgressBar = enabled)
+        onRefreshPrefs()
+    },
+    onShowListQuickCopyChanged = { enabled ->
+        controller.prefsStore.updateVaultDisplayFlags(showListQuickCopy = enabled)
         onRefreshPrefs()
     },
     onCompleteOnboarding = { result ->

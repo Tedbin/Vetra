@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,14 +32,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
+import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
+import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
+import dev.tedbin.vetra.core.designsystem.VetraSpacing
+import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.PasskeyMatch
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -66,6 +75,62 @@ internal fun PasskeyTabRow(
             label = { Text(stringResource(R.string.passkey_tab_hardware)) },
             modifier = Modifier.heightIn(min = 48.dp),
         )
+    }
+}
+
+@Composable
+internal fun PasskeyCxfSummaryCard(
+    passkeyCount: Int,
+    isBusy: Boolean,
+    onOpenCxfDialog: () -> Unit,
+) {
+    VetraConnectedCard(
+        position = ConnectedCardPosition.Single,
+        contentPadding = PaddingValues(horizontal = VetraSpacing.CardPaddingHorizontal, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VetraStatusPill(text = stringResource(R.string.passkey_manager_count, passkeyCount))
+            FilledTonalButton(
+                enabled = !isBusy,
+                onClick = onOpenCxfDialog,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(stringResource(R.string.passkey_cxf_button)) }
+        }
+    }
+}
+
+@Composable
+internal fun PasskeyEmptyStateCard(
+    searchQuery: String,
+) {
+    VetraConnectedCard(
+        position = ConnectedCardPosition.Single,
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            VetraEmptyIllustration(
+                kind = if (searchQuery.isNotBlank()) VetraEmptyIllustrationKind.NO_SEARCH_RESULTS else VetraEmptyIllustrationKind.EMPTY_VAULT,
+                size = 84.dp,
+            )
+            Text(
+                text = if (searchQuery.isNotBlank()) {
+                    stringResource(R.string.passkey_search_empty, searchQuery.trim())
+                } else {
+                    stringResource(R.string.passkey_manager_empty)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -247,13 +312,16 @@ internal fun VaultPasskeyCard(
             }
             Icon(
                 imageVector = VetraIcons.Forward,
-                contentDescription = stringResource(R.string.passkey_manager_open_entry),
+                contentDescription = stringResource(R.string.passkey_detail_title),
                 tint = scheme.onSurfaceVariant,
                 modifier = Modifier.size(VetraIconSize.Action),
             )
         }
     }
 }
+
+internal fun passkeySelectionKey(item: PasskeyMatch): String =
+    "${item.entryUuid}:${item.credentialIdB64Url}"
 
 internal fun Context.findHostActivity(): Activity? {
     var cur: Context? = this

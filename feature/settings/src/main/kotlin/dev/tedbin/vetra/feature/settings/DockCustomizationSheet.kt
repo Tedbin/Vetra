@@ -51,22 +51,20 @@ enum class VetraDockModule(
 ) {
     VAULT(VetraSecurityPreferences.DOCK_VAULT, true, R.string.m5_t4_dock_mod_vault, R.string.m5_t4_dock_mod_vault_desc),
     AUTHENTICATOR(VetraSecurityPreferences.DOCK_AUTHENTICATOR, false, R.string.m5_t4_dock_mod_authenticator, R.string.m5_t4_dock_mod_authenticator_desc),
-    STEAM(VetraSecurityPreferences.DOCK_STEAM, false, R.string.m5_t4_dock_mod_steam, R.string.m5_t4_dock_mod_steam_desc),
     WALLET(VetraSecurityPreferences.DOCK_WALLET, false, R.string.m5_t4_dock_mod_wallet, R.string.m5_t4_dock_mod_wallet_desc),
     NOTES(VetraSecurityPreferences.DOCK_NOTES, false, R.string.m5_t4_dock_mod_notes, R.string.m5_t4_dock_mod_notes_desc),
-    PASSKEY(VetraSecurityPreferences.DOCK_PASSKEY, false, R.string.m5_t4_dock_mod_passkey, R.string.m5_t4_dock_mod_passkey_desc),
-    TOOLS(VetraSecurityPreferences.DOCK_TOOLS, false, R.string.m5_t4_dock_mod_tools, R.string.m5_t4_dock_mod_tools_desc),
+    STEAM(VetraSecurityPreferences.DOCK_STEAM, false, R.string.m5_t4_dock_mod_steam, R.string.m5_t4_dock_mod_steam_desc),
+    GENERATOR(VetraSecurityPreferences.DOCK_GENERATOR, false, R.string.m5_t4_dock_mod_generator, R.string.m5_t4_dock_mod_generator_desc),
     SETTINGS(VetraSecurityPreferences.DOCK_SETTINGS, true, R.string.m5_t4_dock_mod_settings, R.string.m5_t4_dock_mod_settings_desc),
     ;
 
     fun icon(): ImageVector = when (this) {
         VAULT -> VetraIcons.Vault
         AUTHENTICATOR -> VetraIcons.Authenticator
-        STEAM -> VetraIcons.Security
         WALLET -> VetraActionIcons.CreditCard
         NOTES -> VetraActionIcons.Description
-        PASSKEY -> VetraIcons.Key
-        TOOLS -> VetraActionIcons.Tune
+        STEAM -> VetraExtraIcons.SteamDock
+        GENERATOR -> VetraExtraIcons.Generator
         SETTINGS -> VetraIcons.Settings
     }
 
@@ -170,7 +168,7 @@ fun DockCustomizationSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(stringResource(R.string.m5_t4_dock_sheet_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Text(stringResource(R.string.m5_t4_dock_sheet_subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.settings_dock_subtitle_2_6), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(stringResource(R.string.m5_t4_dock_preview_label, draftTabs.size), style = MaterialTheme.typography.labelLarge, color = if (validationState == DockValidationState.VALID) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
             if (validationState != DockValidationState.VALID) {
                 Text(

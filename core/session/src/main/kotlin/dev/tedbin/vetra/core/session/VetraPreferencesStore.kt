@@ -6,146 +6,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * Non-secret application preferences for active Single-KDBX binding, appearance,
- * language, icon fetching, screen capture protection, Autofill rules, security timers,
- * customizable dock, onboarding wizard, and M5 linked display/storage settings.
- *
- * Security invariant: NEVER stores master passwords, keyfile bytes, composite keys,
- * TOTP secrets, or entry data. Excluded from cloud backup via `data_extraction_rules.xml`.
- */
-data class VetraSecurityPreferences(
-    val activeVaultId: String = DEFAULT_VAULT_ID,
-    val boundSafUri: String? = null,
-    val boundVaultDisplayName: String = "default.kdbx",
-    val boundKeyfileUri: String? = null,
-    val boundKeyfileDisplayName: String? = null,
-    val clipboardClearDelaySec: Int = 30,
-    val autoLockBackgroundTimeoutSec: Int = 0,
-    val screenCaptureProtectionEnabled: Boolean = true,
-    val themeMode: String = "SYSTEM",
-    val amoledBlack: Boolean = false,
-    val colorPalette: String = "DYNAMIC_MONET",
-    val glassEffectEnabled: Boolean = true,
-    val solidHighContrastMode: Boolean = false,
-    val languageTag: String = "",
-    val faviconFetchEnabled: Boolean = false,
-    val autoPromptBiometricOnLaunch: Boolean = true,
-    val autofillExcludedPackages: Set<String> = emptySet(),
-    val autofillSubdomainMatch: Boolean = true,
-    val autofillAutoCopyTotp: Boolean = true,
-    val vaultSortOrder: String = DEFAULT_VAULT_SORT_ORDER,
-    val vaultGroupMode: String = DEFAULT_VAULT_GROUP_MODE,
-    val vaultListDensity: String = DEFAULT_VAULT_LIST_DENSITY,
-    val dockTabIds: List<String> = DEFAULT_DOCK_TAB_IDS,
-    val onboardingCompleted: Boolean = false,
-    val layoutPreset: String = DEFAULT_LAYOUT_PRESET,
-    val recycleBinRetentionDays: Int = DEFAULT_RECYCLE_BIN_RETENTION_DAYS,
-    val immediateFlushEnabled: Boolean = false,
-    val authenticatorTwoColumn: Boolean = false,
-    val authenticatorLiveNotificationEnabled: Boolean = false,
-    val uiScalePercent: Int = DEFAULT_UI_SCALE_PERCENT,
-    val hapticsLevelName: String = DEFAULT_HAPTICS_LEVEL,
-    val reduceMotionEnabled: Boolean = false,
-    val catppuccinFlavorName: String? = null,
-    val seedColorName: String? = null,
-    val appLocaleTag: String = "",
-    val autoBackupEnabled: Boolean = false,
-    val autoBackupIntervalDays: Int = 1,
-    val autoBackupMaxRetainedCount: Int = 7,
-    val autoBackupRequireCharging: Boolean = true,
-    val showListQuickCopy: Boolean = true,
-    val allowOnlineFaviconFetch: Boolean = false,
-) {
-    companion object {
-        const val DEFAULT_VAULT_ID = "default"
-        const val DEFAULT_VAULT_SORT_ORDER = "UPDATED_DESC"
-        const val DEFAULT_VAULT_GROUP_MODE = "ALL"
-        const val DEFAULT_VAULT_LIST_DENSITY = "COMFORTABLE"
-        const val DEFAULT_LAYOUT_PRESET = "STANDARD"
-        const val DEFAULT_RECYCLE_BIN_RETENTION_DAYS = 30
-        const val MIN_RECYCLE_BIN_RETENTION_DAYS = 7
-        const val MAX_RECYCLE_BIN_RETENTION_DAYS = 90
-        const val DEFAULT_UI_SCALE_PERCENT = 100
-        const val DEFAULT_HAPTICS_LEVEL = "LIGHT"
-        const val MIN_DOCK_TABS = 3
-        const val MAX_DOCK_TABS = 5
-
-        const val DOCK_VAULT = "VAULT"
-        const val DOCK_AUTHENTICATOR = "AUTHENTICATOR"
-        const val DOCK_STEAM = "STEAM"
-        const val DOCK_WALLET = "WALLET"
-        const val DOCK_NOTES = "NOTES"
-        const val DOCK_PASSKEY = "PASSKEY"
-        const val DOCK_TOOLS = "TOOLS"
-        const val DOCK_SETTINGS = "SETTINGS"
-
-        val SUPPORTED_DOCK_TAB_IDS: List<String> = listOf(
-            DOCK_VAULT,
-            DOCK_AUTHENTICATOR,
-            DOCK_STEAM,
-            DOCK_WALLET,
-            DOCK_NOTES,
-            DOCK_PASSKEY,
-            DOCK_TOOLS,
-            DOCK_SETTINGS,
-        )
-
-        val REQUIRED_DOCK_TAB_IDS: Set<String> = setOf(DOCK_VAULT, DOCK_SETTINGS)
-
-        val DEFAULT_DOCK_TAB_IDS: List<String> = listOf(
-            DOCK_VAULT,
-            DOCK_AUTHENTICATOR,
-            DOCK_TOOLS,
-            DOCK_SETTINGS,
-        )
-
-        fun isValidDockTabCount(count: Int): Boolean = count in MIN_DOCK_TABS..MAX_DOCK_TABS
-
-        fun sanitizeDockTabIds(raw: List<String>): List<String> {
-            val cleaned = LinkedHashSet<String>()
-            for (token in raw) {
-                val normalized = token.trim().uppercase()
-                if (normalized in SUPPORTED_DOCK_TAB_IDS) {
-                    cleaned.add(normalized)
-                }
-            }
-            val result = cleaned.toMutableList()
-            if (DOCK_VAULT !in result) {
-                result.add(0, DOCK_VAULT)
-            }
-            if (DOCK_SETTINGS !in result) {
-                result.add(DOCK_SETTINGS)
-            }
-            while (result.size > MAX_DOCK_TABS) {
-                val removableIdx = result.indexOfLast { it !in REQUIRED_DOCK_TAB_IDS }
-                if (removableIdx < 0) break
-                result.removeAt(removableIdx)
-            }
-            for (fallback in DEFAULT_DOCK_TAB_IDS) {
-                if (result.size >= MIN_DOCK_TABS) break
-                if (fallback !in result) {
-                    val settingsIdx = result.indexOf(DOCK_SETTINGS)
-                    if (settingsIdx >= 0) result.add(settingsIdx, fallback) else result.add(fallback)
-                }
-            }
-            return result.toList()
-        }
-
-        fun normalizeUiScalePercent(percent: Int): Int = when {
-            percent <= 95 -> 90
-            percent >= 105 -> 110
-            else -> 100
-        }
-
-        fun normalizeHapticsLevel(level: String?): String = when (level?.trim()?.uppercase()) {
-            "OFF" -> "OFF"
-            "STRONG" -> "STRONG"
-            else -> DEFAULT_HAPTICS_LEVEL
-        }
-    }
-}
-
 class VetraPreferencesStore internal constructor(
     private val prefs: SharedPreferences,
 ) {
@@ -233,6 +93,10 @@ class VetraPreferencesStore internal constructor(
             autoBackupRequireCharging = prefs.getBoolean(KEY_AUTO_BACKUP_REQUIRE_CHARGING, true),
             showListQuickCopy = prefs.getBoolean(KEY_SHOW_LIST_QUICK_COPY, true),
             allowOnlineFaviconFetch = prefs.getBoolean(KEY_ALLOW_ONLINE_FAVICON_FETCH, false),
+            vaultCardContentMode = VetraSecurityPreferences.normalizeCardContentMode(
+                prefs.getString(KEY_VAULT_CARD_CONTENT_MODE, VetraSecurityPreferences.DEFAULT_CARD_CONTENT_MODE),
+            ),
+            authenticatorUnifiedProgressBar = prefs.getBoolean(KEY_AUTH_UNIFIED_PROGRESS_BAR, false),
         )
     }
 
@@ -345,9 +209,11 @@ class VetraPreferencesStore internal constructor(
     fun updateAuthenticatorPreferences(
         twoColumn: Boolean? = null,
         liveNotificationEnabled: Boolean? = null,
+        unifiedProgressBar: Boolean? = null,
     ) = commitAndRefresh {
         if (twoColumn != null) putBoolean(KEY_AUTH_TWO_COLUMN, twoColumn)
         if (liveNotificationEnabled != null) putBoolean(KEY_AUTH_LIVE_NOTIFICATION, liveNotificationEnabled)
+        if (unifiedProgressBar != null) putBoolean(KEY_AUTH_UNIFIED_PROGRESS_BAR, unifiedProgressBar)
     }
 
     fun updateDisplayAndMotion(
@@ -397,9 +263,16 @@ class VetraPreferencesStore internal constructor(
         if (requireCharging != null) putBoolean(KEY_AUTO_BACKUP_REQUIRE_CHARGING, requireCharging)
     }
 
-    fun updateVaultDisplayFlags(showListQuickCopy: Boolean? = null, allowOnlineFaviconFetch: Boolean? = null) = commitAndRefresh {
+    fun updateVaultDisplayFlags(
+        showListQuickCopy: Boolean? = null,
+        allowOnlineFaviconFetch: Boolean? = null,
+        cardContentMode: String? = null,
+    ) = commitAndRefresh {
         if (showListQuickCopy != null) putBoolean(KEY_SHOW_LIST_QUICK_COPY, showListQuickCopy)
         if (allowOnlineFaviconFetch != null) putBoolean(KEY_ALLOW_ONLINE_FAVICON_FETCH, allowOnlineFaviconFetch)
+        if (cardContentMode != null) {
+            putString(KEY_VAULT_CARD_CONTENT_MODE, VetraSecurityPreferences.normalizeCardContentMode(cardContentMode))
+        }
     }
 
     companion object {
@@ -433,6 +306,7 @@ class VetraPreferencesStore internal constructor(
         private const val KEY_IMMEDIATE_FLUSH_ENABLED = "immediate_flush_enabled"
         private const val KEY_AUTH_TWO_COLUMN = "authenticator_two_column"
         private const val KEY_AUTH_LIVE_NOTIFICATION = "authenticator_live_notification_enabled"
+        private const val KEY_AUTH_UNIFIED_PROGRESS_BAR = "authenticator_unified_progress_bar"
         private const val KEY_UI_SCALE_PERCENT = "ui_scale_percent"
         private const val KEY_HAPTICS_LEVEL_NAME = "haptics_level_name"
         private const val KEY_REDUCE_MOTION_ENABLED = "reduce_motion_enabled"
@@ -445,5 +319,6 @@ class VetraPreferencesStore internal constructor(
         private const val KEY_AUTO_BACKUP_REQUIRE_CHARGING = "auto_backup_require_charging"
         private const val KEY_SHOW_LIST_QUICK_COPY = "show_list_quick_copy"
         private const val KEY_ALLOW_ONLINE_FAVICON_FETCH = "allow_online_favicon_fetch"
+        private const val KEY_VAULT_CARD_CONTENT_MODE = "vault_card_content_mode"
     }
 }

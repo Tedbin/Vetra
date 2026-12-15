@@ -64,6 +64,7 @@ fun EntryDetailScreen(
     modifier: Modifier = Modifier,
     heroModifier: Modifier = Modifier,
     clipboardClearDelaySec: Int = 30,
+    onInspectPasskey: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val haptics = rememberVetraHaptics()
@@ -278,7 +279,6 @@ fun EntryDetailScreen(
             val urls = remember(detail.summary.urls, detail.customFields) {
                 collectEntryDetailUrls(detail.summary.urls, detail.customFields)
             }
-            val mergesHttpUrlsIntoCredentials = kind != EntryKind.BankCard && kind != EntryKind.IdentityDoc && kind != EntryKind.SecureNote
             val (facetUrls, httpUrls) = remember(urls) { urls.partition { EntryFacetAppResolver.isFacetUri(it) } }
 
             blockOrder.forEach { blockId ->
@@ -306,18 +306,19 @@ fun EntryDetailScreen(
                             )
                         }
                         EntryKind.SecureNote -> Unit
-                        else -> EntryDetailCredentialsGroup(
-                            username = detail.username,
-                            revealedPassword = state.revealedPassword,
-                            passwordStrengthTier = state.passwordStrengthTier,
-                            inlineUrls = httpUrls,
-                            isScreenRecordingActive = isScreenRecordingActive,
-                            onToggleRevealPassword = { onEvent(EntryDetailEvent.ToggleRevealPassword) },
-                            onCopyUsername = { triggerCopyWithFeedback("Username", detail.username) },
-                            onCopyPassword = ::triggerPasswordCopy,
-                            onCopyUrl = { url -> triggerCopyWithFeedback("URL", url) },
-                            onShowQr = { activeQrPayload = it },
-                        )
+                        else -> {
+                            EntryDetailCredentialsGroup(
+                                username = detail.username,
+                                revealedPassword = state.revealedPassword,
+                                passwordStrengthTier = state.passwordStrengthTier,
+                                isScreenRecordingActive = isScreenRecordingActive,
+                                onToggleRevealPassword = { onEvent(EntryDetailEvent.ToggleRevealPassword) },
+                                onCopyUsername = { triggerCopyWithFeedback("Username", detail.username) },
+                                onCopyPassword = ::triggerPasswordCopy,
+                                onShowQr = { activeQrPayload = it },
+                            )
+                            WebsiteCard(urls = httpUrls, onCopyUrl = { url -> triggerCopyWithFeedback("URL", url) })
+                        }
                     }
 
                     EntryDetailBlockId.TOTP -> state.otpSnapshot?.let { otp ->
@@ -333,7 +334,7 @@ fun EntryDetailScreen(
                     }
 
                     EntryDetailBlockId.URLS -> EntryDetailUrlsCard(
-                        urls = if (mergesHttpUrlsIntoCredentials) facetUrls else urls,
+                        urls = if (kind != EntryKind.BankCard && kind != EntryKind.IdentityDoc && kind != EntryKind.SecureNote) facetUrls else urls,
                         onCopyUrl = { url -> triggerCopyWithFeedback("URL", url) },
                     )
 
@@ -380,6 +381,13 @@ fun EntryDetailScreen(
                 onAddAttachment = onAddAttachment,
                 onPreviewAttachment = onPreviewAttachment,
                 onDeleteAttachment = { pendingDeleteAttachmentName = it },
+            )
+            EntryDetailMonicaSupplementalCards(
+                detail = detail, groupName = groupName, passwordStrengthTier = state.passwordStrengthTier,
+                hasTotp = state.otpSnapshot != null, canMoveGroup = canMoveGroup,
+                isReadOnly = state.isReadOnlyLegacyKdbx3, isInRecycleBin = state.isInRecycleBin,
+                onMoveGroupClick = { showMoveGroupDialog = true }, onInspectPasskey = onInspectPasskey,
+                onCopyValue = ::triggerCopyWithFeedback,
             )
             EntryHistoryTimelineSection(
                 detail = detail,

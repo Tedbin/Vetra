@@ -1,22 +1,13 @@
 package dev.tedbin.vetra.feature.vault
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -27,10 +18,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Label
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
@@ -64,11 +51,8 @@ import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
-import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
 import dev.tedbin.vetra.core.designsystem.connectedCardShape
-import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
-import dev.tedbin.vetra.core.model.CustomIconMeta
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.VaultTemplateContract
 
@@ -277,13 +261,21 @@ internal fun EntryEditTotpBlockFields(
     onToggleClearTotp: () -> Unit,
     onOpenScanner: () -> Unit,
 ) {
-    EntryTotpQrInputRow(totpState, totpErrorText, !isSaving && !clearExistingTotp, isScreenRecordingActive, onOpenScanner)
-    if (hasExistingTotp) {
-        VetraFilterPill(
-            label = stringResource(R.string.edit_clear_totp),
-            selected = clearExistingTotp,
-            onClick = onToggleClearTotp,
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        EntryTotpQrInputRow(totpState, totpErrorText, !isSaving && !clearExistingTotp, isScreenRecordingActive, onOpenScanner)
+        if (!clearExistingTotp && totpState.text.isNotEmpty()) {
+            EntryEditTotpLivePreview(
+                rawInput = totpState.text.toString(),
+                isScreenRecordingActive = isScreenRecordingActive,
+            )
+        }
+        if (hasExistingTotp) {
+            VetraFilterPill(
+                label = stringResource(R.string.edit_clear_totp),
+                selected = clearExistingTotp,
+                onClick = onToggleClearTotp,
+            )
+        }
     }
 }
 
@@ -295,42 +287,13 @@ internal fun EntryEditUrlsBlockFields(
     androidAppsMultiline: String = "",
     onAndroidAppsChange: ((String) -> Unit)? = null,
 ) {
-    val fieldColors = entryEditBorderlessFieldColors()
-    val count = if (onAndroidAppsChange != null) 2 else 1
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            OutlinedTextField(
-                value = urlsMultiline,
-                onValueChange = onUrlsChange,
-                label = { Text(stringResource(R.string.detail_urls)) },
-                placeholder = { Text(stringResource(R.string.edit_urls_multiline_hint)) },
-                leadingIcon = {
-                    Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                },
-                enabled = enabled,
-                minLines = 2,
-                shape = editorFieldShape(index = 0, count = count),
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
-            )
-            if (onAndroidAppsChange != null) {
-                OutlinedTextField(
-                    value = androidAppsMultiline,
-                    onValueChange = onAndroidAppsChange,
-                    label = { Text(stringResource(R.string.edit_android_apps_label)) },
-                    placeholder = { Text(stringResource(R.string.edit_android_apps_hint)) },
-                    leadingIcon = {
-                        Icon(Icons.Default.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    },
-                    enabled = enabled,
-                    minLines = 1,
-                    shape = editorFieldShape(index = 1, count = count),
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
-                )
-            }
-        }
-    }
+    EntryEditStructuredUrlsAndAppsEditor(
+        urlsMultiline = urlsMultiline,
+        onUrlsChange = onUrlsChange,
+        enabled = enabled,
+        androidAppsMultiline = androidAppsMultiline,
+        onAndroidAppsChange = onAndroidAppsChange,
+    )
 }
 
 @Composable
@@ -393,6 +356,13 @@ internal fun EntryEditNotesBlockFields(
                 }
             }
         } else {
+            if (isSecureNote) {
+                NoteMarkdownFormattingToolbar(
+                    notes = notes,
+                    onNotesChange = onNotesChange,
+                    enabled = enabled,
+                )
+            }
             OutlinedTextField(
                 value = notes,
                 onValueChange = onNotesChange,
@@ -409,4 +379,3 @@ internal fun EntryEditNotesBlockFields(
         }
     }
 }
-

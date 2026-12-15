@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_topbar_title">Steam</string>
+    <string name="steam_search_placeholder">搜索 Steam 账号…</string>
+    <string name="steam_search_action">搜索 Steam 账号</string>
+    <string name="steam_search_clear">清除搜索</string>
+    <string name="steam_search_empty">未找到匹配「%1$s」的 Steam 账号</string>
+    <string name="steam_accounts_section">Steam 账号（%1$d）</string>
+    <string name="steam_back_to_accounts">返回账号列表</string>
+    <string name="steam_batch_selected_count">已选 %1$d 项</string>
+    <string name="steam_batch_select_all">全选</string>
+    <string name="steam_batch_clear">取消选择</string>
+    <string name="steam_batch_allow">批量允许（%1$d）</string>
+    <string name="steam_batch_reject">批量拒绝（%1$d）</string>
+    <string name="steam_consent_batch_allow_title">批量允许 %1$d 项确认？</string>
+    <string name="steam_consent_batch_allow_body">向 %2$s 发送 %1$d 次按需 HTTPS 允许请求？</string>
+    <string name="steam_consent_batch_reject_title">批量拒绝 %1$d 项确认？</string>
+    <string name="steam_consent_batch_reject_body">向 %2$s 发送 %1$d 次按需 HTTPS 拒绝请求？</string>
+</resources>

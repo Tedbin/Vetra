@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
+import dev.tedbin.vetra.core.designsystem.VetraGlassFab
 import dev.tedbin.vetra.core.designsystem.VetraGlassOverlayScaffold
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
@@ -100,6 +101,7 @@ fun SecureNotesScreen(
     onOpenNote: (String) -> Unit,
     onCreateNote: () -> Unit,
     onBackClick: () -> Unit,
+    showBackButton: Boolean = true,
     glassState: VetraGlassState = rememberVetraGlassState(),
     modifier: Modifier = Modifier,
 ) {
@@ -144,7 +146,8 @@ fun SecureNotesScreen(
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockClearance = LocalVetraBottomDockClearance.current
     val topContentPadding = statusBarTop + VetraTopBarTokens.ContentHeight + 8.dp
-    val bottomContentPadding = maxOf(dockClearance, navBarBottom) + 16.dp
+    val effectiveBottomClearance = maxOf(dockClearance, navBarBottom)
+    val bottomContentPadding = effectiveBottomClearance + 80.dp
     val isScrolled = if (isGridLayout) gridState.canScrollBackward else listState.canScrollBackward
 
     VetraGlassOverlayScaffold(
@@ -165,14 +168,16 @@ fun SecureNotesScreen(
                 searchContentDescription = stringResource(R.string.secure_notes_search_hint),
                 clearSearchContentDescription = stringResource(R.string.vault_clear_search),
                 scrolled = isScrolled,
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBackClick,
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(VetraIcons.Back, contentDescription = null, modifier = Modifier.size(VetraIconSize.Action))
+                navigationIcon = if (showBackButton) {
+                    {
+                        IconButton(
+                            onClick = onBackClick,
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(VetraIcons.Back, contentDescription = stringResource(R.string.detail_back), modifier = Modifier.size(VetraIconSize.Action))
+                        }
                     }
-                },
+                } else null,
                 actions = {
                     IconButton(
                         onClick = { isGridLayout = !isGridLayout },
@@ -180,24 +185,28 @@ fun SecureNotesScreen(
                     ) {
                         Icon(
                             imageVector = if (isGridLayout) Icons.Default.ViewAgenda else Icons.Default.GridView,
-                            contentDescription = null,
+                            contentDescription = stringResource(if (isGridLayout) R.string.secure_notes_switch_to_list else R.string.secure_notes_switch_to_grid),
                             modifier = Modifier.size(VetraIconSize.Action),
                         )
                     }
-                    if (!isReadOnly) {
-                        IconButton(
-                            onClick = onCreateNote,
-                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                        ) {
-                            Icon(
-                                imageVector = VetraIcons.Add,
-                                contentDescription = stringResource(R.string.edit_new_entry),
-                                modifier = Modifier.size(VetraIconSize.Action),
-                            )
-                        }
-                    }
                 },
             )
+        },
+        floatingActionButton = {
+            if (!isReadOnly) {
+                VetraGlassFab(
+                    glassState = glassState,
+                    onClick = onCreateNote,
+                    expanded = false,
+                    icon = {
+                        Icon(
+                            imageVector = VetraIcons.Add,
+                            contentDescription = stringResource(R.string.edit_new_entry),
+                        )
+                    },
+                    modifier = Modifier.padding(bottom = effectiveBottomClearance),
+                )
+            }
         },
     ) {
         val tagRow: @Composable () -> Unit = {

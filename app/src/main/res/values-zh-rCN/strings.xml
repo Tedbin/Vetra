@@ -110,4 +110,12 @@
     <string name="security_risk_reused">重复使用</string>
     <string name="security_risk_old">长期未换</string>
     <string name="security_risk_no_2fa">未设 2FA</string>
+    <string name="nav_tab_generator">生成器</string>
+    <string name="nav_action_back">返回</string>
+    <string name="authenticator_switch_to_passkeys">切换到通行密钥</string>
+    <string name="authenticator_switch_to_totp">切换到验证器</string>
+    <string name="authenticator_unified_progress_label">%1$d秒</string>
+    <string name="generator_copy_label">已生成密钥</string>
+    <string name="authenticator_imported_totp_title">导入的 TOTP</string>
+    <string name="authenticator_default_totp_title">TOTP</string>
 </resources>

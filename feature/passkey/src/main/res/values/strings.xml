@@ -40,4 +40,28 @@
     <string name="passkey_search_action">Search passkeys</string>
     <string name="passkey_search_clear">Clear search</string>
     <string name="passkey_search_empty">No passkeys match "%1$s".</string>
+
+    <!-- Passkey Detail Screen -->
+    <string name="passkey_detail_title">Passkey Details</string>
+    <string name="passkey_detail_section_identity">Relying Party &amp; Account</string>
+    <string name="passkey_detail_rp_label">Relying Party</string>
+    <string name="passkey_detail_rp_name_label">RP Name</string>
+    <string name="passkey_detail_rp_id_label">RP ID</string>
+    <string name="passkey_detail_account_label">Account</string>
+    <string name="passkey_detail_username_label">Username</string>
+    <string name="passkey_detail_display_name_label">Display Name</string>
+    <string name="passkey_detail_section_credential">Credential &amp; Vault Binding</string>
+    <string name="passkey_detail_credential_id_label">Credential ID</string>
+    <string name="passkey_detail_created_label">Created</string>
+    <string name="passkey_detail_parent_entry_label">Parent Entry</string>
+    <string name="passkey_detail_parent_entry_hint">Tap to open linked vault entry</string>
+    <string name="passkey_detail_section_portability">Portability &amp; Storage</string>
+    <string name="passkey_detail_portability_badge">KDBX 4.1 Portable Passkey</string>
+    <string name="passkey_detail_portability_desc">Stored as a portable KPEX passkey inside your local KDBX 4.1 vault and exportable via FIDO CXF/CXP.</string>
+    <string name="passkey_detail_action_open_parent">Open Parent Entry</string>
+    <string name="passkey_detail_action_copy_credential_id">Copy Credential ID</string>
+    <string name="passkey_detail_action_delete">Delete Passkey</string>
+    <string name="passkey_detail_copy_value">Copy %1$s</string>
+    <string name="passkey_detail_copied">%1$s copied to clipboard</string>
+    <string name="passkey_detail_empty_value">—</string>
 </resources>

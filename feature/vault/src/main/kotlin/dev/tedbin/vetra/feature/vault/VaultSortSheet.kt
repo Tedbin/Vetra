@@ -1,38 +1,25 @@
 package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
-import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraGlassCard
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraSheet
 import dev.tedbin.vetra.core.designsystem.VetraStatusPill
-import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.EntrySummary
 
 enum class VaultSortOrder {
@@ -84,18 +71,26 @@ internal fun VaultListModalOverlays(
     onDismissEmptyBin: () -> Unit,
     onDismissPermanentDelete: () -> Unit,
     onDismissBatchDelete: () -> Unit,
+    stackMode: VaultStackMode = VaultStackMode.AUTO,
+    cardContentMode: VaultCardContentMode = VaultCardContentMode.SHOW_ALL,
+    onSelectStackMode: (VaultStackMode) -> Unit = {},
+    onSelectCardContentMode: (VaultCardContentMode) -> Unit = {},
 ) {
     if (showSortSheet) {
-        VaultSortSheet(
+        PasswordDisplayOptionsSheet(
             sortOrder = sortOrder,
             groupMode = groupMode,
             density = listDensity,
+            stackMode = stackMode,
+            cardContentMode = cardContentMode,
             availableTags = state.availableTags,
             selectedTag = state.selectedTag,
             onSelectTag = { onEvent(VaultListEvent.SelectTag(it)) },
             onSelectSortOrder = onSelectSortOrder,
             onSelectGroupMode = onSelectGroupMode,
             onSelectDensity = onSelectDensity,
+            onSelectStackMode = onSelectStackMode,
+            onSelectCardContentMode = onSelectCardContentMode,
             onDismiss = onDismissSortSheet,
         )
     }
@@ -142,9 +137,8 @@ internal fun VaultListModalOverlays(
 }
 
 /**
- * ModalBottomSheet for Vault list sorting, grouping, tag filtering, and density display controls.
+ * Backward-compatible alias delegating to [PasswordDisplayOptionsSheet].
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VaultSortSheet(
     sortOrder: VaultSortOrder,
@@ -157,136 +151,27 @@ internal fun VaultSortSheet(
     availableTags: List<String> = emptyList(),
     selectedTag: String? = null,
     onSelectTag: (String?) -> Unit = {},
+    stackMode: VaultStackMode = VaultStackMode.AUTO,
+    cardContentMode: VaultCardContentMode = VaultCardContentMode.SHOW_ALL,
+    onSelectStackMode: (VaultStackMode) -> Unit = {},
+    onSelectCardContentMode: (VaultCardContentMode) -> Unit = {},
 ) {
-    val haptics = rememberVetraHaptics()
-    VetraSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.vault_sort_sheet_title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() },
-            )
-
-            Text(
-                text = stringResource(R.string.vault_sort_order_label),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                listOf(
-                    VaultSortOrder.TITLE_ASC to R.string.vault_sort_title_asc,
-                    VaultSortOrder.TITLE_DESC to R.string.vault_sort_title_desc,
-                    VaultSortOrder.MODIFIED_NEWEST to R.string.vault_sort_modified_newest,
-                    VaultSortOrder.MODIFIED_OLDEST to R.string.vault_sort_modified_oldest,
-                    VaultSortOrder.DOMAIN to R.string.vault_sort_domain,
-                ).forEach { (order, labelRes) ->
-                    FilterChip(
-                        selected = sortOrder == order,
-                        onClick = {
-                            haptics.segmentTick()
-                            onSelectSortOrder(order)
-                        },
-                        label = { Text(stringResource(labelRes)) },
-                    )
-                }
-            }
-
-            if (availableTags.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.vault_tag_all),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    VetraFilterPill(
-                        label = stringResource(R.string.vault_tag_all),
-                        selected = selectedTag == null,
-                        onClick = {
-                            haptics.segmentTick()
-                            onSelectTag(null)
-                        },
-                    )
-                    availableTags.forEach { tag ->
-                        VetraFilterPill(
-                            label = "#$tag",
-                            selected = selectedTag.equals(tag, ignoreCase = true),
-                            onClick = {
-                                haptics.segmentTick()
-                                onSelectTag(if (selectedTag.equals(tag, ignoreCase = true)) null else tag)
-                            },
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = stringResource(R.string.vault_group_by_label),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = groupMode == VaultGroupMode.NONE,
-                    onClick = {
-                        haptics.segmentTick()
-                        onSelectGroupMode(VaultGroupMode.NONE)
-                    },
-                    label = { Text(stringResource(R.string.vault_group_none)) },
-                )
-                FilterChip(
-                    selected = groupMode == VaultGroupMode.BY_KIND,
-                    onClick = {
-                        haptics.segmentTick()
-                        onSelectGroupMode(VaultGroupMode.BY_KIND)
-                    },
-                    label = { Text(stringResource(R.string.vault_group_by_kind)) },
-                )
-            }
-
-            Text(
-                text = stringResource(R.string.vault_density_label),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = density == VaultListDensity.COMFORTABLE,
-                    onClick = {
-                        haptics.segmentTick()
-                        onSelectDensity(VaultListDensity.COMFORTABLE)
-                    },
-                    label = { Text(stringResource(R.string.vault_density_comfortable)) },
-                )
-                FilterChip(
-                    selected = density == VaultListDensity.COMPACT,
-                    onClick = {
-                        haptics.segmentTick()
-                        onSelectDensity(VaultListDensity.COMPACT)
-                    },
-                    label = { Text(stringResource(R.string.vault_density_compact)) },
-                )
-            }
-
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.group_done))
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-    }
+    PasswordDisplayOptionsSheet(
+        sortOrder = sortOrder,
+        groupMode = groupMode,
+        density = density,
+        stackMode = stackMode,
+        cardContentMode = cardContentMode,
+        availableTags = availableTags,
+        selectedTag = selectedTag,
+        onSelectSortOrder = onSelectSortOrder,
+        onSelectGroupMode = onSelectGroupMode,
+        onSelectDensity = onSelectDensity,
+        onSelectStackMode = onSelectStackMode,
+        onSelectCardContentMode = onSelectCardContentMode,
+        onSelectTag = onSelectTag,
+        onDismiss = onDismiss,
+    )
 }
 
 /**

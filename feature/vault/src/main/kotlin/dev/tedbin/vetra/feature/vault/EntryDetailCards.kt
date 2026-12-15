@@ -1,7 +1,5 @@
 package dev.tedbin.vetra.feature.vault
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,10 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
 import dev.tedbin.vetra.core.designsystem.MonicaDetailGroupItem
 import dev.tedbin.vetra.core.designsystem.MonicaDetailSectionLayout
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
@@ -49,15 +45,14 @@ internal fun EntryDetailCredentialsGroup(
     username: String,
     revealedPassword: String?,
     passwordStrengthTier: Int?,
-    inlineUrls: List<String> = emptyList(),
+    @Suppress("UNUSED_PARAMETER") inlineUrls: List<String> = emptyList(),
     isScreenRecordingActive: Boolean,
     onToggleRevealPassword: () -> Unit,
     onCopyUsername: () -> Unit,
     onCopyPassword: () -> Unit,
-    onCopyUrl: (String) -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onCopyUrl: (String) -> Unit = {},
     onShowQr: (DetailQrPayload) -> Unit,
 ) {
-    val context = LocalContext.current
     val hasUsername = username.isNotBlank()
     val revealed = if (isScreenRecordingActive) null else revealedPassword
     var showIndexGrid by remember { mutableStateOf(false) }
@@ -68,7 +63,7 @@ internal fun EntryDetailCredentialsGroup(
         }
     }
 
-    val totalCards = (if (hasUsername) 1 else 0) + 1 + inlineUrls.size
+    val totalCards = (if (hasUsername) 1 else 0) + 1
     var cardIndex = 0
 
     MonicaDetailSectionLayout(
@@ -213,49 +208,6 @@ internal fun EntryDetailCredentialsGroup(
             }
         }
 
-        inlineUrls.forEach { url ->
-            val launchable = remember(url) { normalizeLaunchableHttpUrl(url) }
-            MonicaDetailGroupItem(
-                index = cardIndex++,
-                count = totalCards,
-                contentPadding = PaddingValues(vertical = 4.dp),
-            ) {
-                VetraGroupedFieldRow(
-                    label = stringResource(R.string.detail_urls),
-                    value = url,
-                    leadingIcon = VetraExtraIcons.Globe,
-                    forceLtrValue = true,
-                    showBottomDivider = false,
-                    onRowClick = { onCopyUrl(url) },
-                    trailingContent = {
-                        if (launchable != null) {
-                            IconButton(
-                                onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(launchable))) } },
-                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = VetraIcons.OpenInNew,
-                                    contentDescription = stringResource(R.string.detail_open_url),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { onCopyUrl(url) },
-                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                        ) {
-                            Icon(
-                                imageVector = VetraIcons.Copy,
-                                contentDescription = stringResource(R.string.detail_copy),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    },
-                )
-            }
-        }
     }
 }
 
@@ -281,62 +233,12 @@ internal fun EntryDetailUrlsCard(
     onCopyUrl: (String) -> Unit,
 ) {
     if (urls.isEmpty()) return
-    val context = LocalContext.current
-    MonicaDetailSectionLayout(
-        title = stringResource(R.string.detail_section_urls),
-        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
-    ) {
-        urls.forEachIndexed { index, url ->
-            if (EntryFacetAppResolver.isFacetUri(url)) {
-                EntryFacetAppCard(
-                    rawUri = url,
-                    onCopyUri = onCopyUrl,
-                    position = ConnectedCardPosition.fromIndex(index = index, count = urls.size),
-                )
-            } else {
-                val launchable = remember(url) { normalizeLaunchableHttpUrl(url) }
-                MonicaDetailGroupItem(
-                    index = index,
-                    count = urls.size,
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                ) {
-                    VetraGroupedFieldRow(
-                        label = stringResource(R.string.detail_urls),
-                        value = url,
-                        leadingIcon = VetraExtraIcons.Globe,
-                        forceLtrValue = true,
-                        showBottomDivider = false,
-                        onRowClick = { onCopyUrl(url) },
-                        trailingContent = {
-                            if (launchable != null) {
-                                IconButton(
-                                    onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(launchable))) } },
-                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = VetraIcons.OpenInNew,
-                                        contentDescription = stringResource(R.string.detail_open_url),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = { onCopyUrl(url) },
-                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = VetraIcons.Copy,
-                                    contentDescription = stringResource(R.string.detail_copy),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        },
-                    )
-                }
-            }
-        }
+    val (facetUrls, httpUrls) = remember(urls) { urls.partition { EntryFacetAppResolver.isFacetUri(it) } }
+    if (httpUrls.isNotEmpty()) {
+        WebsiteCard(urls = httpUrls, onCopyUrl = onCopyUrl)
+    }
+    if (facetUrls.isNotEmpty()) {
+        LinkedAppsCard(facetUris = facetUrls, onCopyUri = onCopyUrl)
     }
 }
 

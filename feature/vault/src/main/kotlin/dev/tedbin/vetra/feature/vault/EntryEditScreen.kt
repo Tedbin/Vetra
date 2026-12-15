@@ -80,6 +80,8 @@ fun EntryEditScreen(
     modifier: Modifier = Modifier,
     availableCustomIcons: List<CustomIconMeta> = emptyList(),
     onAttachDocumentPhoto: (() -> Unit)? = null,
+    onAddAttachment: (() -> Unit)? = null,
+    onRemoveAttachment: ((String) -> Unit)? = null,
 ) {
     val haptics = rememberVetraHaptics()
     val focusManager = LocalFocusManager.current
@@ -239,8 +241,7 @@ fun EntryEditScreen(
         passwordState.clearText(); totpState.clearText(); cardNumberState.clearText(); cardCvvState.clearText()
         cardPinState.clearText(); docNumberState.clearText(); sshPrivateKeyState.clearText(); wifiPasswordState.clearText()
         newProtectedFieldState.clearText()
-        pendingProtectedFields.forEach { it.second.fill('\u0000') }
-        pendingProtectedFields.clear()
+        pendingProtectedFields.forEach { it.second.fill('\u0000') }; pendingProtectedFields.clear()
     }
 
     fun requestCancel() {
@@ -266,12 +267,9 @@ fun EntryEditScreen(
                 if (cardCvvState.text.isNotEmpty()) protectedMap[VaultTemplateContract.CARD_CVV] = cardCvvState.text.toZeroizableCharArray()
                 if (cardPinState.text.isNotEmpty()) protectedMap[VaultTemplateContract.CARD_PIN] = cardPinState.text.toZeroizableCharArray()
             }
-            selectedKind == EntryKind.IdentityDoc && docNumberState.text.isNotEmpty() ->
-                protectedMap[VaultTemplateContract.DOC_NUMBER] = docNumberState.text.toZeroizableCharArray()
-            templateSubtype == VaultTemplateContract.TEMPLATE_SSH && sshPrivateKeyState.text.isNotEmpty() ->
-                protectedMap[VaultTemplateContract.SSH_PRIVATE_KEY] = sshPrivateKeyState.text.toZeroizableCharArray()
-            templateSubtype == VaultTemplateContract.TEMPLATE_WIFI && wifiPasswordState.text.isNotEmpty() ->
-                protectedMap[VaultTemplateContract.WIFI_PASSWORD] = wifiPasswordState.text.toZeroizableCharArray()
+            selectedKind == EntryKind.IdentityDoc && docNumberState.text.isNotEmpty() -> protectedMap[VaultTemplateContract.DOC_NUMBER] = docNumberState.text.toZeroizableCharArray()
+            templateSubtype == VaultTemplateContract.TEMPLATE_SSH && sshPrivateKeyState.text.isNotEmpty() -> protectedMap[VaultTemplateContract.SSH_PRIVATE_KEY] = sshPrivateKeyState.text.toZeroizableCharArray()
+            templateSubtype == VaultTemplateContract.TEMPLATE_WIFI && wifiPasswordState.text.isNotEmpty() -> protectedMap[VaultTemplateContract.WIFI_PASSWORD] = wifiPasswordState.text.toZeroizableCharArray()
         }
         pendingProtectedFields.forEach { (k, chars) -> if (chars.isNotEmpty()) protectedMap[k] = chars.copyOf() }
 
@@ -309,21 +307,13 @@ fun EntryEditScreen(
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 EntryEditTopBar(
-                    isEditing = existingEntryUuid != null,
-                    isSaving = state.isSaving,
-                    isLoadingExisting = isLoadingExisting,
-                    isFavorite = isFavorite,
-                    onCancel = ::requestCancel,
-                    onToggleFavorite = { haptics.segmentTick(); isFavorite = !isFavorite },
+                    isEditing = existingEntryUuid != null, isSaving = state.isSaving, isLoadingExisting = isLoadingExisting,
+                    isFavorite = isFavorite, onCancel = ::requestCancel, onToggleFavorite = { haptics.segmentTick(); isFavorite = !isFavorite },
                 )
                 VetraScreenRecordingBanner(isScreenRecordingActive, message = stringResource(R.string.detail_screen_recording_warning))
             }
         },
-        floatingActionButton = {
-            if (!isLoadingExisting) {
-                EntryEditSaveFab(enabled = !state.isSaving, onClick = ::submitSave)
-            }
-        },
+        floatingActionButton = { if (!isLoadingExisting) EntryEditSaveFab(enabled = !state.isSaving, onClick = ::submitSave) },
     ) { innerPadding ->
         if (isLoadingExisting) {
             Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
@@ -337,23 +327,17 @@ fun EntryEditScreen(
 
         val selectIconDesc = stringResource(R.string.edit_select_icon)
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             state.errorMessage?.let { err -> VaultBannerCard(err, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer) }
             EntryEditGroupSelectorRow(availableGroups, selectedGroupUuid) { selectedGroupUuid = it }
             EntryEditKindChipsRow(
-                selectedKind = selectedKind,
-                isFavorite = isFavorite,
+                selectedKind = selectedKind, isFavorite = isFavorite,
                 onSelectKind = { nextKind -> selectedKind = nextKind; if (existingDetail == null) blockOrder = defaultEntryBlockOrder(nextKind) },
                 onToggleFavorite = { haptics.segmentTick(); isFavorite = !isFavorite },
-                templateSubtype = templateSubtype,
-                onSelectTemplateSubtype = { templateSubtype = it },
+                templateSubtype = templateSubtype, onSelectTemplateSubtype = { templateSubtype = it },
             )
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Box(Modifier.clip(RoundedCornerShape(16.dp)).clickable(enabled = !state.isSaving) { showIconPickerDialog = true }.semantics { contentDescription = selectIconDesc }) {
@@ -422,6 +406,13 @@ fun EntryEditScreen(
                     Text(stringResource(R.string.edit_add_content_action), modifier = Modifier.padding(start = 6.dp))
                 }
             }
+
+            AttachmentsEditSection(
+                attachments = existingDetail?.attachments.orEmpty(),
+                enabled = !state.isSaving,
+                onAddAttachment = onAddAttachment,
+                onRemoveAttachment = onRemoveAttachment,
+            )
 
             EntryEditMetadataSection(
                 expanded = metadataExpanded, onToggle = { metadataExpanded = !metadataExpanded },

@@ -19,7 +19,7 @@ class VetraPreferencesStoreTest {
         assertEquals(VetraSecurityPreferences.DEFAULT_VAULT_GROUP_MODE, snapshot.vaultGroupMode)
         assertEquals(VetraSecurityPreferences.DEFAULT_VAULT_LIST_DENSITY, snapshot.vaultListDensity)
         assertEquals(VetraSecurityPreferences.DEFAULT_DOCK_TAB_IDS, snapshot.dockTabIds)
-        assertEquals(listOf("VAULT", "AUTHENTICATOR", "TOOLS", "SETTINGS"), snapshot.dockTabIds)
+        assertEquals(listOf("VAULT", "AUTHENTICATOR", "WALLET", "NOTES", "SETTINGS"), snapshot.dockTabIds)
         assertFalse(snapshot.solidHighContrastMode)
         assertFalse(snapshot.onboardingCompleted)
         assertEquals(VetraSecurityPreferences.DEFAULT_LAYOUT_PRESET, snapshot.layoutPreset)
@@ -27,6 +27,8 @@ class VetraPreferencesStoreTest {
         assertFalse(snapshot.immediateFlushEnabled)
         assertFalse(snapshot.authenticatorTwoColumn)
         assertFalse(snapshot.authenticatorLiveNotificationEnabled)
+        assertFalse(snapshot.authenticatorUnifiedProgressBar)
+        assertEquals(VetraSecurityPreferences.CARD_CONTENT_SHOW_ALL, snapshot.vaultCardContentMode)
         assertEquals(100, snapshot.uiScalePercent)
         assertEquals("LIGHT", snapshot.hapticsLevelName)
         assertFalse(snapshot.reduceMotionEnabled)
@@ -47,7 +49,7 @@ class VetraPreferencesStoreTest {
             listDensity = "COMPACT",
         )
         firstRunStore.updateDockTabIds(
-            listOf("VAULT", "WALLET", "NOTES", "STEAM", "SETTINGS"),
+            listOf("VAULT", "WALLET", "NOTES", "STEAM", "GENERATOR", "SETTINGS"),
         )
         firstRunStore.updateOnboarding(
             completed = true,
@@ -58,6 +60,11 @@ class VetraPreferencesStoreTest {
         firstRunStore.updateAuthenticatorPreferences(
             twoColumn = true,
             liveNotificationEnabled = true,
+            unifiedProgressBar = true,
+        )
+        firstRunStore.updateVaultDisplayFlags(
+            showListQuickCopy = false,
+            cardContentMode = VetraSecurityPreferences.CARD_CONTENT_TITLE_USERNAME,
         )
         firstRunStore.updateDisplayAndMotion(
             uiScalePercent = 110,
@@ -75,7 +82,7 @@ class VetraPreferencesStoreTest {
         assertEquals("TITLE_ASC", restored.vaultSortOrder)
         assertEquals("CATEGORY", restored.vaultGroupMode)
         assertEquals("COMPACT", restored.vaultListDensity)
-        assertEquals(listOf("VAULT", "WALLET", "NOTES", "STEAM", "SETTINGS"), restored.dockTabIds)
+        assertEquals(listOf("VAULT", "WALLET", "NOTES", "STEAM", "GENERATOR", "SETTINGS"), restored.dockTabIds)
         assertTrue(restored.solidHighContrastMode)
         assertTrue(restored.onboardingCompleted)
         assertEquals("WALLET_NOTES", restored.layoutPreset)
@@ -83,6 +90,9 @@ class VetraPreferencesStoreTest {
         assertTrue(restored.immediateFlushEnabled)
         assertTrue(restored.authenticatorTwoColumn)
         assertTrue(restored.authenticatorLiveNotificationEnabled)
+        assertTrue(restored.authenticatorUnifiedProgressBar)
+        assertFalse(restored.showListQuickCopy)
+        assertEquals(VetraSecurityPreferences.CARD_CONTENT_TITLE_USERNAME, restored.vaultCardContentMode)
         assertEquals(110, restored.uiScalePercent)
         assertEquals("STRONG", restored.hapticsLevelName)
         assertTrue(restored.reduceMotionEnabled)
@@ -94,27 +104,30 @@ class VetraPreferencesStoreTest {
     }
 
     @Test
-    fun dockTabSanitization_enforcesThreeToFiveBoundsAndPreservesRequired() {
+    fun dockTabSanitization_enforcesTwoToSixBoundsAndDropsLegacyTabs() {
         val backing = InMemorySharedPreferences()
         val store = VetraPreferencesStore(backing)
 
-        store.updateDockTabIds(listOf("steam", "UNKNOWN", "STEAM", "wallet"))
+        store.updateDockTabIds(listOf("steam", "UNKNOWN", "PASSKEY", "TOOLS", "STEAM", "wallet"))
         assertEquals(listOf("VAULT", "STEAM", "WALLET", "SETTINGS"), VetraPreferencesStore(backing).read().dockTabIds)
 
         store.updateDockTabIds(listOf("VAULT", "SETTINGS"))
-        val padded = VetraPreferencesStore(backing).read().dockTabIds
-        assertEquals(3, padded.size)
-        assertEquals(listOf("VAULT", "AUTHENTICATOR", "SETTINGS"), padded)
+        val minimal = VetraPreferencesStore(backing).read().dockTabIds
+        assertEquals(2, minimal.size)
+        assertEquals(listOf("VAULT", "SETTINGS"), minimal)
 
-        store.updateDockTabIds(listOf("VAULT", "AUTHENTICATOR", "STEAM", "WALLET", "NOTES", "PASSKEY", "SETTINGS"))
+        store.updateDockTabIds(
+            listOf("VAULT", "AUTHENTICATOR", "WALLET", "NOTES", "STEAM", "GENERATOR", "SETTINGS"),
+        )
         val clamped = VetraPreferencesStore(backing).read().dockTabIds
-        assertEquals(5, clamped.size)
+        assertEquals(6, clamped.size)
         assertTrue("VAULT" in clamped && "SETTINGS" in clamped)
 
-        assertFalse(VetraSecurityPreferences.isValidDockTabCount(2))
-        assertTrue(VetraSecurityPreferences.isValidDockTabCount(3))
+        assertFalse(VetraSecurityPreferences.isValidDockTabCount(1))
+        assertTrue(VetraSecurityPreferences.isValidDockTabCount(2))
         assertTrue(VetraSecurityPreferences.isValidDockTabCount(5))
-        assertFalse(VetraSecurityPreferences.isValidDockTabCount(6))
+        assertTrue(VetraSecurityPreferences.isValidDockTabCount(6))
+        assertFalse(VetraSecurityPreferences.isValidDockTabCount(7))
     }
 
     @Test
@@ -172,7 +185,11 @@ class VetraPreferencesStoreTest {
         assertFalse(defaults.allowOnlineFaviconFetch)
 
         store.updateAutoBackup(enabled = true, intervalDays = 7, maxRetainedCount = 99, requireCharging = false)
-        store.updateVaultDisplayFlags(showListQuickCopy = false, allowOnlineFaviconFetch = true)
+        store.updateVaultDisplayFlags(
+            showListQuickCopy = false,
+            allowOnlineFaviconFetch = true,
+            cardContentMode = VetraSecurityPreferences.CARD_CONTENT_TITLE_ONLY,
+        )
 
         val updated = store.read()
         assertTrue(updated.autoBackupEnabled)
@@ -181,6 +198,7 @@ class VetraPreferencesStoreTest {
         assertFalse(updated.autoBackupRequireCharging)
         assertFalse(updated.showListQuickCopy)
         assertTrue(updated.allowOnlineFaviconFetch)
+        assertEquals(VetraSecurityPreferences.CARD_CONTENT_TITLE_ONLY, updated.vaultCardContentMode)
     }
 
     private class InMemorySharedPreferences : SharedPreferences {

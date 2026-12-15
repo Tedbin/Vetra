@@ -41,7 +41,9 @@ import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
 import dev.tedbin.vetra.core.navigation.EntryEditKey
+import dev.tedbin.vetra.core.navigation.PasskeyManagerKey
 import dev.tedbin.vetra.core.navigation.RecycleBinKey
+import dev.tedbin.vetra.core.navigation.ScannerKey
 import dev.tedbin.vetra.core.navigation.SecureNotesKey
 import dev.tedbin.vetra.core.navigation.SettingsKey
 import dev.tedbin.vetra.core.navigation.UnlockKey
@@ -197,10 +199,15 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                         initialGroupMode = resolveVaultGroupMode(live.prefs.vaultGroupMode),
                         initialListDensity = resolveVaultListDensity(live.prefs.vaultListDensity),
                         initialShowQuickCopyActions = live.prefs.showListQuickCopy,
+                        onShowQuickCopyActionsChanged = m5Callbacks.onShowListQuickCopyChanged,
                         onSortOrderChanged = { m5Callbacks.onVaultListPrefsChanged(it.name, null, null) },
                         onGroupModeChanged = { m5Callbacks.onVaultListPrefsChanged(null, it.name, null) },
                         onListDensityChanged = { m5Callbacks.onVaultListPrefsChanged(null, null, it.name) },
                         entryCardModifier = { uuid -> if (isTwoPane) Modifier else Modifier.vetraSharedEntryBounds(uuid) },
+                        initialCardContentMode = resolveVaultCardContentMode(live.prefs.vaultCardContentMode),
+                        onCardContentModeChanged = { m5Callbacks.onVaultCardContentModeChanged(it.name) },
+                        onScanQrClick = { backStack.add(ScannerKey()) },
+                        onOpenRecycleBinClick = { backStack.add(RecycleBinKey) },
                     )
                 },
                 detailPane = {
@@ -276,6 +283,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                                 onAddAttachment = onAddAttachment,
                                 onPreviewAttachment = onPreviewAttachment,
                                 onBackClick = { onSelectTwoPaneEntry(null) },
+                                clipboardClearDelaySec = live.prefs.clipboardClearDelaySec,
+                                onInspectPasskey = { backStack.add(PasskeyManagerKey) },
                             )
                         }
                     }
@@ -320,6 +329,8 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                 onPreviewAttachment = onPreviewAttachment,
                 onBackClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
                 heroModifier = Modifier.vetraSharedEntryBounds(key.entryUuid),
+                clipboardClearDelaySec = live.prefs.clipboardClearDelaySec,
+                onInspectPasskey = { backStack.add(PasskeyManagerKey) },
             )
         }
     }
@@ -345,6 +356,13 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
                 existing = key.entryUuid?.let { uuid ->
                     runCatching { handle.getEntryDetail(uuid) }.getOrNull()
                 }
+            }
+        }
+        LaunchedEffect(handle, key.entryUuid, live.attachmentReloadNonce) {
+            val uuid = key.entryUuid
+            if (live.attachmentReloadNonce > 0 && uuid != null) {
+                val refreshed = withContext(Dispatchers.IO) { runCatching { handle.getEntryDetail(uuid) }.getOrNull() }
+                if (refreshed != null) existing = existing?.copy(attachments = refreshed.attachments) ?: refreshed
             }
         }
         LaunchedEffect(editState.savedEntryUuid) {
@@ -376,10 +394,21 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraVaultRoutes(
             onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
             availableCustomIcons = customIcons,
             onAttachDocumentPhoto = key.entryUuid?.let { entryUuid ->
-                {
-                    onBeforeLaunchExternalPicker()
-                    runCatching { onAddAttachment(entryUuid) }
-                        .onFailure { onExternalPickerLaunchFailed() }
+                { onBeforeLaunchExternalPicker(); runCatching { onAddAttachment(entryUuid) }.onFailure { onExternalPickerLaunchFailed() } }
+            },
+            onAddAttachment = key.entryUuid?.let { entryUuid ->
+                { onBeforeLaunchExternalPicker(); runCatching { onAddAttachment(entryUuid) }.onFailure { onExternalPickerLaunchFailed() } }
+            },
+            onRemoveAttachment = key.entryUuid?.let { entryUuid ->
+                { name ->
+                    scope.launch {
+                        val deleted = withContext(Dispatchers.IO) { runCatching { handle.deleteAttachment(entryUuid, name) }.isSuccess }
+                        if (deleted) {
+                            persistMutation()
+                            val refreshed = withContext(Dispatchers.IO) { runCatching { handle.getEntryDetail(entryUuid) }.getOrNull() }
+                            if (refreshed != null) existing = existing?.copy(attachments = refreshed.attachments) ?: refreshed
+                        }
+                    }
                 }
             },
         )

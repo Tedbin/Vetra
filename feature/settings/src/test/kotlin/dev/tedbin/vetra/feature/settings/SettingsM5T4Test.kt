@@ -23,7 +23,7 @@ class SettingsM5T4Test {
             hapticsLevel = VetraHapticsLevel.STRONG,
             reduceMotionEnabled = true,
         )
-        assertEquals(listOf("VAULT", "AUTHENTICATOR", "SETTINGS"), minimal.dockTabIds)
+        assertEquals(listOf("VAULT", "SETTINGS"), minimal.dockTabIds)
         assertEquals("COMPACT", minimal.vaultListDensity)
         assertEquals("ALL", minimal.vaultGroupMode)
         assertEquals(VetraThemeMode.DARK, minimal.themeMode)
@@ -32,7 +32,7 @@ class SettingsM5T4Test {
 
         val gaming = buildOnboardingResult(OnboardingLayoutPreset.GAMING_SECURITY)
         assertTrue("STEAM" in gaming.dockTabIds)
-        assertTrue("PASSKEY" in gaming.dockTabIds)
+        assertTrue("GENERATOR" in gaming.dockTabIds)
         assertEquals("CATEGORY", gaming.vaultGroupMode)
 
         val wallet = buildOnboardingResult(OnboardingLayoutPreset.WALLET_NOTES)
@@ -42,35 +42,43 @@ class SettingsM5T4Test {
     }
 
     @Test
-    fun dockCustomizationRules_enforcesRequiredTabsThreeToFiveLimitAndReordering() {
+    fun dockCustomizationRules_enforcesRequiredTabsTwoToSixLimitAndReordering() {
         val defaults = DockCustomizationRules.resetToDefault()
         assertEquals(VetraSecurityPreferences.DEFAULT_DOCK_TAB_IDS, defaults)
-        assertEquals(4, defaults.size)
+        assertEquals(5, defaults.size)
         assertEquals(DockValidationState.VALID, DockCustomizationRules.validate(defaults))
         assertTrue(DockCustomizationRules.canSave(defaults))
+
+        assertNull(VetraDockModule.fromId(VetraSecurityPreferences.DOCK_PASSKEY))
+        assertNull(VetraDockModule.fromId(VetraSecurityPreferences.DOCK_TOOLS))
+        assertEquals(VetraDockModule.GENERATOR, VetraDockModule.fromId(VetraSecurityPreferences.DOCK_GENERATOR))
 
         val afterDisableVault = DockCustomizationRules.toggleModule(defaults, "VAULT", enabled = false)
         assertTrue("VAULT" in afterDisableVault)
         val afterDisableSettings = DockCustomizationRules.toggleModule(defaults, "SETTINGS", enabled = false)
         assertTrue("SETTINGS" in afterDisableSettings)
 
-        val tooFew = DockCustomizationRules.toggleModule(
-            DockCustomizationRules.toggleModule(defaults, "AUTHENTICATOR", enabled = false),
-            "TOOLS",
+        val minimalTwo = DockCustomizationRules.toggleModule(
+            DockCustomizationRules.toggleModule(
+                DockCustomizationRules.toggleModule(defaults, "AUTHENTICATOR", enabled = false),
+                "WALLET",
+                enabled = false,
+            ),
+            "NOTES",
             enabled = false,
         )
-        assertEquals(2, tooFew.size)
-        assertEquals(DockValidationState.TOO_FEW, DockCustomizationRules.validate(tooFew))
-        assertFalse(DockCustomizationRules.canSave(tooFew))
+        assertEquals(2, minimalTwo.size)
+        assertEquals(DockValidationState.VALID, DockCustomizationRules.validate(minimalTwo))
+        assertTrue(DockCustomizationRules.canSave(minimalTwo))
 
-        val withWallet = DockCustomizationRules.toggleModule(defaults, "WALLET", enabled = true)
-        assertEquals(5, withWallet.size)
-        assertEquals(DockValidationState.VALID, DockCustomizationRules.validate(withWallet))
-        val movedUp = DockCustomizationRules.moveModule(withWallet, "WALLET", delta = -1)
-        assertEquals(withWallet.indexOf("WALLET") - 1, movedUp.indexOf("WALLET"))
+        val withGenerator = DockCustomizationRules.toggleModule(defaults, "GENERATOR", enabled = true)
+        assertEquals(6, withGenerator.size)
+        assertEquals(DockValidationState.VALID, DockCustomizationRules.validate(withGenerator))
+        val movedUp = DockCustomizationRules.moveModule(withGenerator, "GENERATOR", delta = -1)
+        assertEquals(withGenerator.indexOf("GENERATOR") - 1, movedUp.indexOf("GENERATOR"))
 
-        val tooMany = DockCustomizationRules.toggleModule(movedUp, "NOTES", enabled = true)
-        assertEquals(6, tooMany.size)
+        val tooMany = DockCustomizationRules.toggleModule(movedUp, "STEAM", enabled = true)
+        assertEquals(7, tooMany.size)
         assertEquals(DockValidationState.TOO_MANY, DockCustomizationRules.validate(tooMany))
         assertFalse(DockCustomizationRules.canSave(tooMany))
     }
@@ -110,7 +118,7 @@ class SettingsM5T4Test {
             SettingsSearchEntry(
                 id = "dock",
                 title = "自定义底栏模块",
-                subtitle = "已启用 4 个标签",
+                subtitle = "已启用 5 个标签",
                 keywords = listOf("dock", "bottom", "底栏"),
             ),
             SettingsSearchEntry(

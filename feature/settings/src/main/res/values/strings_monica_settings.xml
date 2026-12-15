@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dock Generator module -->
+    <string name="m5_t4_dock_mod_generator">Generator</string>
+    <string name="m5_t4_dock_mod_generator_desc">Passwords, passphrases, PINs, and keys</string>
+    <string name="settings_dock_subtitle_2_6">Keep 2–6 navigation modules. Vault and Settings stay pinned.</string>
+
+    <!-- Settings TopBar & Floating Search Dock -->
+    <string name="settings_security_analysis_action">Security Analysis</string>
+    <string name="settings_search_close">Close search</string>
+
+    <!-- Page & Field Customization -->
+    <string name="settings_page_customization_title">Page &amp; field customization</string>
+    <string name="settings_page_customization_desc">Card content density, unified authenticator progress, and quick copy</string>
+    <string name="settings_page_customization_card_mode_title">Password card content mode</string>
+    <string name="settings_card_mode_show_all">Show all details</string>
+    <string name="settings_card_mode_show_all_desc">Title, username, website, notes preview, and badges</string>
+    <string name="settings_card_mode_title_username">Title &amp; username</string>
+    <string name="settings_card_mode_title_username_desc">Compact two-line layout with title and account name</string>
+    <string name="settings_card_mode_title_only">Title only</string>
+    <string name="settings_card_mode_title_only_desc">Minimal single-line cards for maximum privacy</string>
+    <string name="settings_unified_progress_title">Unified authenticator progress bar</string>
+    <string name="settings_unified_progress_desc">Show a single shared countdown bar across 30s TOTP cards</string>
+    <string name="settings_quick_copy_title">Show quick copy action</string>
+    <string name="settings_quick_copy_desc">Display a one-tap copy button on vault list cards</string>
+
+    <!-- Open Source Licenses -->
+    <string name="settings_oss_licenses_title">Open source licenses</string>
+    <string name="settings_oss_licenses_desc">Third-party libraries and open-source notices</string>
+    <string name="settings_oss_licenses_subtitle">Vetra is built with open-source cryptography, UI, and Android libraries.</string>
+    <string name="settings_oss_license_apache2">Apache License 2.0</string>
+    <string name="settings_oss_license_mit">MIT License</string>
+    <string name="settings_oss_license_gpl3">GNU GPLv3</string>
+    <string name="settings_oss_lib_kotlin">Kotlin &amp; Coroutines</string>
+    <string name="settings_oss_lib_compose">Jetpack Compose &amp; Material 3</string>
+    <string name="settings_oss_lib_androidx">AndroidX Core, Biometric &amp; Navigation 3</string>
+    <string name="settings_oss_lib_bouncycastle">Bouncy Castle Cryptography</string>
+    <string name="settings_oss_lib_zxing">ZXing / CameraX QR Scanning</string>
+    <string name="settings_oss_lib_monica">Monica Pass (UI Design Reference)</string>
+</resources>

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,6 +75,7 @@ internal fun SecurityCenterTabScreen(
     onOpenSecureNotes: () -> Unit = {},
     onOpenEntry: (String) -> Unit,
     onPersistMutation: suspend () -> Unit,
+    onBackClick: (() -> Unit)? = null,
 ) {
     val extendedColors = LocalVetraExtendedColors.current
     val haptics = rememberVetraHaptics()
@@ -280,6 +282,17 @@ internal fun SecurityCenterTabScreen(
             glassState = glassState,
             title = stringResource(R.string.security_center_title),
             scrolled = isScrolled,
+            navigationIcon = onBackClick?.let { back ->
+                {
+                    IconButton(onClick = back, modifier = Modifier.size(48.dp)) {
+                        Icon(
+                            imageVector = VetraIcons.Back,
+                            contentDescription = stringResource(R.string.nav_action_back),
+                            modifier = Modifier.size(VetraIconSize.Action),
+                        )
+                    }
+                }
+            },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()

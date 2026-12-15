@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 底栏生成器模块 -->
+    <string name="m5_t4_dock_mod_generator">生成器</string>
+    <string name="m5_t4_dock_mod_generator_desc">随机密码、助记词、PIN 与密钥生成</string>
+    <string name="settings_dock_subtitle_2_6">底栏支持保留 2–6 个模块，密码库与设置默认常驻防迷失。</string>
+
+    <!-- 设置顶栏与底部浮动搜索栏 -->
+    <string name="settings_security_analysis_action">安全分析</string>
+    <string name="settings_search_close">关闭搜索</string>
+
+    <!-- 页面与字段自定义 -->
+    <string name="settings_page_customization_title">页面与字段自定义</string>
+    <string name="settings_page_customization_desc">卡片显示模式、验证器统一进度条与快捷复制开关</string>
+    <string name="settings_page_customization_card_mode_title">密码卡片内容模式</string>
+    <string name="settings_card_mode_show_all">显示全部信息</string>
+    <string name="settings_card_mode_show_all_desc">显示标题、用户名、网站、备注预览与标签</string>
+    <string name="settings_card_mode_title_username">标题与用户名</string>
+    <string name="settings_card_mode_title_username_desc">紧凑双行布局，仅展示标题和账号</string>
+    <string name="settings_card_mode_title_only">仅显示标题</string>
+    <string name="settings_card_mode_title_only_desc">极简单行卡片，兼顾隐私与信息密度</string>
+    <string name="settings_unified_progress_title">验证器统一倒计时进度条</string>
+    <string name="settings_unified_progress_desc">为 30 秒周期的 TOTP 卡片展示统一共享进度条</string>
+    <string name="settings_quick_copy_title">显示列表快捷复制按钮</string>
+    <string name="settings_quick_copy_desc">在密码库列表卡片上提供一键复制操作</string>
+
+    <!-- 开源许可 -->
+    <string name="settings_oss_licenses_title">开源许可</string>
+    <string name="settings_oss_licenses_desc">第三方开源组件与许可证声明</string>
+    <string name="settings_oss_licenses_subtitle">Vetra 基于以下开源密码学、界面与 Android 基础库构建。</string>
+    <string name="settings_oss_license_apache2">Apache License 2.0</string>
+    <string name="settings_oss_license_mit">MIT License</string>
+    <string name="settings_oss_license_gpl3">GNU GPLv3</string>
+    <string name="settings_oss_lib_kotlin">Kotlin 与 Coroutines</string>
+    <string name="settings_oss_lib_compose">Jetpack Compose 与 Material 3</string>
+    <string name="settings_oss_lib_androidx">AndroidX Core、Biometric 与 Navigation 3</string>
+    <string name="settings_oss_lib_bouncycastle">Bouncy Castle 密码学库</string>
+    <string name="settings_oss_lib_zxing">ZXing / CameraX 二维码扫描</string>
+    <string name="settings_oss_lib_monica">Monica Pass（界面设计参考）</string>
+</resources>

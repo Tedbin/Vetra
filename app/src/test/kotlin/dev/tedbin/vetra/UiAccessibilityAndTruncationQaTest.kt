@@ -91,19 +91,19 @@ class UiAccessibilityAndTruncationQaTest {
     }
 
     @Test
-    fun bottomDockEnforcesThreeToFiveBoundsAndShortNonTruncatingLabels() {
-        assertFalse(VetraSecurityPreferences.isValidDockTabCount(2))
+    fun bottomDockEnforcesTwoToSixBoundsAndShortNonTruncatingLabels() {
+        assertFalse(VetraSecurityPreferences.isValidDockTabCount(1))
+        assertTrue(VetraSecurityPreferences.isValidDockTabCount(2))
         assertTrue(VetraSecurityPreferences.isValidDockTabCount(3))
         assertTrue(VetraSecurityPreferences.isValidDockTabCount(4))
         assertTrue(VetraSecurityPreferences.isValidDockTabCount(5))
-        assertFalse(VetraSecurityPreferences.isValidDockTabCount(6))
+        assertTrue(VetraSecurityPreferences.isValidDockTabCount(6))
+        assertFalse(VetraSecurityPreferences.isValidDockTabCount(7))
 
         val tooFew = resolveDockDestinations(listOf("VAULT"))
-        assertEquals(3, tooFew.size)
-        val tooMany = resolveDockDestinations(
-            listOf("VAULT", "AUTHENTICATOR", "STEAM", "WALLET", "NOTES", "PASSKEY", "SETTINGS"),
-        )
-        assertEquals(5, tooMany.size)
+        assertEquals(2, tooFew.size)
+        val tooMany = resolveDockDestinations(VetraSecurityPreferences.SUPPORTED_DOCK_TAB_IDS)
+        assertEquals(6, tooMany.size)
         assertEquals(tooMany.map { it.id }.distinct().size, tooMany.size)
 
         // Verify all Chinese dock tab labels across strings*.xml are 2..3 CJK chars (or <=5 ASCII like Steam)

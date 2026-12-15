@@ -1,13 +1,12 @@
 package dev.tedbin.vetra.feature.steam
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -20,9 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -54,12 +53,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraFilterPill
+import dev.tedbin.vetra.core.designsystem.VetraGlassFab
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
-import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
+import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
@@ -82,7 +81,7 @@ fun SteamGuardScreen(
     onBeforeLaunchExternalPicker: () -> Unit = {},
     onExternalPickerLaunchFailed: () -> Unit = {},
     onBackClick: () -> Unit = {},
-    showBackButton: Boolean = false,
+    showBackButton: Boolean = true,
     glassState: VetraGlassState = rememberVetraGlassState(),
     modifier: Modifier = Modifier,
 ) {
@@ -92,6 +91,10 @@ fun SteamGuardScreen(
     var showQrLoginDialog by remember { mutableStateOf(false) }
     var showTokenDialog by remember { mutableStateOf(false) }
     var pendingNetworkAction by remember { mutableStateOf<PendingSteamNetworkAction?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var isSearchExpanded by remember { mutableStateOf(false) }
+    var isViewingAccountDetail by remember(state.accounts.size) { mutableStateOf(state.accounts.size <= 1) }
+    var selectedConfirmationIds by remember(state.confirmations) { mutableStateOf(emptySet<String>()) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var isLifecycleStarted by remember(lifecycleOwner) {
@@ -122,9 +125,16 @@ fun SteamGuardScreen(
     val fallbackTopBarHeight = (if (showBackButton) 64.dp else VetraTopBarTokens.ContentHeight) + statusBarTopPadding
     var measuredTopBarHeightPx by remember { mutableIntStateOf(0) }
     val topBarHeight = if (measuredTopBarHeightPx > 0) with(density) { measuredTopBarHeightPx.toDp() } else fallbackTopBarHeight
-    val bottomDockClearance = maxOf(LocalVetraBottomDockClearance.current, navBarBottomPadding + 16.dp)
-    val selected = state.accounts.firstOrNull { it.entryUuid == state.selectedEntryUuid }
+    val baseDockClearance = maxOf(LocalVetraBottomDockClearance.current, navBarBottomPadding + 16.dp)
+    val bottomListClearance = if (!showBackButton) baseDockClearance + 76.dp else baseDockClearance
+
+    val filteredAccounts = remember(state.accounts, searchQuery) { filterSteamAccounts(state.accounts, searchQuery) }
+    val isMultiAccountListMode = state.accounts.size > 1 && (!isViewingAccountDetail || searchQuery.isNotBlank())
+    val selected = state.accounts.firstOrNull { it.entryUuid == state.selectedEntryUuid } ?: state.accounts.firstOrNull()
     val otp = selected?.let { state.codeByEntryUuid[it.entryUuid] }
+    val selectedConfirmations = remember(state.confirmations, selectedConfirmationIds) {
+        state.confirmations.filter { it.id in selectedConfirmationIds }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -134,7 +144,7 @@ fun SteamGuardScreen(
                 start = VetraM3eTokens.ListHorizontalPadding,
                 top = topBarHeight + 12.dp,
                 end = VetraM3eTokens.ListHorizontalPadding,
-                bottom = bottomDockClearance,
+                bottom = bottomListClearance,
             ),
             verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
         ) {
@@ -177,32 +187,53 @@ fun SteamGuardScreen(
                             Text(stringResource(R.string.steam_empty_title), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                             Text(stringResource(R.string.steam_empty_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Button(
-                                onClick = { haptics.confirm(); showBindDialog = true },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
+                            Button(onClick = { haptics.confirm(); showBindDialog = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text(stringResource(R.string.steam_bind_action), maxLines = 1, softWrap = false)
                             }
                         }
                     }
                 }
-            } else {
-                if (state.accounts.size > 1) {
-                    item(key = "account_chips") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            } else if (isMultiAccountListMode) {
+                item(key = "accounts_header") {
+                    Text(
+                        text = stringResource(R.string.steam_accounts_section, filteredAccounts.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (filteredAccounts.isEmpty()) {
+                    item(key = "search_empty") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = monicaSteamCardBorder(),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            state.accounts.forEach { acc ->
-                                VetraFilterPill(
-                                    label = acc.accountName.ifBlank { acc.steamId },
-                                    selected = acc.entryUuid == state.selectedEntryUuid,
-                                    onClick = { haptics.segmentTick(); onEvent(SteamGuardEvent.SelectAccount(acc.entryUuid)) },
-                                )
-                            }
+                            Text(
+                                text = stringResource(R.string.steam_search_empty, searchQuery.trim()),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp),
+                            )
                         }
                     }
+                } else {
+                    items(filteredAccounts, key = { it.entryUuid }) { acc ->
+                        SteamAccountListCard(
+                            account = acc,
+                            otp = state.codeByEntryUuid[acc.entryUuid],
+                            isScreenRecordingActive = isScreenRecordingActive,
+                            onClick = {
+                                haptics.segmentTick()
+                                onEvent(SteamGuardEvent.SelectAccount(acc.entryUuid))
+                                searchQuery = ""
+                                isSearchExpanded = false
+                                isViewingAccountDetail = true
+                            },
+                        )
+                    }
                 }
+            } else {
                 if (selected != null) {
                     item(key = "hero_card") {
                         SteamTokenHeroCard(
@@ -216,21 +247,15 @@ fun SteamGuardScreen(
                     }
                     item(key = "action_buttons") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
-                                enabled = !state.isBusy,
-                                onClick = { haptics.segmentTick(); showQrLoginDialog = true },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) { Text(stringResource(R.string.steam_qr_login), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                            OutlinedButton(
-                                enabled = !state.isBusy,
-                                onClick = { haptics.segmentTick(); showTokenDialog = true },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) { Text(stringResource(R.string.steam_tokens), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                            OutlinedButton(
-                                enabled = !state.isBusy,
-                                onClick = { haptics.segmentTick(); onExportMaFileClick(selected.entryUuid) },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) { Text(stringResource(R.string.steam_export_mafile), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                            OutlinedButton(enabled = !state.isBusy, onClick = { haptics.segmentTick(); showQrLoginDialog = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.steam_qr_login), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(enabled = !state.isBusy, onClick = { haptics.segmentTick(); showTokenDialog = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.steam_tokens), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(enabled = !state.isBusy, onClick = { haptics.segmentTick(); onExportMaFileClick(selected.entryUuid) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.steam_export_mafile), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                     item(key = "identity_and_recovery") {
@@ -252,6 +277,19 @@ fun SteamGuardScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    if (state.confirmations.size > 1 || selectedConfirmationIds.isNotEmpty()) {
+                        item(key = "confirmations_batch_bar") {
+                            SteamBatchConfirmationBar(
+                                selectedCount = selectedConfirmations.size,
+                                totalCount = state.confirmations.size,
+                                isBusy = state.isBusy,
+                                onSelectAll = { haptics.segmentTick(); selectedConfirmationIds = state.confirmations.map { it.id }.toSet() },
+                                onClearSelection = { haptics.segmentTick(); selectedConfirmationIds = emptySet() },
+                                onRejectSelected = { haptics.reject(); pendingNetworkAction = PendingSteamNetworkAction.RespondBatchConfirmations(selectedConfirmations, allow = false) },
+                                onAllowSelected = { haptics.confirm(); pendingNetworkAction = PendingSteamNetworkAction.RespondBatchConfirmations(selectedConfirmations, allow = true) },
+                            )
+                        }
+                    }
                 }
                 itemsIndexed(state.confirmations, key = { _, item -> item.id }) { idx, item ->
                     SteamConfirmationCard(
@@ -259,6 +297,12 @@ fun SteamGuardScreen(
                         count = state.confirmations.size,
                         item = item,
                         isBusy = state.isBusy,
+                        isSelected = item.id in selectedConfirmationIds,
+                        showSelectionCheckbox = state.confirmations.size > 1 || selectedConfirmationIds.isNotEmpty(),
+                        onToggleSelect = {
+                            haptics.segmentTick()
+                            selectedConfirmationIds = if (item.id in selectedConfirmationIds) selectedConfirmationIds - item.id else selectedConfirmationIds + item.id
+                        },
                         onReject = { haptics.reject(); pendingNetworkAction = PendingSteamNetworkAction.RespondConfirmation(item, allow = false) },
                         onAllow = { haptics.confirm(); pendingNetworkAction = PendingSteamNetworkAction.RespondConfirmation(item, allow = true) },
                     )
@@ -266,52 +310,66 @@ fun SteamGuardScreen(
             }
         }
 
-        VetraSimpleGlassTopBar(
+        val showInternalDetailBack = state.accounts.size > 1 && !isMultiAccountListMode
+        BackHandler(enabled = showInternalDetailBack) { isViewingAccountDetail = false }
+        val topBarNavIcon: (@Composable () -> Unit)? = when {
+            showInternalDetailBack -> ({
+                IconButton(onClick = { haptics.segmentTick(); isViewingAccountDetail = false }, modifier = Modifier.size(48.dp)) {
+                    Icon(VetraIcons.Back, contentDescription = stringResource(R.string.steam_back_to_accounts), modifier = Modifier.size(20.dp))
+                }
+            })
+            showBackButton -> ({
+                IconButton(onClick = { haptics.segmentTick(); onBackClick() }, modifier = Modifier.size(48.dp)) {
+                    Icon(VetraIcons.Back, contentDescription = stringResource(R.string.steam_back), modifier = Modifier.size(20.dp))
+                }
+            })
+            else -> null
+        }
+
+        VetraSearchableGlassTopBar(
             glassState = glassState,
-            title = stringResource(R.string.steam_title),
+            title = stringResource(R.string.steam_topbar_title),
+            searchQuery = searchQuery,
+            isSearchExpanded = isSearchExpanded,
+            onSearchExpandedChange = { isSearchExpanded = it },
+            onSearchQueryChange = { searchQuery = it },
+            searchPlaceholder = stringResource(R.string.steam_search_placeholder),
+            searchContentDescription = stringResource(R.string.steam_search_action),
+            clearSearchContentDescription = stringResource(R.string.steam_search_clear),
+            badgeCount = state.accounts.size.takeIf { it > 0 },
             scrolled = listState.canScrollBackward,
+            navigationIcon = topBarNavIcon,
             modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { size ->
                 if (size.height > 0 && size.height != measuredTopBarHeightPx) measuredTopBarHeightPx = size.height
             },
-            navigationIcon = if (showBackButton) {
-                {
-                    IconButton(onClick = { haptics.segmentTick(); onBackClick() }, modifier = Modifier.size(48.dp)) {
-                        Icon(VetraIcons.Back, contentDescription = stringResource(R.string.steam_back), modifier = Modifier.size(20.dp))
-                    }
-                }
-            } else null,
             actions = {
                 if (selected != null) {
-                    IconButton(
-                        enabled = !state.isBusy,
-                        onClick = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.RefreshConfirmations },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (state.confirmations.isNotEmpty()) {
-                                    Badge { Text(state.confirmations.size.toString(), maxLines = 1, softWrap = false) }
-                                }
-                            },
-                        ) {
+                    IconButton(enabled = !state.isBusy, onClick = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.RefreshConfirmations }, modifier = Modifier.size(48.dp)) {
+                        BadgedBox(badge = { if (state.confirmations.isNotEmpty()) Badge { Text(state.confirmations.size.toString(), maxLines = 1, softWrap = false) } }) {
                             Icon(VetraIcons.Security, contentDescription = stringResource(R.string.steam_confirmations), modifier = Modifier.size(20.dp))
                         }
                     }
                 }
-                IconButton(
-                    enabled = !state.isBusy,
-                    onClick = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.AlignTime },
-                    modifier = Modifier.size(48.dp),
-                ) {
+                IconButton(enabled = !state.isBusy, onClick = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.AlignTime }, modifier = Modifier.size(48.dp)) {
                     Icon(VetraActionIcons.Sync, contentDescription = stringResource(R.string.steam_align_time), modifier = Modifier.size(20.dp))
                 }
-                if (state.accounts.isNotEmpty()) {
+                if (state.accounts.isNotEmpty() && showBackButton) {
                     IconButton(onClick = { haptics.segmentTick(); showBindDialog = true }, modifier = Modifier.size(48.dp)) {
                         Icon(VetraIcons.Add, contentDescription = stringResource(R.string.steam_bind_action), modifier = Modifier.size(20.dp))
                     }
                 }
             },
         )
+
+        if (!showBackButton) {
+            VetraGlassFab(
+                glassState = glassState,
+                onClick = { haptics.confirm(); showBindDialog = true },
+                expanded = false,
+                icon = { Icon(VetraIcons.Add, contentDescription = stringResource(R.string.steam_bind_action), modifier = Modifier.size(24.dp)) },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = baseDockClearance),
+            )
+        }
     }
 
     SteamNetworkConsentDialog(
@@ -324,6 +382,12 @@ fun SteamGuardScreen(
                 is PendingSteamNetworkAction.RespondConfirmation -> onEvent(
                     SteamGuardEvent.RespondConfirmation(item = confirmed.item, allow = confirmed.allow, userConsented = true),
                 )
+                is PendingSteamNetworkAction.RespondBatchConfirmations -> {
+                    confirmed.items.forEach { item ->
+                        onEvent(SteamGuardEvent.RespondConfirmation(item = item, allow = confirmed.allow, userConsented = true))
+                    }
+                    selectedConfirmationIds = emptySet()
+                }
             }
         },
     )

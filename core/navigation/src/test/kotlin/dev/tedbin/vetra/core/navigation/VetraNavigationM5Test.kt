@@ -9,15 +9,22 @@ import org.junit.Test
 class VetraNavigationM5Test {
 
     @Test
-    fun fourTopLevelTabsMapAndShowChromeCorrectly() {
+    fun topLevelTabsMapAndShowChromeCorrectly() {
         assertEquals(VetraTopLevelTab.VAULT, VaultListKey.toTopLevelTabOrNull())
+        assertEquals(VetraTopLevelTab.VAULT, WalletCardsKey.toTopLevelTabOrNull())
+        assertEquals(VetraTopLevelTab.VAULT, SecureNotesKey.toTopLevelTabOrNull())
         assertEquals(VetraTopLevelTab.AUTHENTICATOR, AuthenticatorKey.toTopLevelTabOrNull())
         assertEquals(VetraTopLevelTab.SECURITY, SecurityCenterKey.toTopLevelTabOrNull())
+        assertEquals(VetraTopLevelTab.SECURITY, GeneratorKey.toTopLevelTabOrNull())
         assertEquals(VetraTopLevelTab.SETTINGS, SettingsKey.toTopLevelTabOrNull())
         assertNull(EntryDetailKey("u1").toTopLevelTabOrNull())
 
         assertTrue(VaultListKey.showsTopLevelChrome())
         assertTrue(AuthenticatorKey.showsTopLevelChrome())
+        assertTrue(WalletCardsKey.showsTopLevelChrome())
+        assertTrue(SecureNotesKey.showsTopLevelChrome())
+        assertTrue(SteamKey.showsTopLevelChrome())
+        assertTrue(GeneratorKey.showsTopLevelChrome())
         assertTrue(SecurityCenterKey.showsTopLevelChrome())
         assertTrue(SettingsKey.showsTopLevelChrome())
         assertFalse(EntryDetailKey("u1").showsTopLevelChrome())
@@ -26,22 +33,24 @@ class VetraNavigationM5Test {
     }
 
     @Test
-    fun defaultDockRoutesAndThreeToFiveBoundsAreEnforced() {
+    fun defaultDockRoutesAndTwoToSixBoundsAreEnforced() {
         assertEquals(
-            listOf(VaultListKey, AuthenticatorKey, SecurityCenterKey, SettingsKey),
+            listOf(VaultListKey, AuthenticatorKey, WalletCardsKey, SecureNotesKey, SettingsKey),
             VETRA_DEFAULT_DOCK_ROUTES,
         )
-        assertFalse(isValidDockDestinationCount(2))
+        assertFalse(isValidDockDestinationCount(1))
+        assertTrue(isValidDockDestinationCount(2))
         assertTrue(isValidDockDestinationCount(3))
-        assertTrue(isValidDockDestinationCount(4))
         assertTrue(isValidDockDestinationCount(5))
-        assertFalse(isValidDockDestinationCount(6))
+        assertTrue(isValidDockDestinationCount(6))
+        assertFalse(isValidDockDestinationCount(7))
     }
 
     @Test
     fun newM5RoutesRoundTripThroughEncodeAndDecode() {
         val routes = listOf(
             AuthenticatorKey,
+            GeneratorKey,
             SecurityCenterKey,
             PasskeyManagerKey,
             ScannerKey("STEAM"),

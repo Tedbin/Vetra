@@ -77,7 +77,7 @@ enum class OnboardingLayoutPreset(
 ) {
     STANDARD(
         "STANDARD", R.string.m5_t4_preset_standard, R.string.m5_t4_preset_standard_desc,
-        listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_AUTHENTICATOR, VetraSecurityPreferences.DOCK_STEAM, VetraSecurityPreferences.DOCK_TOOLS, VetraSecurityPreferences.DOCK_SETTINGS),
+        listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_AUTHENTICATOR, VetraSecurityPreferences.DOCK_WALLET, VetraSecurityPreferences.DOCK_NOTES, VetraSecurityPreferences.DOCK_SETTINGS),
         "COMFORTABLE", "ALL",
     ),
     MINIMAL_PASSWORD(
@@ -87,12 +87,12 @@ enum class OnboardingLayoutPreset(
     ),
     GAMING_SECURITY(
         "GAMING_SECURITY", R.string.m5_t4_preset_gaming, R.string.m5_t4_preset_gaming_desc,
-        listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_AUTHENTICATOR, VetraSecurityPreferences.DOCK_STEAM, VetraSecurityPreferences.DOCK_PASSKEY, VetraSecurityPreferences.DOCK_SETTINGS),
+        listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_AUTHENTICATOR, VetraSecurityPreferences.DOCK_STEAM, VetraSecurityPreferences.DOCK_GENERATOR, VetraSecurityPreferences.DOCK_SETTINGS),
         "COMFORTABLE", "CATEGORY",
     ),
     WALLET_NOTES(
         "WALLET_NOTES", R.string.m5_t4_preset_wallet, R.string.m5_t4_preset_wallet_desc,
-        listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_WALLET, VetraSecurityPreferences.DOCK_NOTES, VetraSecurityPreferences.DOCK_TOOLS, VetraSecurityPreferences.DOCK_SETTINGS),
+        listOf(VetraSecurityPreferences.DOCK_VAULT, VetraSecurityPreferences.DOCK_WALLET, VetraSecurityPreferences.DOCK_NOTES, VetraSecurityPreferences.DOCK_GENERATOR, VetraSecurityPreferences.DOCK_SETTINGS),
         "COMFORTABLE", "CATEGORY",
     ),
     ;

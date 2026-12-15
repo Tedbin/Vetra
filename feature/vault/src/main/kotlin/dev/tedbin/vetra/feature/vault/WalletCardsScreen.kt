@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraConnectedGroupHeader
 import dev.tedbin.vetra.core.designsystem.VetraFilterPill
+import dev.tedbin.vetra.core.designsystem.VetraGlassFab
 import dev.tedbin.vetra.core.designsystem.VetraGlassOverlayScaffold
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
@@ -68,6 +69,7 @@ fun WalletCardsScreen(
     onSaveCardPhoto: (entryUuid: String, jpegBytes: ByteArray) -> Unit = { _, _ -> },
     cardPhotoProvider: (entryUuid: String) -> ByteArray? = { null },
     isScreenRecordingActive: Boolean = false,
+    showBackButton: Boolean = true,
     glassState: VetraGlassState = rememberVetraGlassState(),
     modifier: Modifier = Modifier,
 ) {
@@ -127,13 +129,19 @@ fun WalletCardsScreen(
     val filteredCards = remember(cards, selectedCategory, searchQuery) {
         val q = searchQuery.trim().lowercase(Locale.ROOT)
         cards.filter { detail ->
-            val matchesCategory = selectedCategory == WalletCardCategory.ALL ||
-                classifyWalletCardCategory(detail.summary) == selectedCategory
+            val matchesCategory = when (selectedCategory) {
+                WalletCardCategory.ALL -> true
+                WalletCardCategory.BILLING_ADDRESSES ->
+                    classifyWalletCardCategory(detail.summary) == WalletCardCategory.BILLING_ADDRESSES ||
+                        detail.plainFieldAny("CardBillingAddress", "Billing Address").isNotBlank()
+                else -> classifyWalletCardCategory(detail.summary) == selectedCategory
+            }
             val matchesQuery = q.isEmpty() ||
                 detail.summary.title.lowercase(Locale.ROOT).contains(q) ||
                 detail.plainFieldAny("CardBank", "Bank Name").lowercase(Locale.ROOT).contains(q) ||
                 detail.plainFieldAny("CardBrand", "Brand").lowercase(Locale.ROOT).contains(q) ||
-                detail.plainFieldAny("CardHolder", "Card Holder", "DocFullName").lowercase(Locale.ROOT).contains(q)
+                detail.plainFieldAny("CardHolder", "Card Holder", "DocFullName").lowercase(Locale.ROOT).contains(q) ||
+                detail.plainFieldAny("CardBillingAddress", "Billing Address").lowercase(Locale.ROOT).contains(q)
             matchesCategory && matchesQuery
         }
     }
@@ -152,7 +160,9 @@ fun WalletCardsScreen(
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockClearance = LocalVetraBottomDockClearance.current
     val topContentPadding = statusBarTop + VetraTopBarTokens.ContentHeight + 8.dp
-    val bottomContentPadding = maxOf(dockClearance, navBarBottom) + 16.dp
+    val effectiveBottomClearance = maxOf(dockClearance, navBarBottom)
+    val bottomContentPadding = effectiveBottomClearance + 80.dp
+    val createTargetKind = if (selectedCategory == WalletCardCategory.IDENTITY_DOC) EntryKind.IdentityDoc else EntryKind.BankCard
 
     VetraGlassOverlayScaffold(
         glassState = glassState,
@@ -173,44 +183,41 @@ fun WalletCardsScreen(
                     searchContentDescription = stringResource(R.string.vault_search_hint),
                     clearSearchContentDescription = stringResource(R.string.vault_clear_search),
                     scrolled = listState.canScrollBackward,
-                    navigationIcon = {
-                        IconButton(
-                            onClick = onBackClick,
-                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                        ) {
-                            Icon(
-                                imageVector = VetraIcons.Back,
-                                contentDescription = null,
-                                modifier = Modifier.size(VetraIconSize.Action),
-                            )
-                        }
-                    },
-                    actions = {
-                        if (!isReadOnly) {
+                    navigationIcon = if (showBackButton) {
+                        {
                             IconButton(
-                                onClick = {
-                                    onCreateEntry(
-                                        if (selectedCategory == WalletCardCategory.IDENTITY_DOC) {
-                                            EntryKind.IdentityDoc
-                                        } else {
-                                            EntryKind.BankCard
-                                        },
-                                    )
-                                },
+                                onClick = onBackClick,
                                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                             ) {
                                 Icon(
-                                    imageVector = VetraIcons.Add,
-                                    contentDescription = stringResource(R.string.edit_new_entry),
+                                    imageVector = VetraIcons.Back,
+                                    contentDescription = stringResource(R.string.detail_back),
                                     modifier = Modifier.size(VetraIconSize.Action),
                                 )
                             }
                         }
-                    },
+                    } else null,
+                    actions = {},
                 )
                 VetraScreenRecordingBanner(
                     visible = isScreenRecordingActive,
                     message = stringResource(R.string.wallet_screen_recording_banner),
+                )
+            }
+        },
+        floatingActionButton = {
+            if (!isReadOnly) {
+                VetraGlassFab(
+                    glassState = glassState,
+                    onClick = { onCreateEntry(createTargetKind) },
+                    expanded = false,
+                    icon = {
+                        Icon(
+                            imageVector = VetraIcons.Add,
+                            contentDescription = stringResource(R.string.edit_new_entry),
+                        )
+                    },
+                    modifier = Modifier.padding(bottom = effectiveBottomClearance),
                 )
             }
         },
@@ -255,6 +262,7 @@ fun WalletCardsScreen(
                 if (filteredCards.isEmpty()) {
                     item(key = "wallet_empty_state") {
                         val isExtensionSlot = selectedCategory in setOf(
+                            WalletCardCategory.BILLING_ADDRESSES,
                             WalletCardCategory.MEMBERSHIP,
                             WalletCardCategory.LOYALTY,
                             WalletCardCategory.BOARDING_PASS,
@@ -262,15 +270,7 @@ fun WalletCardsScreen(
                         WalletEmptyState(
                             isExtensionSlot = isExtensionSlot,
                             canCreate = !isReadOnly && searchQuery.isBlank(),
-                            onCreate = {
-                                onCreateEntry(
-                                    if (selectedCategory == WalletCardCategory.IDENTITY_DOC) {
-                                        EntryKind.IdentityDoc
-                                    } else {
-                                        EntryKind.BankCard
-                                    },
-                                )
-                            },
+                            onCreate = { onCreateEntry(createTargetKind) },
                         )
                     }
                 } else {
