@@ -24,6 +24,17 @@ import dev.tedbin.vetra.feature.vault.VaultListDensity
 import dev.tedbin.vetra.feature.vault.VaultSortOrder
 
 /**
+ * Default 1Password 8 minimalist 4-tab dock configuration:
+ * Vault, Authenticator, Wallet (WalletCards), Settings.
+ */
+internal val DEFAULT_DOCK_TAB_IDS: List<String> = listOf(
+    VetraSecurityPreferences.DOCK_VAULT,
+    VetraSecurityPreferences.DOCK_AUTHENTICATOR,
+    VetraSecurityPreferences.DOCK_WALLET,
+    VetraSecurityPreferences.DOCK_SETTINGS,
+)
+
+/**
  * Resolved top-level Dock / NavigationRail destination backed by [VetraSecurityPreferences.dockTabIds],
  * carrying distinct Filled/Rounded ([selectedIcon]) and Outlined ([unselectedIcon]) states
  * per UI Design Spec §1.1.
@@ -41,8 +52,14 @@ internal data class VetraDockDestination(
     fun iconFor(selected: Boolean): ImageVector = if (selected) selectedIcon else unselectedIcon
 }
 
-internal fun resolveDockDestinations(rawDockTabIds: List<String>): List<VetraDockDestination> {
-    val sanitized = VetraSecurityPreferences.sanitizeDockTabIds(rawDockTabIds)
+internal fun resolveDefaultDockDestinations(): List<VetraDockDestination> =
+    resolveDockDestinations(DEFAULT_DOCK_TAB_IDS)
+
+internal fun resolveDockDestinations(
+    rawDockTabIds: List<String> = DEFAULT_DOCK_TAB_IDS,
+): List<VetraDockDestination> {
+    val effectiveIds = if (rawDockTabIds.isEmpty()) DEFAULT_DOCK_TAB_IDS else rawDockTabIds
+    val sanitized = VetraSecurityPreferences.sanitizeDockTabIds(effectiveIds)
     return sanitized.mapNotNull { id ->
         when (id) {
             VetraSecurityPreferences.DOCK_VAULT -> VetraDockDestination(
@@ -108,7 +125,7 @@ internal fun resolveDockDestinations(rawDockTabIds: List<String>): List<VetraDoc
 
 internal fun isDockChromeRoute(
     route: VetraRoute?,
-    dockTabIds: List<String>,
+    dockTabIds: List<String> = DEFAULT_DOCK_TAB_IDS,
 ): Boolean {
     if (route == null) return false
     return resolveDockDestinations(dockTabIds).any { it.route == route }

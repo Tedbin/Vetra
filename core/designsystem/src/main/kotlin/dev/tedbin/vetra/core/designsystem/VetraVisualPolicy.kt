@@ -38,13 +38,14 @@ enum class VetraGlassSurfaceRole {
 }
 
 /**
- * Elevation and border tokens for regular cards under §3.1 (default no-border) and §3.2
- * (Light mode restrained shadow separation).
+ * Elevation and border tokens for regular cards under the 1Password 8 flat-surface system:
+ * zero resting/pressed drop shadows (`0.dp`), with tonal canvas-vs-container separation in
+ * Light/Dark and a `1.dp` subtle outline border only in OLED / high-contrast modes.
  */
 @Immutable
 object VetraCardElevationTokens {
-    val LightRestingShadowElevation: Dp = 1.5.dp
-    val LightPressedShadowElevation: Dp = 4.dp
+    val LightRestingShadowElevation: Dp = 0.dp
+    val LightPressedShadowElevation: Dp = 0.dp
     val HighContrastBorderWidth: Dp = 1.dp
     const val OLED_BORDER_ALPHA: Float = 0.55f
 }
@@ -90,10 +91,10 @@ data class VetraVisualPolicy(
     )
 
     /**
-     * Default no-border contract (§3.1):
+     * Default no-border contract:
      * - Standard Light mode (including Dynamic Monet) and standard Dark mode: `null` (no border).
      * - Solid high-contrast mode (or system high contrast): `1.dp` using [ColorScheme.outline].
-     * - OLED pure-black mode: `0.5.dp` hairline using [ColorScheme.outlineVariant] at 55% alpha.
+     * - OLED pure-black mode: `1.dp` subtle outline using [ColorScheme.outlineVariant] at 55% alpha.
      */
     fun cardBorderStroke(colorScheme: ColorScheme): BorderStroke? = when {
         isSolidSurfaceForced -> BorderStroke(
@@ -108,23 +109,19 @@ data class VetraVisualPolicy(
     }
 
     /**
-     * Resolves card shadow elevation (§3.2):
-     * - Light mode: restrained shadow (`1.5.dp` resting, `4.dp` pressed) over tinted canvas.
-     * - Dark and OLED modes: `0.dp` (hierarchy is expressed via monotonic luminance tiers).
+     * Resolves card shadow elevation: always `0.dp` across Light, Dark, and OLED modes.
+     * Hierarchy comes cleanly from neutral canvas vs. container surface contrast without drop shadows.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun cardShadowElevation(
         isLightTheme: Boolean,
         isPressed: Boolean = false,
-    ): Dp = when {
-        !isLightTheme || isOledPureBlack -> 0.dp
-        isPressed -> VetraCardElevationTokens.LightPressedShadowElevation
-        else -> VetraCardElevationTokens.LightRestingShadowElevation
-    }
+    ): Dp = 0.dp
 
     /**
-     * Resolves default regular card container color (§3.2):
-     * - Light mode: [ColorScheme.surfaceContainerLowest] (pure/near white) against tinted canvas.
-     * - Dark / OLED mode: [ColorScheme.surfaceContainerLow] (one step above canvas).
+     * Resolves default regular card container color:
+     * - Light mode: [ColorScheme.surfaceContainerLowest] (`#FFFFFF`) against `#F4F5F7` canvas.
+     * - Dark / OLED mode: [ColorScheme.surfaceContainerLow] (`#1B1E26` Dark / `#12141A` OLED).
      */
     fun cardContainerColor(colorScheme: ColorScheme): Color =
         if (colorScheme.background.luminance() >= 0.5f) {

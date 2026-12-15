@@ -30,11 +30,11 @@ class VetraM3eTokensTest {
     @Test
     fun connectedCardShapeUsesLargeOuterAndSmallInnerRadii() {
         assertEquals(
-            RoundedCornerShape(24.dp),
+            RoundedCornerShape(14.dp),
             connectedCardShape(ConnectedCardPosition.Single),
         )
         assertEquals(
-            RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 4.dp, bottomEnd = 4.dp),
+            RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 4.dp, bottomEnd = 4.dp),
             connectedCardShape(ConnectedCardPosition.First),
         )
         assertEquals(
@@ -42,7 +42,7 @@ class VetraM3eTokensTest {
             connectedCardShape(ConnectedCardPosition.Middle),
         )
         assertEquals(
-            RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
+            RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 14.dp, bottomEnd = 14.dp),
             connectedCardShape(ConnectedCardPosition.Last),
         )
         assertEquals(
@@ -55,16 +55,16 @@ class VetraM3eTokensTest {
     fun m3eLayoutTokensMatchDesignSpec() {
         assertEquals(16.dp, VetraM3eTokens.ListHorizontalPadding)
         assertEquals(2.dp, VetraM3eTokens.ConnectedCardSpacing)
-        assertEquals(24.dp, VetraM3eTokens.ConnectedCardOuterRadius)
+        assertEquals(14.dp, VetraM3eTokens.ConnectedCardOuterRadius)
         assertEquals(4.dp, VetraM3eTokens.ConnectedCardInnerRadius)
         assertEquals(28.dp, VetraM3eTokens.ModalSheetTopRadius)
         assertEquals(104.dp, VetraDockContentBottomPadding)
-        assertEquals(1.5.dp, VetraCardElevationTokens.LightRestingShadowElevation)
+        assertEquals(0.dp, VetraCardElevationTokens.LightRestingShadowElevation)
     }
 
     @Test
     fun lightPalettesSeparateCoolMistCanvasFromPureWhiteCards() {
-        assertEquals(Color(0xFFEEF3F2), VetraTealLightScheme.background)
+        assertEquals(Color(0xFFF4F5F7), VetraTealLightScheme.background)
         assertEquals(Color.White, VetraTealLightScheme.surfaceContainerLowest)
         assertTrue(VetraTealLightScheme.surfaceContainerLow.luminance() > VetraTealLightScheme.background.luminance())
 
@@ -123,7 +123,7 @@ class VetraM3eTokensTest {
     fun cardBordersApplyOnlyInOledAndHighContrastModes() {
         assertEquals(Color(0xFF222B2B), oledBorderLow)
         assertEquals(Color(0xFF2A3636), oledBorderHigh)
-        assertEquals(0.5.dp, VetraOledTokens.oledBorderWidth)
+        assertEquals(1.dp, VetraOledTokens.oledBorderWidth)
 
         val highContrastStroke = VetraM3eTokens.resolveCardBorderStroke(
             highContrast = true,
@@ -137,7 +137,7 @@ class VetraM3eTokensTest {
             oledPureBlack = true,
             outlineColor = Color(0xFF7B8989),
         )
-        assertEquals(BorderStroke(0.5.dp, Color(0xFF222B2B)), oledStroke)
+        assertEquals(BorderStroke(1.dp, Color(0xFF222B2B)), oledStroke)
 
         val lightStroke = VetraM3eTokens.resolveCardBorderStroke(
             highContrast = false,

@@ -63,9 +63,9 @@ enum class VetraSeedColor(
     TEAL(
         swatch = Color(0xFF00897B),
         lightPrimary = Color(0xFF006A6A), lightOnPrimary = Color(0xFFFFFFFF),
-        lightPrimaryContainer = Color(0xFF9CF1F0), lightOnPrimaryContainer = Color(0xFF002020),
+        lightPrimaryContainer = Color(0xFFE3F0F0), lightOnPrimaryContainer = Color(0xFF0A2E2E),
         darkPrimary = Color(0xFF4CDADA), darkOnPrimary = Color(0xFF003737),
-        darkPrimaryContainer = Color(0xFF004F4F), darkOnPrimaryContainer = Color(0xFF9CF1F0),
+        darkPrimaryContainer = Color(0xFF163A3C), darkOnPrimaryContainer = Color(0xFFC8ECEC),
     ),
     SAPPHIRE(
         swatch = Color(0xFF1E88E5),
@@ -124,8 +124,8 @@ private data class SeedSecondaryTertiaryRoles(
 
 private fun VetraSeedColor.semanticAccents(): SeedSecondaryTertiaryRoles = when (this) {
     VetraSeedColor.TEAL -> SeedSecondaryTertiaryRoles(
-        lightSecondary = Color(0xFF4A6363), lightOnSecondary = Color(0xFFFFFFFF),
-        lightSecondaryContainer = Color(0xFFCCE8E7), lightOnSecondaryContainer = Color(0xFF051F1F),
+        lightSecondary = Color(0xFF4A5568), lightOnSecondary = Color(0xFFFFFFFF),
+        lightSecondaryContainer = Color(0xFFE6ECF2), lightOnSecondaryContainer = Color(0xFF1A222C),
         lightTertiary = Color(0xFF4B607C), lightOnTertiary = Color(0xFFFFFFFF),
         lightTertiaryContainer = Color(0xFFD3E4FF), lightOnTertiaryContainer = Color(0xFF041C35),
         darkSecondary = Color(0xFFB0CCCB), darkOnSecondary = Color(0xFF1B3534),
@@ -192,7 +192,7 @@ data class VetraPalettePreview(
 object VetraOledTokens {
     val oledBorderLow: Color = Color(0xFF222B2B)
     val oledBorderHigh: Color = Color(0xFF2A3636)
-    val oledBorderWidth: Dp = 0.5.dp
+    val oledBorderWidth: Dp = 1.dp
 }
 
 val oledBorderLow: Color = VetraOledTokens.oledBorderLow
@@ -384,12 +384,12 @@ fun ColorScheme.withOledPureBlack(): ColorScheme {
         inverseOnSurface = hslToColor(hue, tintSat, 0.12f),
         outline = hslToColor(hue, outlineSat, 0.54f),
         outlineVariant = hslToColor(hue, outlineSat, 0.28f),
-        surfaceContainerLowest = hslToColor(hue, tintSat, 0.035f),
-        surfaceContainerLow = hslToColor(hue, tintSat, 0.065f),
-        surfaceContainer = hslToColor(hue, tintSat, 0.100f),
-        surfaceContainerHigh = hslToColor(hue, tintSat, 0.140f),
-        surfaceContainerHighest = hslToColor(hue, tintSat, 0.185f),
-        surfaceBright = hslToColor(hue, tintSat, 0.230f),
+        surfaceContainerLowest = Color(0xFF0A0C10),
+        surfaceContainerLow = Color(0xFF12141A),
+        surfaceContainer = Color(0xFF171A22),
+        surfaceContainerHigh = Color(0xFF20242E),
+        surfaceContainerHighest = Color(0xFF2A2F3B),
+        surfaceBright = Color(0xFF343A48),
     )
 }
 

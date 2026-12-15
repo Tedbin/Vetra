@@ -96,7 +96,7 @@ data class VetraSecurityPreferences(
         val DEFAULT_DOCK_TAB_IDS: List<String> = listOf(
             DOCK_VAULT,
             DOCK_AUTHENTICATOR,
-            DOCK_TOOLS,
+            DOCK_WALLET,
             DOCK_SETTINGS,
         )
 

@@ -71,7 +71,7 @@ object VetraTopBarTokens {
 }
 
 /**
- * M3E Expressive section title header aligned to the 8dp connected-list grid.
+ * Section title header aligned to the 8dp connected-list grid.
  */
 @Composable
 fun VetraSectionHeader(
@@ -89,21 +89,21 @@ fun VetraSectionHeader(
 }
 
 /**
- * Tinted squircle icon container inspired by Pixel Android 16/17 & 1Password list rows.
+ * Calm neutral squircle icon container (`10.dp` radius) for 1Password 8 list & settings rows.
  */
 @Composable
 fun VetraIconBadge(
     icon: ImageVector,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     size: Dp = VetraIconSize.RowAvatar,
     iconSize: Dp = VetraIconSize.Action,
 ) {
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(containerColor),
         contentAlignment = Alignment.Center,
     ) {
@@ -117,8 +117,7 @@ fun VetraIconBadge(
 }
 
 /**
- * Pixel Android 16/17 Expressive segmented list item container.
- * Delegates to [VetraConnectedCard] while keeping full backward compatibility.
+ * Segmented list item container delegating to [VetraConnectedCard] for full backward compatibility.
  */
 @Composable
 fun VetraSegmentedCard(
@@ -144,15 +143,15 @@ fun VetraSegmentedCard(
 }
 
 /**
- * Full-row clickable M3E settings action item with icon badge, title, subtitle, and trailing slot.
+ * Full-row clickable settings action item with neutral icon badge, title, subtitle, and trailing slot.
  */
 @Composable
 fun VetraSettingsActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String? = null,
-    iconContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-    iconTint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    iconContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -200,7 +199,7 @@ fun VetraSettingsActionRow(
 }
 
 /**
- * Full-row toggleable setting item with icon badge and Material 3 Switch.
+ * Full-row toggleable setting item with neutral icon badge and Material 3 Switch.
  */
 @Composable
 fun VetraSettingsToggleRow(
@@ -209,8 +208,8 @@ fun VetraSettingsToggleRow(
     subtitle: String = "",
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    iconContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-    iconTint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    iconContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -244,7 +243,7 @@ fun VetraSettingsToggleRow(
 }
 
 /**
- * Compact tinted status pill badge (e.g. hardware tier, entry kind, Passkey, count).
+ * Compact neutral/tinted status pill badge (e.g. hardware tier, entry kind, Passkey, count).
  */
 @Composable
 fun VetraStatusPill(
@@ -270,7 +269,7 @@ fun VetraStatusPill(
 }
 
 /**
- * Centered M3E empty-state card with tinted icon medallion and optional CTA button.
+ * Centered empty-state card with neutral icon medallion and optional CTA button.
  */
 @Composable
 fun VetraEmptyStateCard(
@@ -282,7 +281,7 @@ fun VetraEmptyStateCard(
     onActionClick: (() -> Unit)? = null,
 ) {
     Surface(
-        shape = RoundedCornerShape(VetraM3eTokens.ConnectedCardOuterRadius),
+        shape = RoundedCornerShape(VetraM3eTokens.CardCornerRadius),
         color = VetraM3eTokens.listCardContainerColor(),
         border = VetraM3eTokens.cardBorderStroke(),
         shadowElevation = VetraM3eTokens.listCardShadowElevation(),
@@ -300,7 +299,7 @@ fun VetraEmptyStateCard(
                 icon = icon,
                 size = 56.dp,
                 iconSize = 28.dp,
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.primary,
             )
             Text(

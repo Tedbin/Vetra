@@ -51,9 +51,9 @@ import java.util.Locale
  */
 object VetraAvatarTokens {
     val ListRowSize: Dp = 40.dp
-    val ListRowCornerRadius: Dp = 12.dp
+    val ListRowCornerRadius: Dp = 10.dp
     val DetailHeroSize: Dp = 54.dp
-    val DetailHeroCornerRadius: Dp = 16.dp
+    val DetailHeroCornerRadius: Dp = 14.dp
     val CompactTileSize: Dp = 36.dp
     val CompactTileCornerRadius: Dp = 10.dp
     val MinAvatarSize: Dp = 32.dp

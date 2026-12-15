@@ -56,18 +56,18 @@ class SettingsM5T4Test {
 
         val tooFew = DockCustomizationRules.toggleModule(
             DockCustomizationRules.toggleModule(defaults, "AUTHENTICATOR", enabled = false),
-            "TOOLS",
+            "WALLET",
             enabled = false,
         )
         assertEquals(2, tooFew.size)
         assertEquals(DockValidationState.TOO_FEW, DockCustomizationRules.validate(tooFew))
         assertFalse(DockCustomizationRules.canSave(tooFew))
 
-        val withWallet = DockCustomizationRules.toggleModule(defaults, "WALLET", enabled = true)
-        assertEquals(5, withWallet.size)
-        assertEquals(DockValidationState.VALID, DockCustomizationRules.validate(withWallet))
-        val movedUp = DockCustomizationRules.moveModule(withWallet, "WALLET", delta = -1)
-        assertEquals(withWallet.indexOf("WALLET") - 1, movedUp.indexOf("WALLET"))
+        val withTools = DockCustomizationRules.toggleModule(defaults, "TOOLS", enabled = true)
+        assertEquals(5, withTools.size)
+        assertEquals(DockValidationState.VALID, DockCustomizationRules.validate(withTools))
+        val movedUp = DockCustomizationRules.moveModule(withTools, "TOOLS", delta = -1)
+        assertEquals(withTools.indexOf("TOOLS") - 1, movedUp.indexOf("TOOLS"))
 
         val tooMany = DockCustomizationRules.toggleModule(movedUp, "NOTES", enabled = true)
         assertEquals(6, tooMany.size)

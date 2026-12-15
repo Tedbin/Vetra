@@ -23,7 +23,7 @@ class VetraM5WiringTest {
     fun resolveDockDestinationsDefaultsToFourTabsAndEnforcesThreeToFiveBounds() {
         val defaults = resolveDockDestinations(VetraSecurityPreferences.DEFAULT_DOCK_TAB_IDS)
         assertEquals(
-            listOf(VaultListKey, AuthenticatorKey, SecurityCenterKey, SettingsKey),
+            listOf(VaultListKey, AuthenticatorKey, WalletCardsKey, SettingsKey),
             defaults.map { it.route },
         )
 

@@ -7,9 +7,9 @@ import androidx.compose.ui.unit.dp
 
 val VetraShapes: Shapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(14.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
 
@@ -20,7 +20,7 @@ val VetraShapes: Shapes = Shapes(
 val VetraCapsuleShape: RoundedCornerShape = RoundedCornerShape(50)
 
 /**
- * Position of an item inside an M3E connected card group.
+ * Position of an item inside a connected card group.
  */
 enum class ConnectedCardPosition {
     Single,
@@ -40,15 +40,15 @@ enum class ConnectedCardPosition {
 }
 
 /**
- * Material 3 Expressive connected card shape:
- * - [ConnectedCardPosition.Single]: all corners [outerRadius] (`24.dp`)
+ * Connected card shape using tight 1Password 8 corner radii:
+ * - [ConnectedCardPosition.Single]: all corners [outerRadius] (`14.dp`)
  * - [ConnectedCardPosition.First]: top [outerRadius], bottom [innerRadius] (`4.dp`)
  * - [ConnectedCardPosition.Middle]: all corners [innerRadius]
  * - [ConnectedCardPosition.Last]: top [innerRadius], bottom [outerRadius]
  */
 fun connectedCardShape(
     position: ConnectedCardPosition,
-    outerRadius: Dp = 24.dp,
+    outerRadius: Dp = 14.dp,
     innerRadius: Dp = 4.dp,
 ): RoundedCornerShape = when (position) {
     ConnectedCardPosition.Single -> RoundedCornerShape(outerRadius)
@@ -70,7 +70,7 @@ fun connectedCardShape(
 fun connectedCardShape(
     index: Int,
     count: Int,
-    outerRadius: Dp = 24.dp,
+    outerRadius: Dp = 14.dp,
     innerRadius: Dp = 4.dp,
 ): RoundedCornerShape = connectedCardShape(
     position = ConnectedCardPosition.fromIndex(index = index, count = count),
@@ -82,4 +82,4 @@ fun connectedCardShape(
  * Backward-compatible segmented list item shape delegating to [connectedCardShape].
  */
 fun segmentedItemShape(index: Int, count: Int): RoundedCornerShape =
-    connectedCardShape(index = index, count = count, outerRadius = 24.dp, innerRadius = 4.dp)
+    connectedCardShape(index = index, count = count, outerRadius = 14.dp, innerRadius = 4.dp)

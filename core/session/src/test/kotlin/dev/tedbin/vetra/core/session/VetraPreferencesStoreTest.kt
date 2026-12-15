@@ -19,7 +19,7 @@ class VetraPreferencesStoreTest {
         assertEquals(VetraSecurityPreferences.DEFAULT_VAULT_GROUP_MODE, snapshot.vaultGroupMode)
         assertEquals(VetraSecurityPreferences.DEFAULT_VAULT_LIST_DENSITY, snapshot.vaultListDensity)
         assertEquals(VetraSecurityPreferences.DEFAULT_DOCK_TAB_IDS, snapshot.dockTabIds)
-        assertEquals(listOf("VAULT", "AUTHENTICATOR", "TOOLS", "SETTINGS"), snapshot.dockTabIds)
+        assertEquals(listOf("VAULT", "AUTHENTICATOR", "WALLET", "SETTINGS"), snapshot.dockTabIds)
         assertFalse(snapshot.solidHighContrastMode)
         assertFalse(snapshot.onboardingCompleted)
         assertEquals(VetraSecurityPreferences.DEFAULT_LAYOUT_PRESET, snapshot.layoutPreset)

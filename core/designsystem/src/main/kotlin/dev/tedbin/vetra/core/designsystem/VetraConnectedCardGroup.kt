@@ -37,14 +37,15 @@ data class VetraSurfaceTokens(
 )
 
 /**
- * Unified Material 3 Expressive (M3E) layout and surface tokens for connected card groups,
- * 16dp horizontal list margins, unified Dock bottom clearance, elevated modal sheets, and
- * borderless-by-default Light/Dark cards with OLED & high-contrast hairline borders.
+ * Unified layout and surface tokens for grouped/connected cards (`14.dp` outer radius, `0.dp`
+ * resting shadow elevation), 16dp horizontal list margins, unified Dock bottom clearance,
+ * elevated modal sheets, and borderless-by-default Light/Dark cards with OLED & high-contrast borders.
  */
 object VetraM3eTokens {
     val ListHorizontalPadding: Dp = 16.dp
     val ConnectedCardSpacing: Dp = 2.dp
-    val ConnectedCardOuterRadius: Dp = 24.dp
+    val CardCornerRadius: Dp = 14.dp
+    val ConnectedCardOuterRadius: Dp = 14.dp
     val ConnectedCardInnerRadius: Dp = 4.dp
     val SectionVerticalSpacing: Dp = 16.dp
     val CardContentPadding: Dp = 16.dp
@@ -75,9 +76,8 @@ object VetraM3eTokens {
     }
 
     /**
-     * Card fill color: crisp `surfaceContainerLowest` in Light mode (paired with subtle
-     * [listCardShadowElevation] for tonal separation without borders) and `surfaceContainerLow`
-     * in Dark/OLED modes.
+     * Card fill color: pure white (`surfaceContainerLowest`) in Light mode over the neutral
+     * `#F4F5F7` canvas, and `surfaceContainerLow` (`#1B1E26` Dark / `#12141A` OLED) in dark modes.
      */
     @Composable
     fun listCardContainerColor(): Color {
@@ -87,21 +87,15 @@ object VetraM3eTokens {
     }
 
     /**
-     * Subtle card elevation in Light mode (UI_DESIGN_SPEC §3.2) so borderless cards retain
-     * tactile depth against the canvas; `0.dp` in Dark, OLED pure-black, and solid high-contrast.
+     * Zero drop shadow (`0.dp`) across Light, Dark, and OLED modes so depth comes cleanly from
+     * neutral canvas vs. card surface contrast with zero seam ghosting.
      */
+    @Suppress("UNUSED_PARAMETER")
     @Composable
     fun listCardShadowElevation(
         oledPureBlack: Boolean = LocalVetraOledPureBlack.current || LocalVetraVisualPolicy.current.isOledPureBlack,
         solidHighContrast: Boolean = LocalVetraVisualPolicy.current.isSolidSurfaceForced,
-    ): Dp {
-        val isLightSurface = MaterialTheme.colorScheme.background.luminance() >= 0.5f
-        return if (isLightSurface && !oledPureBlack && !solidHighContrast) {
-            VetraCardElevationTokens.LightRestingShadowElevation
-        } else {
-            0.dp
-        }
-    }
+    ): Dp = 0.dp
 
     @Composable
     fun elevatedCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainer
@@ -113,8 +107,8 @@ object VetraM3eTokens {
     fun modalCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerHighest
 
     /**
-     * Default borderless card policy (UI_DESIGN_SPEC §3.1): returns a border ONLY when
-     * `oledPureBlack` or `solidHighContrastMode` / high-contrast is active via [LocalVetraVisualPolicy].
+     * Default borderless card policy: returns a border ONLY when `oledPureBlack` or
+     * `solidHighContrastMode` / high-contrast is active via [LocalVetraVisualPolicy].
      */
     @Composable
     fun cardBorderStroke(
@@ -149,7 +143,7 @@ object VetraM3eTokens {
 val VetraDockContentBottomPadding: Dp = VetraM3eTokens.DockContentBottomPadding
 
 /**
- * Reusable M3E group section header aligned with the connected-list margin grid.
+ * Reusable group section header aligned with the connected-list margin grid.
  */
 @Composable
 fun VetraConnectedGroupHeader(
@@ -177,8 +171,8 @@ fun VetraConnectedGroupHeader(
 }
 
 /**
- * M3E connected filled card group container with unified `16.dp` horizontal list margin,
- * optional expressive header, and tight `2.dp` vertical seams between child cards.
+ * Connected filled card group container with unified `16.dp` horizontal list margin,
+ * optional header, and tight `2.dp` vertical seams between child cards.
  */
 @Composable
 fun VetraConnectedCardGroup(
@@ -210,10 +204,9 @@ fun VetraConnectedCardGroup(
 }
 
 /**
- * Single M3E filled connected card with position-aware corners (`24.dp` outer / `4.dp` inner),
- * borderless-by-default surface layering (`surfaceContainerLowest` + subtle shadow in Light mode,
- * hairline border only on OLED pure black or high-contrast), and generous internal breathing room
- * (`16.dp` horizontal / `14.dp` vertical).
+ * Single filled connected card with position-aware corners (`14.dp` outer / `4.dp` inner),
+ * borderless-by-default flat surface layering (`0.dp` shadow elevation; `1.dp` border only on
+ * OLED pure black or high-contrast), and generous internal breathing room.
  */
 @Composable
 fun VetraConnectedCard(

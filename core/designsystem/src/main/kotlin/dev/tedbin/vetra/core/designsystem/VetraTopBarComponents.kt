@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -80,11 +79,13 @@ import dev.chrisbanes.haze.glass.hazeGlass
 private const val SEARCH_SPRING_DAMPING = 0.82f
 private const val SEARCH_SPRING_STIFFNESS = 360f
 private val SEARCH_SWIPE_THRESHOLD = 28.dp
+private val MINIMALIST_ACTION_SHAPE = RoundedCornerShape(12.dp)
 
 /**
- * Edge-to-Edge large-title immersive top bar with adaptive auto-sizing title (`headlineLarge`,
- * `28.sp` Bold), optional count badge, and a consolidated right-side floating action capsule
- * (`RoundedCornerShape(50)`, `surfaceContainerHigh`, `48.dp` height).
+ * Edge-to-Edge large-title minimalist top bar (1Password 8 aesthetic) with tight-tracked adaptive
+ * auto-sizing title (`headlineLarge`, `28.sp` Bold, `-0.5.sp` tracking), calm neutral count badge,
+ * and a flat, understated right-side action capsule (`RoundedCornerShape(12.dp)`,
+ * `surfaceContainerHigh`, `0.dp` shadow).
  *
  * Interaction contract (UI_DESIGN_SPEC §2.1):
  * - Content area height is at least [VetraTopBarTokens.ContentHeight] (`80.dp`, excluding status bar
@@ -182,9 +183,10 @@ fun VetraSearchableGlassTopBar(
         ) { expanded ->
             if (expanded) {
                 Surface(
-                    shape = VetraCapsuleShape,
+                    shape = MINIMALIST_ACTION_SHAPE,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     border = VetraM3eTokens.chromeBorderStroke(),
+                    shadowElevation = 0.dp,
                     tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -213,6 +215,7 @@ fun VetraSearchableGlassTopBar(
                             Icon(
                                 imageVector = VetraIcons.Back,
                                 contentDescription = clearSearchContentDescription,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(VetraIconSize.Action),
                             )
                         }
@@ -258,6 +261,7 @@ fun VetraSearchableGlassTopBar(
                                 Icon(
                                     imageVector = VetraIcons.Close,
                                     contentDescription = clearSearchContentDescription,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(VetraIconSize.Action),
                                 )
                             }
@@ -284,13 +288,18 @@ fun VetraSearchableGlassTopBar(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (badgeCount != null && badgeCount > 0) {
-                            VetraStatusPill(text = badgeCount.toString())
+                            VetraStatusPill(
+                                text = badgeCount.toString(),
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     Surface(
-                        shape = VetraCapsuleShape,
+                        shape = MINIMALIST_ACTION_SHAPE,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         border = VetraM3eTokens.chromeBorderStroke(),
+                        shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         modifier = Modifier
                             .heightIn(min = VetraTopBarTokens.ActionCapsuleHeight)
@@ -340,6 +349,7 @@ fun VetraSearchableGlassTopBar(
                                 Icon(
                                     imageVector = VetraIcons.Search,
                                     contentDescription = searchContentDescription,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(VetraIconSize.Action),
                                 )
                             }
@@ -356,6 +366,7 @@ fun VetraSearchableGlassTopBar(
                                         Icon(
                                             imageVector = VetraActionIcons.MoreVert,
                                             contentDescription = moreContentDescription,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(VetraIconSize.Action),
                                         )
                                     }
@@ -376,9 +387,9 @@ fun VetraSearchableGlassTopBar(
 }
 
 /**
- * Simple title-only immersive top bar for Security Center, Settings, and secondary pages.
+ * Simple title-only minimalist top bar for Security Center, Settings, and secondary pages.
  * Top-level pages (`navigationIcon == null`) use the generous [VetraTopBarTokens.ContentHeight]
- * (`80.dp`) large-title header with adaptive font sizing.
+ * (`80.dp`) large-title header with adaptive tight-tracked font sizing.
  */
 @Composable
 fun VetraSimpleGlassTopBar(
@@ -417,6 +428,8 @@ fun VetraSimpleGlassTopBar(
                 BasicText(
                     text = title,
                     style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.25).sp,
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
                     maxLines = 1,
@@ -444,6 +457,7 @@ fun VetraSimpleGlassTopBar(
                         Icon(
                             imageVector = VetraActionIcons.MoreVert,
                             contentDescription = moreContentDescription,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(VetraIconSize.Action),
                         )
                     }
@@ -467,6 +481,7 @@ private fun AdaptiveLargeHeaderTitle(
     val baseStyle = MaterialTheme.typography.headlineLarge.copy(
         fontSize = 28.sp,
         fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.5).sp,
         color = MaterialTheme.colorScheme.onSurface,
     )
     BasicText(
@@ -534,21 +549,16 @@ private fun VetraLargeTitleHeaderContainer(
             !scrolled -> Color.Transparent
             policy.isSolidSurfaceForced -> scheme.outline
             oledPureBlack -> LocalVetraExtendedColors.current.oledChromeBorder
-            else -> scheme.outlineVariant.copy(alpha = 0.65f)
+            else -> scheme.outlineVariant.copy(alpha = 0.45f)
         },
         animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = reducedMotion),
         label = "vetra_large_topbar_divider",
-    )
-    val elevation by animateDpAsState(
-        targetValue = if (scrolled && !effectiveGlass && !oledPureBlack && !policy.isSolidSurfaceForced) 2.dp else 0.dp,
-        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = reducedMotion),
-        label = "vetra_large_topbar_elevation",
     )
 
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = surfaceColor,
-        shadowElevation = elevation,
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp,
     ) {
         Column(
@@ -586,7 +596,7 @@ private fun VetraLargeTitleHeaderContainer(
                 content = content,
             )
             HorizontalDivider(
-                thickness = if (oledPureBlack) 0.5.dp else 0.75.dp,
+                thickness = 0.5.dp,
                 color = dividerColor,
             )
         }

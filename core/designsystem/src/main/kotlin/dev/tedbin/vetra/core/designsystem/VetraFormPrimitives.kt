@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * Lightweight grouped field row for detail and edit cards (inspired by Proton Pass / Keyguard):
+ * Lightweight grouped field row for detail and edit cards:
  * - Optional `20.dp` leading semantic icon.
  * - Optional full-row tap-to-copy with tactile confirm haptic feedback.
  * - Unfilled lightweight trailing [IconButton] with `>= 48.dp` touch target.
@@ -142,19 +141,19 @@ fun VetraGroupedFieldRow(
             }
         }
         if (showBottomDivider) {
-            HorizontalDivider(
-                modifier = Modifier.padding(start = if (leadingIcon != null) 48.dp else 16.dp),
-                thickness = 0.5.dp,
-                color = scheme.outlineVariant.copy(alpha = 0.45f),
+            VetraHairlineDivider(
+                startIndent = if (leadingIcon != null) 48.dp else 16.dp,
             )
         }
     }
 }
 
 /**
- * Borderless soft filter pill chip replacing harsh outlined Material filter chips.
- * Uses `surfaceContainerHigh` fill when unselected and `primaryContainer` fill when selected,
- * wrapped in a `>= 48.dp` height touch target.
+ * Unified flat tonal filter chip:
+ * - Unselected: calm neutral `surfaceContainerHigh` fill with `onSurfaceVariant` label.
+ * - Selected: crisp `primary` fill with `onPrimary` label (zero fluorescent container flood).
+ * - Borderless in Light & standard Dark; subtle `1.dp` border ONLY in OLED or high-contrast mode.
+ * - Wrapped in a `>= 48.dp` height touch target.
  */
 @Composable
 fun VetraFilterPill(
@@ -166,8 +165,14 @@ fun VetraFilterPill(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val containerColor = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh
-    val contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+    val visualPolicy = LocalVetraVisualPolicy.current
+    val containerColor = if (selected) scheme.primary else scheme.surfaceContainerHigh
+    val contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
+    val border = when {
+        visualPolicy.isSolidSurfaceForced -> visualPolicy.cardBorderStroke(scheme)
+        !selected && visualPolicy.isOledPureBlack -> visualPolicy.cardBorderStroke(scheme)
+        else -> null
+    }
 
     Box(
         modifier = modifier
@@ -180,8 +185,9 @@ fun VetraFilterPill(
             shape = CircleShape,
             color = containerColor,
             contentColor = contentColor,
-            border = null,
+            border = border,
             tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
