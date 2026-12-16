@@ -25,9 +25,7 @@ import dev.tedbin.vetra.core.navigation.SecurityCenterKey
 import dev.tedbin.vetra.core.navigation.SteamKey
 import dev.tedbin.vetra.core.navigation.VetraRoute
 import dev.tedbin.vetra.core.navigation.WalletCardsKey
-import dev.tedbin.vetra.core.session.BiometricCapability
 import dev.tedbin.vetra.core.session.HardwareKeystoreTier
-import dev.tedbin.vetra.core.session.PersistedRecentVault
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
 import dev.tedbin.vetra.core.vaultapi.VaultHandle
