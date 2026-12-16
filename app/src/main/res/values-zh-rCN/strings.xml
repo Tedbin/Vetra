@@ -12,6 +12,11 @@
     <string name="nav_tab_settings">设置</string>
     <string name="nav_action_lock">锁库</string>
     <string name="nav_action_add_entry">新建</string>
+    <string name="vault_fab_new_password">密码</string>
+    <string name="vault_fab_new_totp">验证器</string>
+    <string name="vault_fab_new_card">银行卡</string>
+    <string name="vault_fab_new_note">安全笔记</string>
+    <string name="vault_fab_new_identity">证件</string>
     <string name="nav_action_add_token">添加令牌</string>
     <string name="nav_action_resolve">处理</string>
     <string name="conflict_banner_default">云端与本地修改产生分歧</string>

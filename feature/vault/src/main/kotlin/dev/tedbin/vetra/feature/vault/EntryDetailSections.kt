@@ -1,5 +1,6 @@
 package dev.tedbin.vetra.feature.vault
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -34,8 +37,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.tedbin.vetra.core.designsystem.MonicaDetailGroupItem
-import dev.tedbin.vetra.core.designsystem.MonicaDetailSectionLayout
 import dev.tedbin.vetra.core.designsystem.MonicaM3eProgressIndicator
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraDialog
@@ -141,14 +142,15 @@ internal fun EntryDetailTotpCard(
     val safePeriod = otp.periodSec.coerceAtLeast(1)
     val elapsedProgress = (1f - (otp.remainingSec.toFloat() / safePeriod.toFloat())).coerceIn(0f, 1f)
 
-    MonicaDetailSectionLayout(
+    MonicaDetailFrostedInfoCard(
+        icon = VetraIcons.Authenticator,
         title = stringResource(R.string.detail_section_totp),
-        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
     ) {
-        MonicaDetailGroupItem(
-            index = 0,
-            count = 1,
-            onClick = if (!isScreenRecordingActive) ({ onCopyTotp(otp.code) }) else null,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !isScreenRecordingActive) { onCopyTotp(otp.code) },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -281,10 +283,10 @@ internal fun EntryDetailAttachmentsCard(
     onDeleteAttachment: (String) -> Unit,
 ) {
     if (detail.attachments.isEmpty() && isReadOnly) return
-    MonicaDetailSectionLayout(
+    MonicaDetailFrostedInfoCard(
+        icon = VetraExtraIcons.Attachment,
         title = "${stringResource(R.string.detail_section_attachments)} (${detail.attachments.size})",
-        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
-        trailing = if (!isReadOnly) {
+        trailingHeader = if (!isReadOnly) {
             {
                 TextButton(enabled = !isBusy, onClick = { onAddAttachment(detail.summary.uuid) }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.detail_add_attachment))
@@ -293,27 +295,27 @@ internal fun EntryDetailAttachmentsCard(
         } else null,
     ) {
         if (detail.attachments.isEmpty()) {
-            MonicaDetailGroupItem(index = 0, count = 1) {
-                Text(
-                    text = stringResource(R.string.detail_attachments_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            return@MonicaDetailSectionLayout
+            Text(
+                text = stringResource(R.string.detail_attachments_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@MonicaDetailFrostedInfoCard
         }
-        detail.attachments.forEachIndexed { index, att ->
-            MonicaDetailGroupItem(
-                index = index,
-                count = detail.attachments.size,
-                onClick = { onPreviewAttachment(detail.summary.uuid, att.name) },
+        detail.attachments.forEach { att ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.82f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPreviewAttachment(detail.summary.uuid, att.name) },
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(VetraExtraIcons.Attachment, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    Icon(VetraExtraIcons.Attachment, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(text = att.name, style = MaterialTheme.typography.bodyMedium)
                         Text(text = formatByteSize(att.sizeBytes), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

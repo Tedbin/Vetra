@@ -2,7 +2,7 @@ package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,8 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.MonicaDetailGroupItem
-import dev.tedbin.vetra.core.designsystem.MonicaDetailSectionLayout
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
@@ -112,10 +110,10 @@ internal fun EntryDetailCustomFieldsCard(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (partitioned.regularFields.isNotEmpty()) {
             var expanded by remember(detail.summary.uuid) { mutableStateOf(true) }
-            MonicaDetailSectionLayout(
+            MonicaDetailFrostedInfoCard(
+                icon = VetraActionIcons.Badge,
                 title = "${stringResource(R.string.detail_section_custom_fields)} (${partitioned.regularFields.size})",
-                modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
-                trailing = {
+                trailingHeader = {
                     IconButton(
                         onClick = { expanded = !expanded },
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
@@ -129,7 +127,7 @@ internal fun EntryDetailCustomFieldsCard(
                 },
             ) {
                 if (expanded) {
-                    CustomFieldRowsCard(
+                    CustomFieldRowsContent(
                         fields = partitioned.regularFields,
                         revealedProtectedFields = revealedProtectedFields,
                         isScreenRecordingActive = isScreenRecordingActive,
@@ -142,10 +140,10 @@ internal fun EntryDetailCustomFieldsCard(
 
         if (partitioned.technicalFields.isNotEmpty()) {
             var techExpanded by remember(detail.summary.uuid) { mutableStateOf(false) }
-            MonicaDetailSectionLayout(
+            MonicaDetailFrostedInfoCard(
+                icon = VetraActionIcons.Tune,
                 title = stringResource(R.string.detail_technical_fields_header, partitioned.technicalFields.size),
-                modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
-                trailing = {
+                trailingHeader = {
                     IconButton(
                         onClick = { techExpanded = !techExpanded },
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
@@ -159,7 +157,7 @@ internal fun EntryDetailCustomFieldsCard(
                 },
             ) {
                 if (techExpanded) {
-                    CustomFieldRowsCard(
+                    CustomFieldRowsContent(
                         fields = partitioned.technicalFields,
                         revealedProtectedFields = revealedProtectedFields,
                         isScreenRecordingActive = isScreenRecordingActive,
@@ -173,18 +171,14 @@ internal fun EntryDetailCustomFieldsCard(
 }
 
 @Composable
-private fun CustomFieldRowsCard(
+private fun CustomFieldRowsContent(
     fields: List<CustomFieldMeta>,
     revealedProtectedFields: Map<String, String>,
     isScreenRecordingActive: Boolean,
     onEvent: (EntryDetailEvent) -> Unit,
     onCopyWithFeedback: (label: String, secret: String) -> Unit,
 ) {
-    MonicaDetailGroupItem(
-        index = 0,
-        count = 1,
-        contentPadding = PaddingValues(vertical = 4.dp),
-    ) {
+    Column {
         fields.forEachIndexed { index, field ->
             val showDivider = index < fields.lastIndex
             if (field.isProtected) {

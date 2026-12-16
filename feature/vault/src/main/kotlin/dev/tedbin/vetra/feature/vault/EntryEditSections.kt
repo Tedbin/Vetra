@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +35,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
@@ -48,11 +51,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
-import dev.tedbin.vetra.core.designsystem.connectedCardShape
+import dev.tedbin.vetra.core.designsystem.monicaFrostedCardBorder
+import dev.tedbin.vetra.core.designsystem.monicaFrostedCardColors
 import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.VaultTemplateContract
 
@@ -74,20 +80,20 @@ internal fun EditorSectionLabel(
     )
 }
 
-internal fun editorFieldShape(index: Int, count: Int): RoundedCornerShape =
-    connectedCardShape(index = index, count = count, outerRadius = 24.dp, innerRadius = 4.dp)
+internal fun editorFieldShape(@Suppress("UNUSED_PARAMETER") index: Int, @Suppress("UNUSED_PARAMETER") count: Int): RoundedCornerShape =
+    RoundedCornerShape(14.dp)
 
 @Composable
 internal fun entryEditBorderlessFieldColors(): TextFieldColors {
     val scheme = MaterialTheme.colorScheme
     return OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = scheme.surfaceContainer,
-        unfocusedContainerColor = scheme.surfaceContainer,
+        focusedContainerColor = scheme.surfaceContainerLowest.copy(alpha = 0.85f),
+        unfocusedContainerColor = scheme.surfaceContainerLowest.copy(alpha = 0.65f),
         disabledContainerColor = scheme.surfaceContainerLow,
-        errorContainerColor = scheme.surfaceContainer,
+        errorContainerColor = scheme.surfaceContainerLowest.copy(alpha = 0.85f),
         focusedBorderColor = scheme.primary,
-        unfocusedBorderColor = Color.Transparent,
-        disabledBorderColor = Color.Transparent,
+        unfocusedBorderColor = scheme.outlineVariant.copy(alpha = 0.7f),
+        disabledBorderColor = scheme.outlineVariant.copy(alpha = 0.35f),
         errorBorderColor = scheme.error,
     )
 }
@@ -155,7 +161,7 @@ internal fun EntryEditLoginCredentialsFields(
 ) {
     val focusManager = LocalFocusManager.current
     val fieldColors = entryEditBorderlessFieldColors()
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
             value = username,
             onValueChange = onUsernameChange,
@@ -372,10 +378,53 @@ internal fun EntryEditNotesBlockFields(
                 },
                 enabled = enabled,
                 minLines = if (isSecureNote) 7 else 3,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
             )
         }
     }
+}
+
+@Composable
+internal fun MonicaEditSectionCard(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = monicaFrostedCardColors(),
+        border = monicaFrostedCardBorder(),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            content()
+        }
+    }
+}
+
+internal fun entryContentBlockIcon(block: EntryContentBlock): ImageVector = when (block) {
+    EntryContentBlock.CREDENTIALS -> VetraIcons.Key
+    EntryContentBlock.TOTP -> VetraIcons.Authenticator
+    EntryContentBlock.URLS -> VetraExtraIcons.Globe
+    EntryContentBlock.NOTES -> VetraActionIcons.Description
+    EntryContentBlock.CUSTOM_FIELDS -> VetraActionIcons.Badge
 }

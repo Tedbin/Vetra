@@ -64,16 +64,11 @@ class AuthenticatorSteamSyncTest {
         val unified = unifyAuthenticatorEntries(vaultEntries, p09SteamAccounts)
         val (totpCount, steamCount) = countAuthenticatorSegments(unified.entries, unified.steamEntryUuids)
 
-        // 100% parity with P09 listSteamAccounts()
-        assertEquals(p09SteamAccounts.size, steamCount)
+        // Steam Guard tokens are excluded from Authenticator (handled exclusively on Steam page)
+        assertEquals(0, steamCount)
         assertEquals(1, totpCount)
-        assertEquals(5, unified.entries.size)
-
-        val p08SteamFiltered = filterAuthenticatorEntries(unified.entries, unified.steamEntryUuids, "STEAM", "")
-        assertEquals(
-            p09SteamAccounts.map { it.entryUuid }.toSet(),
-            p08SteamFiltered.map { it.uuid }.toSet(),
-        )
+        assertEquals(listOf("github-totp"), unified.entries.map { it.uuid })
+        assertEquals(p09SteamAccounts.map { it.entryUuid }.toSet(), unified.steamEntryUuids)
 
         val p08TotpFiltered = filterAuthenticatorEntries(unified.entries, unified.steamEntryUuids, "TOTP", "")
         assertEquals(listOf("github-totp"), p08TotpFiltered.map { it.uuid })

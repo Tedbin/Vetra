@@ -173,8 +173,10 @@ pub(crate) fn is_monica_steam_entry(entry: &EntryRef<'_>) -> bool {
     }
     entry
         .attachments_named()
-        .any(|(name, _)| name.to_ascii_lowercase().ends_with(".mafile"))
+        .any(|(name, _)| name.trim().to_ascii_lowercase().ends_with(".mafile"))
 }
+
+const MAX_FALLBACK_MAFILE_BYTES: usize = 1024 * 1024;
 
 /// Extract a `SteamMaFile` from a Vetra or Monica Steam Guard entry.
 pub(crate) fn extract_steam_mafile_from_entry(entry: &EntryRef<'_>) -> Option<SteamMaFile> {
@@ -184,8 +186,26 @@ pub(crate) fn extract_steam_mafile_from_entry(entry: &EntryRef<'_>) -> Option<St
         return Some(ma);
     }
     for (name, att) in entry.attachments_named() {
-        if name.to_ascii_lowercase().ends_with(".mafile")
+        if name.trim().to_ascii_lowercase().ends_with(".mafile")
             && let Ok(ma) = parse_steam_mafile(att.data.get(), None, None)
+        {
+            return Some(ma);
+        }
+    }
+    // Fallback: inspect non-`.mafile` attachments (<= 1 MiB) when the entry is marked as a
+    // Monica Steam entry or has a small JSON-like attachment containing a valid maFile payload.
+    let marked_steam = is_monica_steam_entry(entry);
+    for (name, att) in entry.attachments_named() {
+        let trimmed_name = name.trim().to_ascii_lowercase();
+        if trimmed_name.ends_with(".mafile") {
+            continue;
+        }
+        let bytes = att.data.get();
+        if bytes.is_empty() || bytes.len() > MAX_FALLBACK_MAFILE_BYTES {
+            continue;
+        }
+        if (marked_steam || trimmed_name.contains("mafile") || trimmed_name.ends_with(".json"))
+            && let Ok(ma) = parse_steam_mafile(bytes, None, None)
         {
             return Some(ma);
         }
@@ -196,7 +216,7 @@ pub(crate) fn extract_steam_mafile_from_entry(entry: &EntryRef<'_>) -> Option<St
 pub(crate) fn find_steam_mafile_attachment_name(entry: &EntryRef<'_>) -> Option<String> {
     entry
         .attachments_named()
-        .find(|(name, _)| name.to_ascii_lowercase().ends_with(".mafile"))
+        .find(|(name, _)| name.trim().to_ascii_lowercase().ends_with(".mafile"))
         .map(|(name, _)| name.to_owned())
 }
 

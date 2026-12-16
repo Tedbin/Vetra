@@ -207,39 +207,49 @@ internal fun AttachmentsEditSection(
 ) {
     if (attachments.isEmpty() && onAddAttachment == null) return
     val scheme = MaterialTheme.colorScheme
-    Column(
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = monicaFrostedCardColors(),
+        border = monicaFrostedCardBorder(),
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            EditorSectionLabel(
-                text = "${stringResource(R.string.edit_attachments_section_title)} (${attachments.size})",
-            )
-            if (onAddAttachment != null) {
-                TextButton(
-                    enabled = enabled,
-                    onClick = onAddAttachment,
-                    modifier = Modifier.heightIn(min = 44.dp),
-                ) {
-                    Icon(VetraIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(stringResource(R.string.edit_attachments_add), modifier = Modifier.padding(start = 4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = VetraExtraIcons.Attachment,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = "${stringResource(R.string.edit_attachments_section_title)} (${attachments.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onAddAttachment != null) {
+                    TextButton(
+                        enabled = enabled,
+                        onClick = onAddAttachment,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(VetraIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(stringResource(R.string.edit_attachments_add), modifier = Modifier.padding(start = 4.dp))
+                    }
                 }
             }
-        }
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = monicaFrostedCardColors(),
-            border = monicaFrostedCardBorder(),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (attachments.isEmpty()) {
@@ -278,7 +288,7 @@ internal fun AttachmentsEditSection(
                                 IconButton(
                                     enabled = enabled,
                                     onClick = { onRemoveAttachment(att.name) },
-                                    modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp),
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                 ) {
                                     Icon(
                                         imageVector = VetraActionIcons.Delete,

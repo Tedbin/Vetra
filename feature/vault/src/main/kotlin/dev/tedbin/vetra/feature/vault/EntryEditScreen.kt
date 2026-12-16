@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,6 +52,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.designsystem.monicaFrostedCardBorder
+import dev.tedbin.vetra.core.designsystem.monicaFrostedCardColors
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.CustomIconMeta
@@ -328,7 +331,7 @@ fun EntryEditScreen(
         val selectIconDesc = stringResource(R.string.edit_select_icon)
         Column(
             modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             state.errorMessage?.let { err -> VaultBannerCard(err, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer) }
@@ -339,26 +342,32 @@ fun EntryEditScreen(
                 onToggleFavorite = { haptics.segmentTick(); isFavorite = !isFavorite },
                 templateSubtype = templateSubtype, onSelectTemplateSubtype = { templateSubtype = it },
             )
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                Box(Modifier.clip(RoundedCornerShape(16.dp)).clickable(enabled = !state.isSaving) { showIconPickerDialog = true }.semantics { contentDescription = selectIconDesc }) {
-                    VaultThreeTierEntryAvatar(
-                        title = title.ifBlank { "?" }, urls = urlsMultiline.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList(),
-                        iconKey = selectedIconKey, fallbackIcon = entryKindFallbackIcon(selectedKind), size = 48.dp, cornerRadius = 16.dp,
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = monicaFrostedCardColors(),
+                border = monicaFrostedCardBorder(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Box(Modifier.clip(RoundedCornerShape(16.dp)).clickable(enabled = !state.isSaving) { showIconPickerDialog = true }.semantics { contentDescription = selectIconDesc }) {
+                        VaultThreeTierEntryAvatar(
+                            title = title.ifBlank { "?" }, urls = urlsMultiline.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList(),
+                            iconKey = selectedIconKey, fallbackIcon = entryKindFallbackIcon(selectedKind), size = 56.dp, cornerRadius = 16.dp,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = title, onValueChange = { title = it }, label = { Text(stringResource(R.string.edit_title_label)) },
+                        leadingIcon = { Icon(Icons.Default.Label, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        isError = titleErrorText != null, supportingText = titleErrorText?.let { msg -> { Text(msg) } },
+                        singleLine = true, enabled = !state.isSaving, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                        shape = RoundedCornerShape(14.dp), colors = entryEditBorderlessFieldColors(), modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
                     )
                 }
-                OutlinedTextField(
-                    value = title, onValueChange = { title = it }, label = { Text(stringResource(R.string.edit_title_label)) },
-                    leadingIcon = { Icon(Icons.Default.Label, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                    isError = titleErrorText != null, supportingText = titleErrorText?.let { msg -> { Text(msg) } },
-                    singleLine = true, enabled = !state.isSaving, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                    shape = RoundedCornerShape(24.dp), colors = entryEditBorderlessFieldColors(), modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
-                )
             }
 
             visibleBlocks.forEach { block ->
-                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    EditorSectionLabel(stringResource(block.labelRes()))
+                MonicaEditSectionCard(icon = entryContentBlockIcon(block), title = stringResource(block.labelRes())) {
                     when (block) {
                         EntryContentBlock.CREDENTIALS -> when {
                             selectedKind == EntryKind.BankCard -> BankCardEditorSection(

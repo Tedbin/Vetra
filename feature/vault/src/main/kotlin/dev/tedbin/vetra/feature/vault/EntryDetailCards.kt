@@ -25,8 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.MonicaDetailGroupItem
-import dev.tedbin.vetra.core.designsystem.MonicaDetailSectionLayout
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
@@ -63,38 +61,23 @@ internal fun EntryDetailCredentialsGroup(
         }
     }
 
-    val totalCards = (if (hasUsername) 1 else 0) + 1
-    var cardIndex = 0
-
-    MonicaDetailSectionLayout(
+    MonicaDetailFrostedInfoCard(
+        icon = VetraIcons.Key,
         title = stringResource(R.string.detail_section_credentials),
-        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
     ) {
         if (hasUsername) {
-            MonicaDetailGroupItem(
-                index = cardIndex++,
-                count = totalCards,
-                contentPadding = PaddingValues(vertical = 4.dp),
-            ) {
-                VetraGroupedFieldRow(
-                    label = stringResource(R.string.detail_username),
-                    value = username,
-                    leadingIcon = VetraActionIcons.Badge,
-                    forceLtrValue = true,
-                    showBottomDivider = false,
-                    onRowClick = onCopyUsername,
-                    trailingActionIcon = VetraIcons.Copy,
-                    trailingActionContentDescription = stringResource(R.string.detail_copy),
-                    onTrailingActionClick = onCopyUsername,
-                )
-            }
+            VetraGroupedFieldRow(
+                label = stringResource(R.string.detail_username),
+                value = username,
+                leadingIcon = VetraActionIcons.Badge,
+                forceLtrValue = true,
+                showBottomDivider = true,
+                onRowClick = onCopyUsername,
+                trailingActionIcon = VetraIcons.Copy,
+                trailingActionContentDescription = stringResource(R.string.detail_copy),
+                onTrailingActionClick = onCopyUsername,
+            )
         }
-
-        MonicaDetailGroupItem(
-            index = cardIndex++,
-            count = totalCards,
-            contentPadding = PaddingValues(vertical = 4.dp),
-        ) {
             VetraGroupedFieldRow(
                 label = stringResource(R.string.detail_password),
                 value = "",
@@ -206,8 +189,6 @@ internal fun EntryDetailCredentialsGroup(
                     }
                 }
             }
-        }
-
     }
 }
 
@@ -248,29 +229,25 @@ internal fun EntryDetailNotesCard(
     onCopyNotes: (String) -> Unit,
 ) {
     if (notes.isBlank()) return
-    MonicaDetailSectionLayout(
+    MonicaDetailFrostedInfoCard(
+        icon = VetraActionIcons.Description,
         title = stringResource(R.string.detail_section_notes),
-        modifier = Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
-    ) {
-        MonicaDetailGroupItem(index = 0, count = 1) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top,
+        trailingHeader = {
+            IconButton(
+                onClick = { onCopyNotes(notes) },
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
             ) {
-                SelectionContainer(modifier = Modifier.weight(1f)) { Text(text = notes, style = MaterialTheme.typography.bodyMedium) }
-                IconButton(
-                    onClick = { onCopyNotes(notes) },
-                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = VetraIcons.Copy,
-                        contentDescription = stringResource(R.string.detail_copy),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                Icon(
+                    imageVector = VetraIcons.Copy,
+                    contentDescription = stringResource(R.string.detail_copy),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             }
+        },
+    ) {
+        SelectionContainer(modifier = Modifier.fillMaxWidth()) {
+            Text(text = notes, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

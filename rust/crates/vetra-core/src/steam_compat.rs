@@ -1,6 +1,6 @@
 use keepass::db::EntryRef;
 use vetra_crypto::steam::{
-    SteamMaSession, decode_steam_secret_bytes, parse_steam_uri_secret,
+    SteamMaFile, decode_steam_secret_bytes, parse_steam_uri_secret,
 };
 use vetra_crypto::totp::{
     OtpAlgorithm, OtpConfig, OtpKind, parse_keepass_entry_otp_fields, parse_otpauth_uri,
@@ -105,8 +105,7 @@ pub(crate) fn build_steam_metadata(entry: &EntryRef<'_>) -> Option<SteamGuardMet
         .or_else(|| {
             monica_ma
                 .as_ref()
-                .and_then(|m| m.session.as_ref())
-                .and_then(SteamMaSession::steam_id_string)
+                .and_then(SteamMaFile::steam_id_string)
         })
         .unwrap_or_default();
 

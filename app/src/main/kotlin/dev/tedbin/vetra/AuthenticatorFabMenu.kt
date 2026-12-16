@@ -28,9 +28,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
+import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassFab
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
+import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraMotionTokens
 import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
@@ -54,7 +56,6 @@ internal fun AuthenticatorExpandableFab(
     onToggle: () -> Unit,
     onScanQr: () -> Unit,
     onManualTotp: () -> Unit,
-    onImportSteam: () -> Unit,
 ) {
     val haptics = rememberVetraHaptics()
     val effectiveReducedMotion = reducedMotion || isVetraReducedMotionEnabled
@@ -111,14 +112,6 @@ internal fun AuthenticatorExpandableFab(
                         onClick = {
                             haptics.confirm()
                             onManualTotp()
-                        },
-                    )
-                    AuthFabMenuItem(
-                        label = stringResource(R.string.authenticator_fab_import_steam),
-                        icon = VetraIcons.Authenticator,
-                        onClick = {
-                            haptics.confirm()
-                            onImportSteam()
                         },
                     )
                 }
@@ -250,5 +243,96 @@ private fun AuthFabMenuItem(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/**
+ * Monica Pass `VaultV2FabMenu` expandable speed-dial FAB for the Password/Vault tab:
+ * Morphing `56.dp` `+` -> `Close` button with frosted glass pill actions (`Password`,
+ * `Authenticator`, `Bank Card`, `Secure Note`, `Identity`).
+ */
+@Composable
+internal fun VaultExpandableFab(
+    glassState: VetraGlassState,
+    expanded: Boolean,
+    reducedMotion: Boolean,
+    onToggle: () -> Unit,
+    onCreateKind: (EntryKind) -> Unit,
+) {
+    val haptics = rememberVetraHaptics()
+    val effectiveReducedMotion = reducedMotion || isVetraReducedMotionEnabled
+    BackHandler(enabled = expanded) {
+        haptics.segmentTick()
+        onToggle()
+    }
+    val enterAnim = fadeIn(
+        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = effectiveReducedMotion),
+    ) + expandVertically(
+        animationSpec = VetraMotionTokens.expressiveSpring(reducedMotion = effectiveReducedMotion),
+        expandFrom = Alignment.Bottom,
+    )
+    val exitAnim = fadeOut(
+        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = effectiveReducedMotion),
+    ) + shrinkVertically(
+        animationSpec = VetraMotionTokens.emphasizedDecelerate(reducedMotion = effectiveReducedMotion),
+        shrinkTowards = Alignment.Bottom,
+    )
+
+    Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = enterAnim,
+            exit = exitAnim,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AuthFabMenuItem(
+                    label = stringResource(R.string.vault_fab_new_password),
+                    icon = VetraIcons.Key,
+                    onClick = { haptics.confirm(); onCreateKind(EntryKind.Login) },
+                )
+                AuthFabMenuItem(
+                    label = stringResource(R.string.vault_fab_new_totp),
+                    icon = VetraIcons.Authenticator,
+                    onClick = { haptics.confirm(); onCreateKind(EntryKind.TotpOnly) },
+                )
+                AuthFabMenuItem(
+                    label = stringResource(R.string.vault_fab_new_card),
+                    icon = VetraActionIcons.CreditCard,
+                    onClick = { haptics.confirm(); onCreateKind(EntryKind.BankCard) },
+                )
+                AuthFabMenuItem(
+                    label = stringResource(R.string.vault_fab_new_note),
+                    icon = VetraActionIcons.Description,
+                    onClick = { haptics.confirm(); onCreateKind(EntryKind.SecureNote) },
+                )
+                AuthFabMenuItem(
+                    label = stringResource(R.string.vault_fab_new_identity),
+                    icon = VetraActionIcons.Badge,
+                    onClick = { haptics.confirm(); onCreateKind(EntryKind.IdentityDoc) },
+                )
+            }
+        }
+        val fabLabel = stringResource(R.string.nav_action_add_entry)
+        VetraGlassFab(
+            glassState = glassState,
+            onClick = {
+                haptics.segmentTick()
+                onToggle()
+            },
+            expanded = false,
+            icon = {
+                Icon(
+                    imageVector = if (expanded) VetraIcons.Close else VetraIcons.Add,
+                    contentDescription = fabLabel,
+                )
+            },
+            label = null,
+        )
     }
 }

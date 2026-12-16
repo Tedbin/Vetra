@@ -18,8 +18,8 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.Button
@@ -149,7 +149,7 @@ internal fun EntryEditSaveFab(
             defaultElevation = if (isSolidFallback) 6.dp else 0.dp,
             pressedElevation = if (isSolidFallback) 8.dp else 0.dp,
         ),
-        icon = { Icon(Icons.Default.Check, contentDescription = null) },
+        icon = { Icon(Icons.Default.Save, contentDescription = null) },
         text = { Text(stringResource(R.string.edit_save)) },
         modifier = modifier
             .navigationBarsPadding()

@@ -162,140 +162,72 @@ internal fun EntryDetailLightweightHeroCard(
 @Composable
 internal fun EntryDetailMetadataFooter(
     detail: EntryDetail,
-    groupName: String,
+    @Suppress("UNUSED_PARAMETER") groupName: String,
     onCopyUuid: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val kindLabel = stringResource(entryKindLabelRes(detail.summary.kind))
-    val updatedText = remember(detail.summary.updatedAtEpochSec) {
-        detail.summary.updatedAtEpochSec.takeIf { it > 0L }?.let(::formatEpochTimestamp)
-    }
-    val createdText = remember(detail.createdAtEpochSec) {
-        detail.createdAtEpochSec.takeIf { it > 0L }?.let(::formatEpochTimestamp)
-    }
 
-    MonicaDetailSectionLayout(
+    MonicaDetailFrostedInfoCard(
+        icon = VetraExtraIcons.Tag,
         title = stringResource(R.string.edit_section_organization),
-        modifier = modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding),
+        modifier = modifier,
+        trailingHeader = {
+            VetraStatusPill(
+                text = kindLabel,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        },
     ) {
-        MonicaDetailGroupItem(index = 0, count = 1) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = VetraIcons.Folder,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+        if (detail.summary.tags.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                detail.summary.tags.forEach { tag ->
+                    VetraStatusPill(
+                        text = "#$tag",
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = VetraIcons.Key,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            VetraForceLtr {
+                SelectionContainer(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "$groupName · $kindLabel",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = detail.summary.uuid,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
                     )
                 }
-
-                if (detail.summary.expires && detail.summary.expiryTimeEpochSec != null) {
-                    VetraStatusPill(
-                        text = stringResource(
-                            R.string.detail_expires_on,
-                            formatEpochTimestamp(detail.summary.expiryTimeEpochSec!!),
-                        ),
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                }
-
-                if (detail.summary.tags.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Icon(
-                            imageVector = VetraExtraIcons.Tag,
-                            contentDescription = stringResource(R.string.detail_tags),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 2.dp).size(18.dp),
-                        )
-                        FlowRow(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            detail.summary.tags.forEach { tag ->
-                                VetraStatusPill(
-                                    text = "#$tag",
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (updatedText != null || createdText != null) {
-                    val timestampSummary = listOfNotNull(updatedText, createdText).distinct().joinToString("  ·  ")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = VetraExtraIcons.History,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = timestampSummary,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = VetraIcons.Key,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    VetraForceLtr {
-                        SelectionContainer(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = detail.summary.uuid,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { onCopyUuid(detail.summary.uuid) },
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = VetraIcons.Copy,
-                            contentDescription = stringResource(R.string.detail_copy),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
+            }
+            IconButton(
+                onClick = { onCopyUuid(detail.summary.uuid) },
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Icon(
+                    imageVector = VetraIcons.Copy,
+                    contentDescription = stringResource(R.string.detail_copy),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }

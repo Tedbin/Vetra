@@ -100,7 +100,6 @@ internal fun AuthenticatorTotpPane(
     val copiedMsg = stringResource(R.string.authenticator_copied)
     val copiedNextMsg = stringResource(R.string.authenticator_copied_next_code)
 
-    var filter by rememberSaveable { mutableStateOf("ALL") }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
     var isImportingQr by remember { mutableStateOf(false) }
@@ -228,10 +227,9 @@ internal fun AuthenticatorTotpPane(
         }
     }
 
-    val (totpCount, steamCount) = remember(entries, steamEntryUuids) { countAuthenticatorSegments(entries, steamEntryUuids) }
     val normalizedQuery = searchQuery.trim()
-    val filteredEntries = remember(entries, steamEntryUuids, filter, normalizedQuery) {
-        filterAuthenticatorEntries(entries, steamEntryUuids, filter, normalizedQuery)
+    val filteredEntries = remember(entries, steamEntryUuids, normalizedQuery) {
+        filterAuthenticatorEntries(entries, steamEntryUuids, "TOTP", normalizedQuery)
     }
 
     val totpListState = rememberLazyListState()
@@ -277,7 +275,6 @@ internal fun AuthenticatorTotpPane(
                         item(key = "totp_grid_header", span = { GridItemSpan(maxLineSpan) }) {
                             Column(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.authenticator_screen_recording_banner))
-                                AuthenticatorFilterRow(filter, entries.size, totpCount, steamCount) { filter = it }
                             }
                         }
                     },
@@ -293,14 +290,13 @@ internal fun AuthenticatorTotpPane(
                     item(key = "totp_list_header") {
                         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.authenticator_screen_recording_banner))
-                            AuthenticatorFilterRow(filter, entries.size, totpCount, steamCount) { filter = it }
                         }
                     }
                 if (filteredEntries.isEmpty()) {
                     item(key = "totp_empty_state") {
                         AuthenticatorEmptyStateCard(
-                            isSearchActive = normalizedQuery.isNotEmpty(), isSteamFilter = filter == "STEAM",
-                            onActionClick = { if (filter == "STEAM") onOpenSteamGuard() else { qrStatus = null; qrError = null; showQrSheet = true } },
+                            isSearchActive = normalizedQuery.isNotEmpty(), isSteamFilter = false,
+                            onActionClick = { qrStatus = null; qrError = null; showQrSheet = true },
                         )
                     }
                 } else {
@@ -351,11 +347,6 @@ internal fun AuthenticatorTotpPane(
             moreContentDescription = stringResource(R.string.common_more), scrolled = isScrolled,
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { measuredTopBarHeightPx = it.height },
             actions = {
-                if (steamCount > 0) {
-                    IconButton(onClick = { haptics.segmentTick(); onOpenSteamGuard() }) {
-                        Icon(VetraExtraIcons.SteamDock, stringResource(R.string.authenticator_open_steam_guard), modifier = Modifier.size(20.dp))
-                    }
-                }
                 IconButton(onClick = { haptics.segmentTick(); qrStatus = null; qrError = null; showQrSheet = true }) {
                     Icon(VetraIcons.QrCode, stringResource(R.string.authenticator_import_qr), modifier = Modifier.size(20.dp))
                 }
@@ -365,11 +356,6 @@ internal fun AuthenticatorTotpPane(
                     text = { Text(stringResource(if (twoColumn) R.string.authenticator_layout_list else R.string.authenticator_layout_tiles)) },
                     leadingIcon = { Icon(if (twoColumn) VetraExtraIcons.Sort else VetraActionIcons.Badge, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     onClick = { haptics.segmentTick(); onToggleTwoColumn(!twoColumn); dismiss() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.authenticator_open_steam_guard)) },
-                    leadingIcon = { Icon(VetraExtraIcons.SteamDock, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    onClick = { haptics.segmentTick(); dismiss(); onOpenSteamGuard() },
                 )
             },
         )

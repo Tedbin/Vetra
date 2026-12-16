@@ -43,8 +43,8 @@ import dev.tedbin.vetra.core.designsystem.monicaFrostedCardBorder
 import dev.tedbin.vetra.core.designsystem.monicaFrostedCardColors
 import dev.tedbin.vetra.core.model.EntryDetail
 
-private val MONICA_INFO_CARD_SHAPE = RoundedCornerShape(12.dp)
-private val MONICA_INNER_ROW_SHAPE = RoundedCornerShape(12.dp)
+private val MONICA_INFO_CARD_SHAPE = RoundedCornerShape(24.dp)
+private val MONICA_INNER_ROW_SHAPE = RoundedCornerShape(14.dp)
 
 @Composable
 internal fun MonicaDetailFrostedInfoCard(
@@ -67,7 +67,7 @@ internal fun MonicaDetailFrostedInfoCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(

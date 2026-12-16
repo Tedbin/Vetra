@@ -25,7 +25,12 @@ import dev.tedbin.vetra.core.navigation.SecurityCenterKey
 import dev.tedbin.vetra.core.navigation.SteamKey
 import dev.tedbin.vetra.core.navigation.VetraRoute
 import dev.tedbin.vetra.core.navigation.WalletCardsKey
+import dev.tedbin.vetra.core.session.BiometricCapability
+import dev.tedbin.vetra.core.session.HardwareKeystoreTier
+import dev.tedbin.vetra.core.session.PersistedRecentVault
 import dev.tedbin.vetra.core.session.SanitizedDiagnosticLog
+import dev.tedbin.vetra.core.session.VetraSecurityPreferences
+import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import dev.tedbin.vetra.feature.dedup.DedupEvent
 import dev.tedbin.vetra.feature.dedup.DedupPresenter
 import dev.tedbin.vetra.feature.dedup.DedupScreen
@@ -40,6 +45,31 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
+internal data class VetraNavLiveState(
+    val unlockedHandle: VaultHandle?,
+    val prefs: VetraSecurityPreferences,
+    val isScreenRecordingActive: Boolean,
+    val selectedKeyfileName: String?,
+    val pendingEncryptedMaFileName: String?,
+    val steamReloadNonce: Int,
+    val attachmentReloadNonce: Int,
+    val hasBiometricSlot: Boolean,
+    val biometricCapability: BiometricCapability,
+    val hardwareTier: HardwareKeystoreTier,
+    val biometricInvalidated: Boolean = false,
+    val keyfileNeedsReselect: Boolean = false,
+    val settingsStatusMessage: String?,
+    val settingsErrorMessage: String?,
+    val settingsFeedbackNonce: Int,
+    val isUnlocking: Boolean,
+    val unlockError: String?,
+    val twoPaneSelectedEntryUuid: String?,
+    val recentVaults: List<PersistedRecentVault> = emptyList(),
+    val switchingVaultTargetName: String? = null,
+    val authShowPasskeys: Boolean = false,
+    val authQrTriggerNonce: Int = 0,
+)
+
 /**
  * Navigation 3 entries for Authenticator, Generator, Security Center, Wallet Cards, Secure Notes,
  * Passkey Manager, Steam Guard, Dedup, and delegated Settings / WAL Recovery routes.
@@ -51,8 +81,6 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
     glassState: VetraGlassState,
     scope: CoroutineScope,
     diagnosticLog: SanitizedDiagnosticLog,
-    authShowPasskeys: Boolean = false,
-    authQrTriggerNonce: Int = 0,
     onConsumeAuthQrTrigger: () -> Unit = {},
     onPasskeyDetailVisibilityChanged: (Boolean) -> Unit = {},
     persistMutation: suspend () -> Unit,
@@ -93,13 +121,13 @@ internal fun EntryProviderScope<VetraRoute>.registerVetraToolsAndSettingsRoutes(
                 controller = controller,
                 handle = handle,
                 glassState = glassState,
-                showPasskeys = authShowPasskeys,
+                showPasskeys = live.authShowPasskeys,
                 unifiedProgressBar = live.prefs.authenticatorUnifiedProgressBar,
                 twoColumn = live.prefs.authenticatorTwoColumn,
                 onToggleTwoColumn = m5Callbacks.onAuthenticatorTwoColumnChanged,
                 liveNotificationEnabled = live.prefs.authenticatorLiveNotificationEnabled,
                 onLiveNotificationEnabledChanged = m5Callbacks.onAuthenticatorLiveNotificationChanged,
-                externalQrTriggerNonce = authQrTriggerNonce,
+                externalQrTriggerNonce = live.authQrTriggerNonce,
                 onConsumeQrTrigger = onConsumeAuthQrTrigger,
                 isScreenRecordingActive = live.isScreenRecordingActive,
                 persistMutation = persistMutation,

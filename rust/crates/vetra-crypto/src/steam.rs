@@ -38,11 +38,22 @@ pub struct SteamMaSession {
 
 impl SteamMaSession {
     pub fn steam_id_string(&self) -> Option<String> {
-        match &self.steam_id {
-            Some(serde_json::Value::String(s)) if !s.trim().is_empty() => Some(s.clone()),
-            Some(serde_json::Value::Number(n)) => Some(n.to_string()),
-            _ => None,
+        if let Some(id) = json_value_to_non_empty_string(self.steam_id.as_ref()) {
+            return Some(id);
         }
+        for key in ["steamid", "steam_id", "SteamId", "steamID", "steam64", "steam_id64", "steamID64", "SteamID64"] {
+            if let Some(id) = json_value_to_non_empty_string(self.extra.get(key)) {
+                return Some(id);
+            }
+        }
+        for key in ["SteamLoginSecure", "steamLoginSecure", "steam_login_secure"] {
+            if let Some(raw) = json_value_to_non_empty_string(self.extra.get(key))
+                && let Some(id) = extract_steam_id_from_login_secure(&raw)
+            {
+                return Some(id);
+            }
+        }
+        None
     }
 }
 
@@ -83,6 +94,154 @@ impl Drop for SteamMaSession {
         if let Some(ref mut v) = self.refresh_token { v.zeroize(); }
         if let Some(ref mut v) = self.session_id { v.zeroize(); }
     }
+}
+
+impl SteamMaFile {
+    /// Resolves SteamID64 from `Session` or top-level alias keys (`steamid`, `SteamID`, etc.).
+    pub fn steam_id_string(&self) -> Option<String> {
+        if let Some(id) = self.session.as_ref().and_then(SteamMaSession::steam_id_string) {
+            return Some(id);
+        }
+        for key in ["steamid", "steam_id", "SteamID", "SteamId", "steamID", "steam64", "steam_id64", "steamID64", "SteamID64"] {
+            if let Some(id) = json_value_to_non_empty_string(self.extra.get(key)) {
+                return Some(id);
+            }
+        }
+        for key in ["SteamLoginSecure", "steamLoginSecure", "steam_login_secure"] {
+            if let Some(raw) = json_value_to_non_empty_string(self.extra.get(key))
+                && let Some(id) = extract_steam_id_from_login_secure(&raw)
+            {
+                return Some(id);
+            }
+        }
+        None
+    }
+}
+
+fn json_value_to_non_empty_string(val: Option<&serde_json::Value>) -> Option<String> {
+    match val {
+        Some(serde_json::Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() { None } else { Some(trimmed.to_owned()) }
+        }
+        Some(serde_json::Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn extract_steam_id_from_login_secure(raw: &str) -> Option<String> {
+    let decoded = percent_decode_ascii(raw.trim());
+    let prefix = decoded.split("||").next()?.trim();
+    if prefix.len() >= 15 && prefix.chars().all(|c| c.is_ascii_digit()) {
+        Some(prefix.to_owned())
+    } else {
+        None
+    }
+}
+
+fn strip_utf8_bom_and_trim(raw: &str) -> &str {
+    raw.trim_start_matches('\u{feff}').trim()
+}
+
+fn remove_ci_string(map: &mut serde_json::Map<String, serde_json::Value>, keys: &[&str]) -> String {
+    for &key in keys {
+        if let Some(val) = map.remove(key) {
+            if let Some(s) = json_value_to_non_empty_string(Some(&val)) {
+                return s;
+            }
+        }
+    }
+    String::new()
+}
+
+fn parse_session_object(obj: serde_json::Map<String, serde_json::Value>) -> SteamMaSession {
+    let mut extra = obj;
+    let steam_id = ["SteamID", "steamid", "steam_id", "SteamId", "steamID"]
+        .iter()
+        .find_map(|k| extra.remove(*k))
+        .filter(|v| !v.is_null());
+    let access_token = ["AccessToken", "access_token", "accessToken"]
+        .iter()
+        .find_map(|k| extra.remove(*k).and_then(|v| json_value_to_non_empty_string(Some(&v))));
+    let refresh_token = ["RefreshToken", "refresh_token", "refreshToken"]
+        .iter()
+        .find_map(|k| extra.remove(*k).and_then(|v| json_value_to_non_empty_string(Some(&v))));
+    let session_id = ["SessionID", "session_id", "sessionId", "SessionId"]
+        .iter()
+        .find_map(|k| extra.remove(*k).and_then(|v| json_value_to_non_empty_string(Some(&v))));
+    SteamMaSession {
+        steam_id,
+        access_token,
+        refresh_token,
+        session_id,
+        extra,
+    }
+}
+
+/// Resilient JSON parser for plaintext SDA/SteamTools/Monica `.maFile` objects.
+/// Tolerates explicit `null` values, UTF-8 BOM, camelCase/snake_case/PascalCase aliases,
+/// lowercase `session`, string/integer `status` & `fully_enrolled`, and `uri`-embedded secrets.
+fn parse_plaintext_mafile_json(trimmed: &str) -> Option<SteamMaFile> {
+    let value: serde_json::Value = serde_json::from_str(trimmed).ok()?;
+    let serde_json::Value::Object(mut map) = value else {
+        return None;
+    };
+
+    let mut shared_secret = remove_ci_string(&mut map, &["shared_secret", "sharedSecret", "SharedSecret"]);
+    let serial_number = remove_ci_string(&mut map, &["serial_number", "serialNumber", "SerialNumber"]);
+    let revocation_code = remove_ci_string(&mut map, &["revocation_code", "revocationCode", "RevocationCode"]);
+    let uri = remove_ci_string(&mut map, &["uri", "URI", "otp_uri", "otpUri"]);
+    let server_time = map.remove("server_time").or_else(|| map.remove("serverTime")).filter(|v| !v.is_null());
+    let account_name = remove_ci_string(&mut map, &["account_name", "accountName", "AccountName", "username", "name"]);
+    let token_gid = remove_ci_string(&mut map, &["token_gid", "tokenGid", "TokenGID"]);
+    let identity_secret = remove_ci_string(&mut map, &["identity_secret", "identitySecret", "IdentitySecret"]);
+    let secret_1 = remove_ci_string(&mut map, &["secret_1", "secret1", "Secret1"]);
+    let device_id = remove_ci_string(&mut map, &["device_id", "deviceId", "DeviceID", "DeviceId"]);
+
+    let status = match map.remove("status").or_else(|| map.remove("Status")) {
+        Some(serde_json::Value::Number(n)) => n.as_i64().unwrap_or(0),
+        Some(serde_json::Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
+        _ => 0,
+    };
+    let fully_enrolled = match map.remove("fully_enrolled").or_else(|| map.remove("fullyEnrolled")) {
+        Some(serde_json::Value::Bool(b)) => b,
+        Some(serde_json::Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
+        Some(serde_json::Value::String(s)) => {
+            let low = s.trim().to_ascii_lowercase();
+            low == "true" || low == "1"
+        }
+        _ => false,
+    };
+    let session = match map.remove("Session").or_else(|| map.remove("session")) {
+        Some(serde_json::Value::Object(sess_map)) => Some(parse_session_object(sess_map)),
+        _ => None,
+    };
+
+    if shared_secret.trim().is_empty() && !uri.trim().is_empty() {
+        if let Some(raw_bytes) = parse_steam_uri_secret(&uri) {
+            shared_secret = BASE64_STD.encode(raw_bytes.as_slice());
+        }
+    }
+    if shared_secret.trim().is_empty() {
+        return None;
+    }
+
+    Some(SteamMaFile {
+        shared_secret,
+        serial_number,
+        revocation_code,
+        uri,
+        server_time,
+        account_name,
+        token_gid,
+        identity_secret,
+        secret_1,
+        status,
+        device_id,
+        fully_enrolled,
+        session,
+        extra: map,
+    })
 }
 
 impl Drop for SteamMaFile {
@@ -131,14 +290,12 @@ pub fn is_encrypted_mafile_payload(payload: &[u8]) -> bool {
     let Ok(raw_str) = std::str::from_utf8(payload) else {
         return false;
     };
-    let trimmed = raw_str.trim();
+    let trimmed = strip_utf8_bom_and_trim(raw_str);
     if trimmed.is_empty() {
         return false;
     }
     if trimmed.starts_with('{') {
-        if let Ok(plain) = serde_json::from_str::<SteamMaFile>(trimmed)
-            && !plain.shared_secret.trim().is_empty()
-        {
+        if parse_plaintext_mafile_json(trimmed).is_some() {
             return false;
         }
         return serde_json::from_str::<MonicaEncryptedMaFileEnvelope>(trimmed)
@@ -159,19 +316,17 @@ pub fn parse_steam_mafile(
     passphrase_utf8: Option<&[u8]>,
     sda_manifest_json_utf8: Option<&[u8]>,
 ) -> Result<SteamMaFile, CryptoError> {
-    let trimmed = std::str::from_utf8(payload_utf8)
-        .map_err(|_| CryptoError::InvalidMaFile("payload is not valid UTF-8".to_owned()))?
-        .trim();
+    let raw_str = std::str::from_utf8(payload_utf8)
+        .map_err(|_| CryptoError::InvalidMaFile("payload is not valid UTF-8".to_owned()))?;
+    let trimmed = strip_utf8_bom_and_trim(raw_str);
 
     if trimmed.is_empty() {
         return Err(CryptoError::InvalidMaFile("empty maFile payload".to_owned()));
     }
 
-    // Format 1: Plaintext SDA JSON
+    // Format 1: Plaintext SDA / SteamTools / Monica JSON
     if trimmed.starts_with('{') {
-        if let Ok(mut plain) = serde_json::from_str::<SteamMaFile>(trimmed)
-            && !plain.shared_secret.trim().is_empty()
-        {
+        if let Some(mut plain) = parse_plaintext_mafile_json(trimmed) {
             validate_mafile(&mut plain)?;
             return Ok(plain);
         }
@@ -190,8 +345,9 @@ pub fn parse_steam_mafile(
             let plain_str = std::str::from_utf8(&plaintext).map_err(|_| {
                 CryptoError::InvalidMaFile("decrypted Monica maFile is not valid UTF-8".to_owned())
             })?;
-            let mut parsed: SteamMaFile = serde_json::from_str(plain_str).map_err(|e| {
-                CryptoError::InvalidMaFile(format!("invalid decrypted Monica maFile JSON: {e}"))
+            let plain_trimmed = strip_utf8_bom_and_trim(plain_str);
+            let mut parsed = parse_plaintext_mafile_json(plain_trimmed).ok_or_else(|| {
+                CryptoError::InvalidMaFile("invalid decrypted Monica maFile JSON".to_owned())
             })?;
             validate_mafile(&mut parsed)?;
             return Ok(parsed);
@@ -243,7 +399,7 @@ pub fn parse_steam_mafile(
         };
         if let Ok(plain) = dec.decrypt_padded::<Pkcs7>(&mut buf)
             && let Ok(plain_str) = std::str::from_utf8(plain)
-            && let Ok(mut parsed) = serde_json::from_str::<SteamMaFile>(plain_str)
+            && let Some(mut parsed) = parse_plaintext_mafile_json(strip_utf8_bom_and_trim(plain_str))
             && validate_mafile(&mut parsed).is_ok()
         {
             return Ok(parsed);
@@ -669,5 +825,46 @@ mod tests {
         )
         .unwrap_or_else(|| panic!("expected Some for otpauth encoder=steam"));
         assert_eq!(otpauth_pct.as_slice(), expected_bytes.as_slice());
+    }
+
+    #[test]
+    fn parses_real_world_mafile_with_nulls_bom_lowercase_session_and_top_level_steamid() {
+        let bom_null_json = "\u{feff}{\
+            \"shared_secret\": \"MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=\",\
+            \"serial_number\": null,\
+            \"revocation_code\": null,\
+            \"uri\": null,\
+            \"server_time\": null,\
+            \"account_name\": \"gaben\",\
+            \"token_gid\": null,\
+            \"identity_secret\": null,\
+            \"secret_1\": null,\
+            \"status\": null,\
+            \"device_id\": null,\
+            \"fully_enrolled\": null,\
+            \"steamid\": 76561197960287930,\
+            \"session\": null\
+        }";
+        assert!(!is_encrypted_mafile_payload(bom_null_json.as_bytes()));
+        let parsed = parse_steam_mafile(bom_null_json.as_bytes(), None, None)
+            .unwrap_or_else(|e| panic!("BOM+null maFile should parse: {e}"));
+        assert_eq!(parsed.account_name, "gaben");
+        assert_eq!(parsed.steam_id_string().as_deref(), Some("76561197960287930"));
+
+        let camel_json = br#"{
+            "sharedSecret": "MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=",
+            "accountName": "camel_user",
+            "deviceId": "android:abc",
+            "status": "1",
+            "fullyEnrolled": 1,
+            "session": { "steamLoginSecure": "76561198000000123%7C%7Csecret_tok" }
+        }"#;
+        let parsed_camel = parse_steam_mafile(camel_json, None, None)
+            .unwrap_or_else(|e| panic!("camelCase maFile should parse: {e}"));
+        assert_eq!(parsed_camel.account_name, "camel_user");
+        assert_eq!(parsed_camel.device_id, "android:abc");
+        assert_eq!(parsed_camel.status, 1);
+        assert!(parsed_camel.fully_enrolled);
+        assert_eq!(parsed_camel.steam_id_string().as_deref(), Some("76561198000000123"));
     }
 }

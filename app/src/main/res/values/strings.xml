@@ -12,6 +12,11 @@
     <string name="nav_tab_settings">Settings</string>
     <string name="nav_action_lock">Lock</string>
     <string name="nav_action_add_entry">New</string>
+    <string name="vault_fab_new_password">Password</string>
+    <string name="vault_fab_new_totp">Authenticator</string>
+    <string name="vault_fab_new_card">Bank Card</string>
+    <string name="vault_fab_new_note">Secure Note</string>
+    <string name="vault_fab_new_identity">Identity</string>
     <string name="nav_action_add_token">Add Token</string>
     <string name="nav_action_resolve">Resolve</string>
     <string name="conflict_banner_default">Cloud &amp; local edits diverged</string>

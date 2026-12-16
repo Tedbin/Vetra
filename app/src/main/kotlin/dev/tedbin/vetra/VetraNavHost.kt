@@ -35,12 +35,12 @@ import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.CsvImportFormat
+import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.KdfPreset
 import dev.tedbin.vetra.core.navigation.AuthenticatorKey
 import dev.tedbin.vetra.core.navigation.EntryDetailKey
 import dev.tedbin.vetra.core.navigation.EntryEditKey
 import dev.tedbin.vetra.core.navigation.OnboardingKey
-import dev.tedbin.vetra.core.navigation.SteamKey
 import dev.tedbin.vetra.core.navigation.UnlockKey
 import dev.tedbin.vetra.core.navigation.VaultListKey
 import dev.tedbin.vetra.core.navigation.VetraOverlayHost
@@ -55,29 +55,6 @@ import dev.tedbin.vetra.core.vaultapi.VaultHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.statusBarsPadding
-
-internal data class VetraNavLiveState(
-    val unlockedHandle: VaultHandle?,
-    val prefs: VetraSecurityPreferences,
-    val isScreenRecordingActive: Boolean,
-    val selectedKeyfileName: String?,
-    val pendingEncryptedMaFileName: String?,
-    val steamReloadNonce: Int,
-    val attachmentReloadNonce: Int,
-    val hasBiometricSlot: Boolean,
-    val biometricCapability: BiometricCapability,
-    val hardwareTier: HardwareKeystoreTier,
-    val biometricInvalidated: Boolean = false,
-    val keyfileNeedsReselect: Boolean = false,
-    val settingsStatusMessage: String?,
-    val settingsErrorMessage: String?,
-    val settingsFeedbackNonce: Int,
-    val isUnlocking: Boolean,
-    val unlockError: String?,
-    val twoPaneSelectedEntryUuid: String?,
-    val recentVaults: List<PersistedRecentVault> = emptyList(),
-    val switchingVaultTargetName: String? = null,
-)
 
 /**
  * Navigation 3 host wiring customizable M5 Dock / NavigationRail, SharedTransitionLayout,
@@ -154,6 +131,7 @@ fun VetraNavHost(
     val scope = rememberCoroutineScope()
     var twoPaneSelectedEntryUuid by remember { mutableStateOf<String?>(null) }
     var vaultFabExpanded by remember { mutableStateOf(true) }
+    var vaultFabMenuExpanded by remember { mutableStateOf(false) }
     var lastTransitionWasTabSwitch by remember { mutableStateOf(false) }
     var authFabMenuExpanded by remember { mutableStateOf(false) }
     var authShowPasskeys by rememberSaveable { mutableStateOf(false) }
@@ -175,7 +153,7 @@ fun VetraNavHost(
             clearVetraAvatarCache()
             AuthenticatorLiveNotificationController.dismiss(context)
             twoPaneSelectedEntryUuid = null
-            authFabMenuExpanded = false; authShowPasskeys = false; isPasskeyDetailOpen = false
+            vaultFabMenuExpanded = false; authFabMenuExpanded = false; authShowPasskeys = false; isPasskeyDetailOpen = false
         } else if (backStack.lastOrNull() is UnlockKey) {
             val targetUuid = (backStack.lastOrNull() as? UnlockKey)?.pendingTargetUuid
             lastTransitionWasTabSwitch = true; backStack.clear(); backStack.add(VaultListKey)
@@ -234,11 +212,14 @@ fun VetraNavHost(
             twoPaneSelectedEntryUuid = twoPaneSelectedEntryUuid,
             recentVaults = recentVaults,
             switchingVaultTargetName = switchingVaultTargetName,
+            authShowPasskeys = authShowPasskeys,
+            authQrTriggerNonce = authQrTriggerNonce,
         ),
     )
 
     val currentRoute = backStack.lastOrNull()
     LaunchedEffect(currentRoute) {
+        if (currentRoute != VaultListKey) vaultFabMenuExpanded = false
         if (currentRoute != AuthenticatorKey) { authFabMenuExpanded = false; isPasskeyDetailOpen = false }
         if (currentRoute == VaultListKey) vaultFabExpanded = true
         if (backStack.size > 1) lastTransitionWasTabSwitch = false
@@ -254,12 +235,7 @@ fun VetraNavHost(
         AuthenticatorKey -> if (hideAuthenticatorFab) null else stringResource(R.string.nav_action_add_token)
         else -> null
     }
-    val onFabClick: (() -> Unit)? = when (currentRoute) {
-        VaultListKey -> {
-            { lastTransitionWasTabSwitch = false; backStack.add(EntryEditKey(entryUuid = null, groupUuid = null)) }
-        }
-        else -> null
-    }
+    val onFabClick: (() -> Unit)? = null
 
     CompositionLocalProvider(
         LocalVetraFaviconEnabled provides prefs.faviconFetchEnabled,
@@ -275,32 +251,46 @@ fun VetraNavHost(
                     glassState = glassState,
                     fabLabel = fabLabel,
                     fabExpanded = if (currentRoute == VaultListKey) vaultFabExpanded else true,
-                    fabOverlayDismissible = currentRoute == AuthenticatorKey && authFabMenuExpanded && !hideAuthenticatorFab,
-                    onDismissFabOverlay = { authFabMenuExpanded = false },
-                    fabContent = if (currentRoute == AuthenticatorKey && !hideAuthenticatorFab) {
-                        {
-                            AuthenticatorExpandableFab(
-                                glassState = glassState,
-                                expanded = authFabMenuExpanded,
-                                reducedMotion = reducedMotion,
-                                showPasskeys = authShowPasskeys,
-                                onTogglePasskeys = {
-                                    authFabMenuExpanded = false; authShowPasskeys = !authShowPasskeys
-                                    if (!authShowPasskeys) isPasskeyDetailOpen = false
-                                },
-                                onToggle = { haptics.confirm(); authFabMenuExpanded = !authFabMenuExpanded },
-                                onScanQr = { authFabMenuExpanded = false; authQrTriggerNonce += 1 },
-                                onManualTotp = {
-                                    authFabMenuExpanded = false; lastTransitionWasTabSwitch = false
-                                    backStack.add(EntryEditKey(entryUuid = null, groupUuid = null))
-                                },
-                                onImportSteam = {
-                                    authFabMenuExpanded = false; lastTransitionWasTabSwitch = true
-                                    backStack.clear(); backStack.add(SteamKey)
-                                },
-                            )
+                    fabOverlayDismissible = (currentRoute == VaultListKey && vaultFabMenuExpanded) ||
+                        (currentRoute == AuthenticatorKey && authFabMenuExpanded && !hideAuthenticatorFab),
+                    onDismissFabOverlay = { vaultFabMenuExpanded = false; authFabMenuExpanded = false },
+                    fabContent = when {
+                        currentRoute == VaultListKey -> {
+                            {
+                                VaultExpandableFab(
+                                    glassState = glassState,
+                                    expanded = vaultFabMenuExpanded,
+                                    reducedMotion = reducedMotion,
+                                    onToggle = { haptics.confirm(); vaultFabMenuExpanded = !vaultFabMenuExpanded },
+                                    onCreateKind = { kind ->
+                                        vaultFabMenuExpanded = false; lastTransitionWasTabSwitch = false
+                                        backStack.add(EntryEditKey(entryUuid = null, groupUuid = null, initialKindName = kind.name))
+                                    },
+                                )
+                            }
                         }
-                    } else null,
+                        currentRoute == AuthenticatorKey && !hideAuthenticatorFab -> {
+                            {
+                                AuthenticatorExpandableFab(
+                                    glassState = glassState,
+                                    expanded = authFabMenuExpanded,
+                                    reducedMotion = reducedMotion,
+                                    showPasskeys = authShowPasskeys,
+                                    onTogglePasskeys = {
+                                        authFabMenuExpanded = false; authShowPasskeys = !authShowPasskeys
+                                        if (!authShowPasskeys) isPasskeyDetailOpen = false
+                                    },
+                                    onToggle = { haptics.confirm(); authFabMenuExpanded = !authFabMenuExpanded },
+                                    onScanQr = { authFabMenuExpanded = false; authQrTriggerNonce += 1 },
+                                    onManualTotp = {
+                                        authFabMenuExpanded = false; lastTransitionWasTabSwitch = false
+                                        backStack.add(EntryEditKey(entryUuid = null, groupUuid = null, initialKindName = EntryKind.TotpOnly.name))
+                                    },
+                                )
+                            }
+                        }
+                        else -> null
+                    },
                     onSelectRoute = { route ->
                         if (backStack.lastOrNull() != route) {
                             lastTransitionWasTabSwitch = true; backStack.clear(); backStack.add(route)
@@ -391,8 +381,6 @@ fun VetraNavHost(
                                 glassState = glassState,
                                 scope = scope,
                                 diagnosticLog = diagnosticLog,
-                                authShowPasskeys = authShowPasskeys,
-                                authQrTriggerNonce = authQrTriggerNonce,
                                 onConsumeAuthQrTrigger = { authQrTriggerNonce = 0 },
                                 onPasskeyDetailVisibilityChanged = { isPasskeyDetailOpen = it },
                                 persistMutation = persistMutation,

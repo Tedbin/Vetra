@@ -29,29 +29,9 @@ internal fun unifyAuthenticatorEntries(
             if (entry.kind == EntryKind.SteamGuard) add(entry.uuid)
         }
     }
-    val matchedEntries = allEntries.filterTo(mutableListOf()) { entry ->
-        entry.hasTotp || entry.uuid in steamUuids
-    }
-    val existingUuids = matchedEntries.mapTo(mutableSetOf()) { it.uuid }
-    steamAccounts.forEach { account ->
-        if (account.entryUuid !in existingUuids) {
-            matchedEntries += EntrySummary(
-                uuid = account.entryUuid,
-                groupUuid = "",
-                kind = EntryKind.SteamGuard,
-                title = account.accountName.ifBlank { account.steamId.ifBlank { "Steam Guard" } },
-                subtitle = account.steamId,
-                urls = emptyList(),
-                tags = emptyList(),
-                isFavorite = false,
-                hasTotp = true,
-                hasPasskey = false,
-                hasAttachments = false,
-                iconKey = null,
-                updatedAtEpochSec = 0L,
-            )
-            existingUuids += account.entryUuid
-        }
+    // Exclude all Steam Guard accounts from Authenticator (Steam tokens belong exclusively to Steam page).
+    val matchedEntries = allEntries.filter { entry ->
+        entry.hasTotp && entry.kind != EntryKind.SteamGuard && entry.uuid !in steamUuids
     }
     return UnifiedAuthenticatorData(
         entries = matchedEntries,
