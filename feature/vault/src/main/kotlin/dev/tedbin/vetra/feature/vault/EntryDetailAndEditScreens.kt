@@ -146,7 +146,7 @@ fun EntryDetailScreen(
             )
         },
         floatingActionButton = {
-            if (showActionStrip && detail != null) {
+            if (showActionStrip) {
                 val isFavorite = detail.summary.isFavorite
                 val revealedPw = if (isScreenRecordingActive) null else state.revealedPassword
                 val hasTotp = state.otpSnapshot != null && !isScreenRecordingActive
@@ -260,15 +260,10 @@ fun EntryDetailScreen(
             val kind = detail.summary.kind
             val groupName = state.groups.firstOrNull { it.uuid == detail.summary.groupUuid }?.name
                 ?: stringResource(R.string.vault_group_root)
-            Box(modifier = heroModifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
-                EntryDetailLightweightHeroCard(
-                    detail = detail,
-                    groupName = groupName,
-                    isBusy = state.isBusy,
-                    isReadOnly = state.isReadOnlyLegacyKdbx3,
-                    isInRecycleBin = state.isInRecycleBin,
-                    onRestoreClick = { haptics.confirm(); onEvent(EntryDetailEvent.RestoreFromRecycleBin) },
-                )
+            if (kind != EntryKind.BankCard && kind != EntryKind.IdentityDoc && kind != EntryKind.SecureNote) {
+                Box(modifier = heroModifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
+                    EntryDetailLightweightHeroCard(detail, groupName, state.isBusy, state.isReadOnlyLegacyKdbx3, state.isInRecycleBin, onRestoreClick = { haptics.confirm(); onEvent(EntryDetailEvent.RestoreFromRecycleBin) })
+                }
             }
 
             val reservedKeys = remember(kind) { reservedCustomFieldKeysFor(kind) }
@@ -339,15 +334,19 @@ fun EntryDetailScreen(
                     )
 
                     EntryDetailBlockId.NOTES -> if (kind == EntryKind.SecureNote) {
-                        Box(Modifier.padding(horizontal = VetraM3eTokens.ListHorizontalPadding)) {
-                            SecureNoteReaderView(
-                                detail = detail,
-                                onCopyNotes = { triggerCopyWithFeedback("Notes", it) },
-                                onToggleTaskItem = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) {
-                                    { lineIndex, checked -> haptics.segmentTick(); onEvent(EntryDetailEvent.ToggleMarkdownTask(lineIndex, checked)) }
-                                } else null,
-                            )
-                        }
+                        MonicaNoteDetailView(
+                            detail = detail,
+                            isScreenRecordingActive = isScreenRecordingActive,
+                            isBusy = state.isBusy,
+                            isReadOnly = state.isReadOnlyLegacyKdbx3,
+                            onCopyText = ::triggerCopyWithFeedback,
+                            onToggleTaskItem = if (!state.isReadOnlyLegacyKdbx3 && !state.isBusy) {
+                                { lineIndex, checked -> haptics.segmentTick(); onEvent(EntryDetailEvent.ToggleMarkdownTask(lineIndex, checked)) }
+                            } else null,
+                            onAddAttachment = onAddAttachment,
+                            onPreviewAttachment = onPreviewAttachment,
+                            onDeleteAttachment = { pendingDeleteAttachmentName = it },
+                        )
                     } else {
                         EntryDetailNotesCard(notes = detail.notes, onCopyNotes = { triggerCopyWithFeedback("Notes", it) })
                     }
@@ -374,14 +373,16 @@ fun EntryDetailScreen(
                 }
             }
 
-            EntryDetailAttachmentsCard(
-                detail = detail,
-                isBusy = state.isBusy,
-                isReadOnly = state.isReadOnlyLegacyKdbx3,
-                onAddAttachment = onAddAttachment,
-                onPreviewAttachment = onPreviewAttachment,
-                onDeleteAttachment = { pendingDeleteAttachmentName = it },
-            )
+            if (kind != EntryKind.SecureNote) {
+                EntryDetailAttachmentsCard(
+                    detail = detail,
+                    isBusy = state.isBusy,
+                    isReadOnly = state.isReadOnlyLegacyKdbx3,
+                    onAddAttachment = onAddAttachment,
+                    onPreviewAttachment = onPreviewAttachment,
+                    onDeleteAttachment = { pendingDeleteAttachmentName = it },
+                )
+            }
             EntryDetailMonicaSupplementalCards(
                 detail = detail, groupName = groupName, passwordStrengthTier = state.passwordStrengthTier,
                 hasTotp = state.otpSnapshot != null, canMoveGroup = canMoveGroup,

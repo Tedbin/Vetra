@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,7 +27,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,7 +44,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.MonicaM3eProgressIndicator
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
+import dev.tedbin.vetra.core.designsystem.VetraDialog
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
+import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
@@ -60,6 +67,149 @@ internal data class InlineTotpPreviewData(
     val periodSec: Int,
 )
 
+internal enum class OtpUriType(val host: String) { TOTP("totp"), STEAM("steam") }
+
+internal data class OtpUriParams(
+    val type: OtpUriType = OtpUriType.TOTP,
+    val secret: String = "",
+    val issuer: String = "",
+    val label: String = "",
+    val period: Int = 30,
+    val digits: Int = 6,
+    val algorithm: String = "SHA1",
+)
+
+internal fun parseOtpAuthParams(rawInput: String): OtpUriParams {
+    val trimmed = rawInput.trim()
+    if (trimmed.isEmpty()) return OtpUriParams()
+    if (!trimmed.startsWith("otpauth://", ignoreCase = true)) {
+        return OtpUriParams(secret = trimmed.replace(" ", "").replace("-", "").uppercase())
+    }
+    val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return OtpUriParams()
+    val type = if (uri.host.equals("steam", ignoreCase = true)) OtpUriType.STEAM else OtpUriType.TOTP
+    val secret = uri.getQueryParameter("secret")?.trim().orEmpty().uppercase()
+    val issuer = uri.getQueryParameter("issuer")?.trim().orEmpty()
+    val label = uri.path?.removePrefix("/")?.trim().orEmpty()
+    val period = uri.getQueryParameter("period")?.toIntOrNull()?.takeIf { it in listOf(30, 60) } ?: 30
+    val defaultDigits = if (type == OtpUriType.STEAM) 5 else 6
+    val digits = uri.getQueryParameter("digits")?.toIntOrNull()?.takeIf { it in listOf(5, 6, 8) } ?: defaultDigits
+    val algorithm = uri.getQueryParameter("algorithm")?.uppercase()?.takeIf { it in listOf("SHA1", "SHA256", "SHA512") } ?: "SHA1"
+    return OtpUriParams(type = type, secret = secret, issuer = issuer, label = label, period = period, digits = digits, algorithm = algorithm)
+}
+
+internal fun buildOtpAuthUri(params: OtpUriParams, fallbackLabel: String = "Vetra"): String {
+    val cleanSecret = params.secret.trim().replace(" ", "").replace("-", "").uppercase()
+    val resolvedLabel = params.label.ifBlank { fallbackLabel.ifBlank { "Vetra" } }
+    val builder = Uri.Builder()
+        .scheme("otpauth")
+        .authority(params.type.host)
+        .appendPath(resolvedLabel)
+        .appendQueryParameter("secret", cleanSecret)
+        .appendQueryParameter("algorithm", params.algorithm)
+        .appendQueryParameter("digits", params.digits.toString())
+        .appendQueryParameter("period", params.period.toString())
+    if (params.issuer.isNotBlank()) {
+        builder.appendQueryParameter("issuer", params.issuer.trim())
+    }
+    return builder.build().toString()
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun EntryEditOtpParamsDialog(
+    initialRawInput: String,
+    fallbackLabel: String,
+    onApplyUri: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val parsed = remember(initialRawInput) { parseOtpAuthParams(initialRawInput) }
+    var type by remember(parsed) { mutableStateOf(parsed.type) }
+    var period by remember(parsed) { mutableIntStateOf(parsed.period) }
+    var digits by remember(parsed) { mutableIntStateOf(parsed.digits) }
+    var algorithm by remember(parsed) { mutableStateOf(parsed.algorithm) }
+    val hasSecret = parsed.secret.length >= 8
+
+    VetraDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.edit_otp_params_title),
+        icon = VetraActionIcons.Tune,
+        confirmButton = {
+            Button(
+                enabled = hasSecret,
+                onClick = {
+                    val uri = buildOtpAuthUri(
+                        params = parsed.copy(type = type, period = period, digits = digits, algorithm = algorithm),
+                        fallbackLabel = fallbackLabel,
+                    )
+                    onApplyUri(uri)
+                    onDismiss()
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.edit_otp_params_apply))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.edit_cancel))
+            }
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!hasSecret) {
+                Text(
+                    text = stringResource(R.string.edit_otp_params_need_secret),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Text(stringResource(R.string.edit_otp_type_label), style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                VetraFilterPill(
+                    label = stringResource(R.string.edit_otp_type_totp),
+                    selected = type == OtpUriType.TOTP,
+                    onClick = { type = OtpUriType.TOTP; if (digits == 5) digits = 6 },
+                )
+                VetraFilterPill(
+                    label = stringResource(R.string.edit_otp_type_steam),
+                    selected = type == OtpUriType.STEAM,
+                    onClick = { type = OtpUriType.STEAM; digits = 5; period = 30; algorithm = "SHA1" },
+                )
+            }
+            Text(stringResource(R.string.edit_otp_period_label), style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(30, 60).forEach { sec ->
+                    VetraFilterPill(
+                        label = stringResource(R.string.edit_otp_period_seconds, sec),
+                        selected = period == sec,
+                        onClick = { period = sec },
+                    )
+                }
+            }
+            Text(stringResource(R.string.edit_otp_digits_label), style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(5, 6, 8).forEach { count ->
+                    VetraFilterPill(
+                        label = count.toString(),
+                        selected = digits == count,
+                        onClick = { digits = count },
+                    )
+                }
+            }
+            Text(stringResource(R.string.edit_otp_algorithm_label), style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("SHA1", "SHA256", "SHA512").forEach { algo ->
+                    VetraFilterPill(
+                        label = algo,
+                        selected = algorithm == algo,
+                        onClick = { algorithm = algo },
+                    )
+                }
+            }
+        }
+    }
+}
+
 internal fun computeInlineTotpPreview(rawInput: String, nowEpochSec: Long): InlineTotpPreviewData? {
     val trimmed = rawInput.trim()
     if (trimmed.isEmpty()) return null
@@ -71,7 +221,8 @@ internal fun computeInlineTotpPreview(rawInput: String, nowEpochSec: Long): Inli
     if (trimmed.startsWith("otpauth://", ignoreCase = true)) {
         val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
         secretBase32 = uri.getQueryParameter("secret")?.trim().orEmpty()
-        digits = uri.getQueryParameter("digits")?.toIntOrNull()?.coerceIn(6, 8) ?: 6
+        digits = uri.getQueryParameter("digits")?.toIntOrNull()?.coerceIn(5, 8)
+            ?: if (uri.host.equals("steam", ignoreCase = true)) 5 else 6
         period = uri.getQueryParameter("period")?.toIntOrNull()?.coerceIn(10, 120) ?: 30
         algorithm = when (uri.getQueryParameter("algorithm")?.uppercase()) {
             "SHA256" -> "HmacSHA256"
@@ -121,9 +272,6 @@ private fun decodeBase32Secret(input: String): ByteArray? {
     return out.toByteArray()
 }
 
-/**
- * Inline live TOTP preview card inside `EntryEditScreen`'s TOTP editor block.
- */
 @Composable
 internal fun EntryEditTotpLivePreview(
     rawInput: String,
@@ -152,9 +300,7 @@ internal fun EntryEditTotpLivePreview(
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
@@ -162,11 +308,7 @@ internal fun EntryEditTotpLivePreview(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = stringResource(R.string.edit_totp_live_preview_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
+                Text(stringResource(R.string.edit_totp_live_preview_label), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 Text(
                     text = stringResource(R.string.edit_totp_live_countdown, preview.remainingSec),
                     style = MaterialTheme.typography.labelMedium,
@@ -185,18 +327,11 @@ internal fun EntryEditTotpLivePreview(
                     )
                 }
             }
-            MonicaM3eProgressIndicator(
-                progress = progress,
-                isWarning = expiringSoon,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            MonicaM3eProgressIndicator(progress = progress, isWarning = expiringSoon, modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
-/**
- * Monica `AttachmentsEditSection` inside `EntryEditScreen`.
- */
 @Composable
 internal fun AttachmentsEditSection(
     attachments: List<AttachmentMeta>,
@@ -213,23 +348,9 @@ internal fun AttachmentsEditSection(
         border = monicaFrostedCardBorder(),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = VetraExtraIcons.Attachment,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Icon(VetraExtraIcons.Attachment, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
                 Text(
                     text = "${stringResource(R.string.edit_attachments_section_title)} (${attachments.size})",
                     style = MaterialTheme.typography.titleSmall,
@@ -238,65 +359,29 @@ internal fun AttachmentsEditSection(
                     modifier = Modifier.weight(1f),
                 )
                 if (onAddAttachment != null) {
-                    TextButton(
-                        enabled = enabled,
-                        onClick = onAddAttachment,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
+                    TextButton(enabled = enabled, onClick = onAddAttachment, modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(VetraIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Text(stringResource(R.string.edit_attachments_add), modifier = Modifier.padding(start = 4.dp))
                     }
                 }
             }
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (attachments.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.edit_attachments_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                } else {
-                    attachments.forEach { att ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = VetraExtraIcons.Attachment,
-                                contentDescription = null,
-                                tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = att.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = formatByteSize(att.sizeBytes),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant,
-                                )
-                            }
-                            if (onRemoveAttachment != null) {
-                                IconButton(
-                                    enabled = enabled,
-                                    onClick = { onRemoveAttachment(att.name) },
-                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = VetraActionIcons.Delete,
-                                        contentDescription = stringResource(R.string.detail_delete),
-                                        tint = scheme.error,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
+            if (attachments.isEmpty()) {
+                Text(stringResource(R.string.edit_attachments_empty), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            } else {
+                attachments.forEach { att ->
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        Icon(VetraExtraIcons.Attachment, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(att.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(formatByteSize(att.sizeBytes), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                        }
+                        if (onRemoveAttachment != null) {
+                            IconButton(
+                                enabled = enabled,
+                                onClick = { onRemoveAttachment(att.name) },
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(VetraActionIcons.Delete, contentDescription = stringResource(R.string.detail_delete), tint = scheme.error, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -306,9 +391,6 @@ internal fun AttachmentsEditSection(
     }
 }
 
-/**
- * Markdown formatting toolbar (`B`, `I`, `#`, `•`, `☐`, `</>`) for Note editing.
- */
 @Composable
 internal fun NoteMarkdownFormattingToolbar(
     notes: String,
@@ -324,39 +406,20 @@ internal fun NoteMarkdownFormattingToolbar(
         Triple("☐", R.string.note_toolbar_checklist, "\n- [ ] "),
         Triple("</>", R.string.note_toolbar_code, "`code`"),
     )
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    Row(modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         actions.forEach { (glyph, descRes, snippet) ->
             val desc = stringResource(descRes)
             FilledTonalButton(
                 enabled = enabled,
                 onClick = {
-                    val next = if (notes.isEmpty() && snippet.startsWith("\n")) {
-                        snippet.removePrefix("\n")
-                    } else {
-                        notes + snippet
-                    }
+                    val next = if (notes.isEmpty() && snippet.startsWith("\n")) snippet.removePrefix("\n") else notes + snippet
                     onNotesChange(next)
                 },
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .widthIn(min = 48.dp)
-                    .semantics {
-                        contentDescription = desc
-                        role = Role.Button
-                    },
+                modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).semantics { contentDescription = desc; role = Role.Button },
             ) {
-                Text(
-                    text = glyph,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                )
+                Text(text = glyph, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
         }
     }

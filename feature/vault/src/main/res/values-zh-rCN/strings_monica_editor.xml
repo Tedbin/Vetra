@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edit_saving">正在保存…</string>
+    <string name="edit_load_existing_failed_title">无法加载条目</string>
+    <string name="edit_load_existing_failed_message">未能加载该条目，请检查密码库状态后重试。</string>
+    <string name="edit_load_existing_retry">重试</string>
+    <string name="edit_block_collapse">折叠区块</string>
+    <string name="edit_block_expand">展开区块</string>
+    <string name="edit_block_remove">移除区块</string>
+    <string name="edit_remove_block_confirm_title">移除此区块？</string>
+    <string name="edit_remove_block_confirm_message">此区块包含已填写内容，移除后将清空其中的字段。</string>
+    <string name="edit_remove_block_confirm_action">移除</string>
+
+    <string name="edit_custom_field_mark_sensitive">设为敏感字段</string>
+    <string name="edit_custom_field_mark_plain">设为普通文本</string>
+    <string name="edit_custom_field_delete_desc">删除自定义字段</string>
+    <string name="edit_custom_field_templates_label">已保存模板</string>
+
+    <string name="edit_icon_clear">清除图标</string>
+    <string name="edit_icon_import_image">导入图片</string>
+    <string name="edit_icon_imported_label">已导入</string>
+    <string name="edit_icon_import_failed">无法解析所选图片</string>
+
+    <string name="edit_copy_username_desc">复制用户名</string>
+    <string name="edit_generate_username_desc">生成用户名</string>
+    <string name="edit_url_move_up_desc">上移网址</string>
+    <string name="edit_url_move_down_desc">下移网址</string>
+    <string name="edit_url_match_mode_desc">网址匹配模式</string>
+    <string name="edit_url_match_base_domain">主域名</string>
+    <string name="edit_url_match_host">主机名</string>
+    <string name="edit_url_match_starts_with">前缀匹配</string>
+    <string name="edit_url_match_exact">精确匹配</string>
+    <string name="edit_url_match_regex">正则匹配</string>
+    <string name="edit_url_match_never">永不匹配</string>
+
+    <string name="edit_otp_params_action">OTP 参数</string>
+    <string name="edit_otp_params_title">OTP 参数设置</string>
+    <string name="edit_otp_type_label">类型</string>
+    <string name="edit_otp_type_totp">TOTP</string>
+    <string name="edit_otp_type_steam">Steam</string>
+    <string name="edit_otp_period_label">刷新周期</string>
+    <string name="edit_otp_period_seconds">%1$d 秒</string>
+    <string name="edit_otp_digits_label">验证码位数</string>
+    <string name="edit_otp_algorithm_label">哈希算法</string>
+    <string name="edit_otp_params_apply">应用</string>
+    <string name="edit_otp_params_need_secret">请先输入 Base32 密钥再应用参数。</string>
+</resources>

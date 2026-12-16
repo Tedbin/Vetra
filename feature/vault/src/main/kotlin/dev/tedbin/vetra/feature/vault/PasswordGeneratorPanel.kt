@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
@@ -143,6 +144,7 @@ fun PasswordGeneratorPanel(
                         expanded = !expanded
                         if (expanded && preview == null) preview = regenerate()
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(if (expanded) R.string.detail_hide else R.string.gen_generate))
                 }
@@ -170,7 +172,7 @@ fun PasswordGeneratorPanel(
                 ) {
                     if (isScreenRecordingActive) {
                         Text(
-                            text = "••••••••••••",
+                            text = stringResource(R.string.gen_monica_masked_preview),
                             style = VetraSecretTypography.passwordMono,
                             modifier = Modifier.padding(12.dp),
                         )
@@ -217,7 +219,7 @@ fun PasswordGeneratorPanel(
                     )
                     MonicaGeneratorToggleRow(
                         badge = "AZ",
-                        title = "A-Z",
+                        title = stringResource(R.string.gen_monica_toggle_upper),
                         checked = includeUpper,
                         enabled = enabled,
                         onCheckedChange = { next ->
@@ -228,7 +230,7 @@ fun PasswordGeneratorPanel(
                     )
                     MonicaGeneratorToggleRow(
                         badge = "az",
-                        title = "a-z",
+                        title = stringResource(R.string.gen_monica_toggle_lower),
                         checked = includeLower,
                         enabled = enabled,
                         onCheckedChange = { next ->
@@ -239,7 +241,7 @@ fun PasswordGeneratorPanel(
                     )
                     MonicaGeneratorToggleRow(
                         badge = "09",
-                        title = "0-9",
+                        title = stringResource(R.string.gen_monica_toggle_digits),
                         checked = includeDigits,
                         enabled = enabled,
                         onCheckedChange = { next ->
@@ -250,7 +252,7 @@ fun PasswordGeneratorPanel(
                     )
                     MonicaGeneratorToggleRow(
                         badge = "#!",
-                        title = "!@#",
+                        title = stringResource(R.string.gen_monica_toggle_symbols),
                         checked = includeSymbols,
                         enabled = enabled,
                         onCheckedChange = { next ->
@@ -261,7 +263,7 @@ fun PasswordGeneratorPanel(
                     )
                     MonicaGeneratorToggleRow(
                         badge = "0O",
-                        title = "No 0O1lI",
+                        title = stringResource(R.string.gen_monica_exclude_similar),
                         checked = excludeAmbiguous,
                         enabled = enabled,
                         onCheckedChange = { excludeAmbiguous = it; preview = regenerate(false) },
@@ -269,7 +271,11 @@ fun PasswordGeneratorPanel(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = enabled, onClick = { preview = regenerate() }) {
+                    OutlinedButton(
+                        enabled = enabled,
+                        onClick = { preview = regenerate() },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.gen_regenerate))
                     }
                     Button(
@@ -281,6 +287,7 @@ fun PasswordGeneratorPanel(
                                 expanded = false
                             }
                         },
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(stringResource(R.string.gen_apply))
                     }

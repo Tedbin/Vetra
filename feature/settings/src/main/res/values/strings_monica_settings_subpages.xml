@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Autofill Full-Screen Subpage -->
+    <string name="subpage_autofill_title">Autofill Settings</string>
+    <string name="subpage_autofill_refresh">Refresh autofill status</string>
+    <string name="subpage_autofill_status_active">Active Provider</string>
+    <string name="subpage_autofill_status_inactive">Not Selected</string>
+    <string name="subpage_autofill_status_active_desc">Vetra is configured as your Android Autofill service for local KDBX entries.</string>
+    <string name="subpage_autofill_status_inactive_desc">Enable Vetra in Android system settings to autofill credentials across apps and browsers.</string>
+    <string name="subpage_autofill_open_system_btn">Open System Autofill Settings</string>
+    <string name="subpage_autofill_section_matching">Domain Matching Policy</string>
+    <string name="subpage_autofill_strict_match_title">Strict domain matching</string>
+    <string name="subpage_autofill_strict_match_desc">Require an exact host match instead of broad eTLD+1 matching</string>
+    <string name="subpage_autofill_section_behavior">Autofill Behavior</string>
+    <string name="subpage_autofill_prefill_auth_title">Require authentication before filling</string>
+    <string name="subpage_autofill_prefill_auth_desc">Prompt for biometric or master unlock before populating fields</string>
+    <string name="subpage_autofill_save_prompt_title">Offer to save new credentials</string>
+    <string name="subpage_autofill_save_prompt_desc">Show a save prompt after submitting unrecognized sign-in forms</string>
+    <string name="subpage_autofill_section_blacklist">Excluded Apps</string>
+    <string name="subpage_autofill_blacklist_desc">Prevent Vetra from offering autofill suggestions inside selected apps.</string>
+    <string name="subpage_autofill_blacklist_search_hint">Search installed apps or package name</string>
+    <string name="subpage_autofill_blacklist_search_clear">Clear app search</string>
+    <string name="subpage_autofill_blacklist_loading">Loading installed apps…</string>
+    <string name="subpage_autofill_blacklist_empty">No matching installed apps found.</string>
+    <string name="subpage_autofill_blacklist_count">%1$d excluded</string>
+    <string name="subpage_autofill_blacklist_manual_title">Add package manually</string>
+    <string name="subpage_autofill_blacklist_remove_cd">Remove %1$s from excluded apps</string>
+    <string name="subpage_autofill_blacklist_toggle_cd">Exclude %1$s from autofill</string>
+
+    <!-- Passkey Full-Screen Subpage -->
+    <string name="subpage_passkey_title">Passkeys &amp; Credential Manager</string>
+    <string name="subpage_passkey_status_supported">Android 14+ Ready</string>
+    <string name="subpage_passkey_status_unsupported">Requires Android 14+</string>
+    <string name="subpage_passkey_status_supported_desc">Android API %1$d supports system Credential Manager passkeys backed by your local KDBX 4.1 vault.</string>
+    <string name="subpage_passkey_status_unsupported_desc">Current Android API %1$d does not expose Credential Manager third-party providers. Upgrade to Android 14+ to use passkeys.</string>
+    <string name="subpage_passkey_open_system_btn">Open System Credential Provider</string>
+    <string name="subpage_passkey_saved_count_title">Saved Local Passkeys</string>
+    <string name="subpage_passkey_saved_count_desc">%1$d passkeys stored in the active KDBX vault</string>
+    <string name="subpage_passkey_section_security">Verification Policy</string>
+    <string name="subpage_passkey_strict_uv_title">Strict user verification</string>
+    <string name="subpage_passkey_strict_uv_desc">Always require biometric or device-credential confirmation for passkey assertions</string>
+    <string name="subpage_passkey_section_diagnostics">Local Passkey Diagnostics</string>
+    <string name="subpage_passkey_diag_desc">Non-sensitive local capability summary for troubleshooting Credential Manager integration.</string>
+    <string name="subpage_passkey_copy_diag_btn">Copy Diagnostic Summary</string>
+    <string name="subpage_passkey_diag_copied">Passkey diagnostic summary copied</string>
+    <string name="subpage_passkey_diag_summary_format">Vetra Passkey Diagnostics (Local Only)\nAndroid SDK: %1$d\nCredential Manager API: %2$s\nSaved Passkeys: %3$d\nStrict User Verification: %4$s\nStorage: Local KDBX 4.1</string>
+    <string name="subpage_passkey_state_enabled">Enabled</string>
+    <string name="subpage_passkey_state_disabled">Disabled</string>
+
+    <!-- Open Source Licenses Full-Screen Subpage -->
+    <string name="subpage_oss_search_hint">Search libraries or licenses</string>
+    <string name="subpage_oss_search_clear">Clear license search</string>
+    <string name="subpage_oss_empty">No matching open-source libraries.</string>
+    <string name="subpage_oss_detail_title">License Details</string>
+    <string name="subpage_oss_lib_argon2_rustcrypto">Argon2 &amp; RustCrypto Primitives</string>
+    <string name="subpage_oss_lib_uniffi">Mozilla UniFFI</string>
+    <string name="subpage_oss_lib_jna">Java Native Access (JNA)</string>
+    <string name="subpage_oss_lib_molecule">Cash App Molecule Runtime</string>
+    <string name="subpage_oss_license_mit_apache2">MIT / Apache 2.0</string>
+    <string name="subpage_oss_license_mpl2">MPL 2.0</string>
+    <string name="subpage_oss_license_apache2_lgpl">Apache 2.0 / LGPL 2.1</string>
+    <string name="subpage_oss_cat_ui">UI Framework</string>
+    <string name="subpage_oss_cat_language">Language &amp; Concurrency</string>
+    <string name="subpage_oss_cat_android">AndroidX Platform</string>
+    <string name="subpage_oss_cat_crypto">Cryptography &amp; KDF</string>
+    <string name="subpage_oss_cat_ffi">Rust-Kotlin FFI Bridge</string>
+    <string name="subpage_oss_cat_qr">QR &amp; Camera Scanning</string>
+    <string name="subpage_oss_cat_architecture">State Architecture</string>
+    <string name="subpage_oss_cat_design">UI Design Reference</string>
+    <string name="subpage_oss_text_apache2">Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0. Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</string>
+    <string name="subpage_oss_text_mit">Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, subject to the standard MIT copyright notice and disclaimer.</string>
+    <string name="subpage_oss_text_mit_apache2">Dual-licensed under either the Apache License, Version 2.0 or the MIT License, at your option. Includes RustCrypto Argon2id, AES-256-CBC, ChaCha20-Poly1305, SHA-256/512, and HMAC primitives compiled natively for Vetra.</string>
+    <string name="subpage_oss_text_mpl2">This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, you can obtain one at https://mozilla.org/MPL/2.0/.</string>
+    <string name="subpage_oss_text_apache2_lgpl">Dual-licensed under the Apache License, Version 2.0 and the GNU Lesser General Public License, Version 2.1 or later. Vetra uses JNA under the terms of the Apache License, Version 2.0.</string>
+    <string name="subpage_oss_text_gpl3">Monica Pass UI reference concepts are licensed under the GNU General Public License v3.0 (GPLv3). Vetra maintains an independent local KDBX 4.1 architecture and clean-room Kotlin/Rust implementation.</string>
+
+    <!-- Permission Diagnostics -->
+    <string name="perm_request_notif_action">Request Notification Permission</string>
+
+    <!-- Trash Settings Sheet -->
+    <string name="settings_trash_settings_title">Recycle Bin Settings</string>
+    <string name="settings_trash_settings_desc">Enabled · Auto-purge after %1$d days</string>
+    <string name="settings_trash_settings_desc_disabled">Disabled · Deleted items are removed immediately</string>
+    <string name="settings_trash_enable_title">Enable Recycle Bin</string>
+    <string name="settings_trash_enable_desc">Move deleted entries to Recycle Bin before permanent removal</string>
+    <string name="settings_trash_retention_title">Retention period</string>
+    <string name="settings_trash_retention_day_zero">Immediate (0d)</string>
+    <string name="settings_trash_retention_days">%1$d days</string>
+    <string name="settings_trash_retention_hint">Entries older than the selected period are purged automatically when the vault is opened.</string>
+
+    <!-- Preset Custom Field Templates -->
+    <string name="settings_custom_fields_section_title">Preset custom field templates</string>
+    <string name="settings_custom_fields_section_desc">Reusable custom fields available when editing vault entries.</string>
+    <string name="settings_custom_fields_empty">No preset templates yet. Add frequently used fields like Recovery Email or PIN.</string>
+    <string name="settings_custom_fields_add_btn">Add Field Template</string>
+    <string name="settings_custom_fields_dialog_add_title">New Field Template</string>
+    <string name="settings_custom_fields_dialog_edit_title">Edit Field Template</string>
+    <string name="settings_custom_fields_name_label">Field name</string>
+    <string name="settings_custom_fields_type_label">Field type</string>
+    <string name="settings_custom_fields_masked_title">Mask value by default</string>
+    <string name="settings_custom_fields_masked_desc">Hide field contents until tapped in entry details</string>
+    <string name="settings_custom_fields_masked_badge">Masked</string>
+    <string name="settings_custom_fields_edit_cd">Edit template %1$s</string>
+    <string name="settings_custom_fields_delete_cd">Delete template %1$s</string>
+    <string name="settings_custom_fields_save">Save</string>
+    <string name="settings_custom_fields_cancel">Cancel</string>
+    <string name="settings_custom_field_type_text">Text</string>
+    <string name="settings_custom_field_type_hidden">Hidden</string>
+    <string name="settings_custom_field_type_email">Email</string>
+    <string name="settings_custom_field_type_phone">Phone</string>
+    <string name="settings_custom_field_type_date">Date</string>
+
+    <!-- Appearance Scale & Contrast -->
+    <string name="appearance_scale_slider_title">Interface Scale</string>
+    <string name="appearance_scale_percent_dpi">%1$d%% · ~%2$d DPI</string>
+    <string name="appearance_scale_reset_btn">Reset 100%</string>
+    <string name="appearance_contrast_preview_title">Contrast &amp; Accent Preview</string>
+    <string name="appearance_contrast_mode_high">Solid High Contrast</string>
+    <string name="appearance_contrast_mode_standard">Standard Contrast</string>
+    <string name="appearance_contrast_glass_on">LiquidGlass On</string>
+    <string name="appearance_contrast_glass_off">Opaque Surfaces</string>
+    <string name="appearance_contrast_sample_title">Primary Surface Legibility</string>
+    <string name="appearance_contrast_sample_subtitle">Accent contrast and border clarity update live with your theme settings.</string>
+    <string name="appearance_contrast_primary_chip">Primary</string>
+    <string name="appearance_contrast_accent_chip">Accent</string>
+
+    <!-- Dock Enhancements -->
+    <string name="settings_dock_auto_hide_title">Auto-hide dock when only 1 tab</string>
+    <string name="settings_dock_auto_hide_desc">Hide the floating bottom navigation bar when a single module is active</string>
+
+    <!-- Diagnostics Secondary Auth Gate -->
+    <string name="settings_diag_auth_title">Verify before viewing diagnostics</string>
+    <string name="settings_diag_auth_body">Diagnostic logs exclude master passwords and vault secrets, but may contain app versions, timestamps, and error metadata. Confirm to unlock log preview and export.</string>
+    <string name="settings_diag_auth_confirm">Verify &amp; Continue</string>
+    <string name="settings_diag_auth_cancel">Cancel</string>
+    <string name="settings_diag_locked_hint">Secondary confirmation is required before previewing or exporting diagnostic logs.</string>
+    <string name="settings_diag_unlocked_badge">Verified</string>
+</resources>

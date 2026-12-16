@@ -6,18 +6,20 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
@@ -44,12 +46,34 @@ internal fun BankCardEditorSection(
     cardBank: String, onCardBankChange: (String) -> Unit,
     cardBilling: String, onCardBillingChange: (String) -> Unit,
     enabled: Boolean, isScreenRecordingActive: Boolean,
+    cardType: String = "", onCardTypeChange: ((String) -> Unit)? = null,
+    cardPhotoBytes: ByteArray? = null,
+    cardBackPhotoBytes: ByteArray? = null,
+    onCustomizeCardFace: (() -> Unit)? = null,
+    onPickFrontPhoto: (() -> Unit)? = null,
+    onPickBackPhoto: (() -> Unit)? = null,
+    onRemoveFrontPhoto: (() -> Unit)? = null,
+    onRemoveBackPhoto: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
     val nextOpts = KeyboardOptions(imeAction = ImeAction.Next)
     val nextActs = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) })
     val groupedPreview = VaultTemplateContract.formatCardNumberGrouped(cardNumberState.text)
+    var localCardType by remember(cardType) { mutableStateOf(cardType) }
+    val activeCardType = if (onCardTypeChange != null) cardType else localCardType
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        BankCardEditorFacePreview(
+            bank = cardBank,
+            brand = cardBrand,
+            holder = cardHolder,
+            expiry = cardExpiry,
+            groupedDigits = groupedPreview,
+            cardPhotoBytes = cardPhotoBytes,
+            isScreenRecordingActive = isScreenRecordingActive,
+            enabled = enabled,
+            onCustomizeCardFace = onCustomizeCardFace ?: onPickFrontPhoto,
+        )
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             VetraSecurePasswordField(
                 state = cardNumberState, label = stringResource(R.string.card_number), enabled = enabled,
@@ -71,6 +95,14 @@ internal fun BankCardEditorSection(
                 )
             }
         }
+        BankCardTypeDropdown(
+            selectedType = activeCardType,
+            onSelectType = { next ->
+                localCardType = next
+                onCardTypeChange?.invoke(next)
+            },
+            enabled = enabled,
+        )
         OutlinedTextField(
             value = cardHolder, onValueChange = onCardHolderChange, label = { Text(stringResource(R.string.card_holder)) },
             singleLine = true, enabled = enabled, keyboardOptions = nextOpts, keyboardActions = nextActs,
@@ -78,8 +110,13 @@ internal fun BankCardEditorSection(
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = cardExpiry, onValueChange = onCardExpiryChange, label = { Text(stringResource(R.string.card_expiry)) },
-                singleLine = true, enabled = enabled, keyboardOptions = nextOpts, keyboardActions = nextActs,
+                value = cardExpiry,
+                onValueChange = { onCardExpiryChange(formatMonthYearExpiryInput(it)) },
+                label = { Text(stringResource(R.string.card_expiry)) },
+                placeholder = { Text(stringResource(R.string.wallet_expiry_placeholder)) },
+                singleLine = true, enabled = enabled,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                keyboardActions = nextActs,
                 shape = FIELD_SHAPE, modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
             OutlinedTextField(
@@ -109,9 +146,21 @@ internal fun BankCardEditorSection(
             singleLine = true, enabled = enabled, keyboardOptions = nextOpts, keyboardActions = nextActs,
             shape = FIELD_SHAPE, modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
         )
-        OutlinedTextField(
-            value = cardBilling, onValueChange = onCardBillingChange, label = { Text(stringResource(R.string.card_billing)) },
-            enabled = enabled, shape = FIELD_SHAPE, modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
+        BankCardCollapsibleBillingAddress(
+            cardBilling = cardBilling,
+            onCardBillingChange = onCardBillingChange,
+            enabled = enabled,
+        )
+        WalletDualPhotoPickerSection(
+            sectionTitle = stringResource(R.string.wallet_section_card_photos),
+            frontPhotoBytes = cardPhotoBytes,
+            backPhotoBytes = cardBackPhotoBytes,
+            enabled = enabled,
+            isScreenRecordingActive = isScreenRecordingActive,
+            onPickFrontPhoto = onPickFrontPhoto ?: onCustomizeCardFace,
+            onPickBackPhoto = onPickBackPhoto,
+            onRemoveFrontPhoto = onRemoveFrontPhoto,
+            onRemoveBackPhoto = onRemoveBackPhoto,
         )
     }
 }
@@ -128,15 +177,27 @@ internal fun IdentityDocEditorSection(
     birthDate: String, onBirthDateChange: (String) -> Unit,
     enabled: Boolean, isScreenRecordingActive: Boolean,
     onAttachEncryptedPhoto: (() -> Unit)? = null,
+    nationality: String = "", onNationalityChange: ((String) -> Unit)? = null,
+    frontPhotoBytes: ByteArray? = null,
+    backPhotoBytes: ByteArray? = null,
+    onPickFrontPhoto: (() -> Unit)? = null,
+    onPickBackPhoto: (() -> Unit)? = null,
+    onRemoveFrontPhoto: (() -> Unit)? = null,
+    onRemoveBackPhoto: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
     val nextOpts = KeyboardOptions(imeAction = ImeAction.Next)
     val nextActs = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) })
+    val datePlaceholder = stringResource(R.string.wallet_doc_date_placeholder)
+    val docNumberHintRes = remember(docType) { resolveDocNumberHintRes(docType) }
+    var localNationality by remember(nationality) { mutableStateOf(nationality) }
+    val activeNationality = if (onNationalityChange != null) nationality else localNationality
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
-            value = docType, onValueChange = onDocTypeChange, label = { Text(stringResource(R.string.id_doc_type)) },
-            singleLine = true, enabled = enabled, keyboardOptions = nextOpts, keyboardActions = nextActs,
-            shape = FIELD_SHAPE, modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
+        IdentityDocTypeDropdown(
+            docType = docType,
+            onDocTypeChange = onDocTypeChange,
+            enabled = enabled,
         )
         OutlinedTextField(
             value = fullName, onValueChange = onFullNameChange, label = { Text(stringResource(R.string.id_full_name)) },
@@ -151,6 +212,11 @@ internal fun IdentityDocEditorSection(
                 revealLabel = stringResource(R.string.detail_reveal), hideLabel = stringResource(R.string.detail_hide),
                 modifier = Modifier.bringIntoViewOnFocus(),
             )
+            Text(
+                text = stringResource(docNumberHintRes),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
@@ -164,29 +230,47 @@ internal fun IdentityDocEditorSection(
                 shape = FIELD_SHAPE, modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
         }
+        OutlinedTextField(
+            value = activeNationality,
+            onValueChange = { next ->
+                localNationality = next
+                onNationalityChange?.invoke(next)
+            },
+            label = { Text(stringResource(R.string.wallet_doc_nationality)) },
+            singleLine = true, enabled = enabled, keyboardOptions = nextOpts, keyboardActions = nextActs,
+            shape = FIELD_SHAPE, modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = issueDate, onValueChange = onIssueDateChange, label = { Text(stringResource(R.string.id_issue_date)) },
+                placeholder = { Text(datePlaceholder) },
                 singleLine = true, enabled = enabled, keyboardOptions = nextOpts, keyboardActions = nextActs,
                 shape = FIELD_SHAPE, modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
             OutlinedTextField(
                 value = expiryDate, onValueChange = onExpiryDateChange, label = { Text(stringResource(R.string.id_expiry_date)) },
+                placeholder = { Text(datePlaceholder) },
                 singleLine = true, enabled = enabled, keyboardOptions = nextOpts, keyboardActions = nextActs,
                 shape = FIELD_SHAPE, modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
             )
         }
         OutlinedTextField(
             value = birthDate, onValueChange = onBirthDateChange, label = { Text(stringResource(R.string.id_birth_date)) },
+            placeholder = { Text(datePlaceholder) },
             singleLine = true, enabled = enabled, keyboardOptions = nextOpts, keyboardActions = nextActs,
             shape = FIELD_SHAPE, modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus(),
         )
-        if (onAttachEncryptedPhoto != null) {
-            OutlinedButton(
-                enabled = enabled, onClick = onAttachEncryptedPhoto,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.id_attach_encrypted_photo)) }
-        }
+        WalletDualPhotoPickerSection(
+            sectionTitle = stringResource(R.string.wallet_photo_section_doc),
+            frontPhotoBytes = frontPhotoBytes,
+            backPhotoBytes = backPhotoBytes,
+            enabled = enabled,
+            isScreenRecordingActive = isScreenRecordingActive,
+            onPickFrontPhoto = onPickFrontPhoto ?: onAttachEncryptedPhoto,
+            onPickBackPhoto = onPickBackPhoto ?: onAttachEncryptedPhoto,
+            onRemoveFrontPhoto = onRemoveFrontPhoto,
+            onRemoveBackPhoto = onRemoveBackPhoto,
+        )
     }
 }
 

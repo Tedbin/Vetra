@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Autofill Full-Screen Subpage -->
+    <string name="subpage_autofill_title">自动填充设置</string>
+    <string name="subpage_autofill_refresh">刷新自动填充状态</string>
+    <string name="subpage_autofill_status_active">已启用服务</string>
+    <string name="subpage_autofill_status_inactive">未选择服务</string>
+    <string name="subpage_autofill_status_active_desc">Vetra 已设为 Android 系统自动填充服务，使用本地 KDBX 条目进行填充。</string>
+    <string name="subpage_autofill_status_inactive_desc">请在 Android 系统设置中启用 Vetra，以便在应用和浏览器中自动填充凭据。</string>
+    <string name="subpage_autofill_open_system_btn">打开系统自动填充设置</string>
+    <string name="subpage_autofill_section_matching">域名匹配策略</string>
+    <string name="subpage_autofill_strict_match_title">严格域名匹配</string>
+    <string name="subpage_autofill_strict_match_desc">要求完整主机名精确匹配，而非宽泛的 eTLD+1 匹配</string>
+    <string name="subpage_autofill_section_behavior">填充行为</string>
+    <string name="subpage_autofill_prefill_auth_title">填充前验证身份</string>
+    <string name="subpage_autofill_prefill_auth_desc">写入凭据前要求生物识别或主密码解锁确认</string>
+    <string name="subpage_autofill_save_prompt_title">提示保存新凭据</string>
+    <string name="subpage_autofill_save_prompt_desc">提交未记录的登录表单后显示保存到密码库的提示</string>
+    <string name="subpage_autofill_section_blacklist">排除的应用</string>
+    <string name="subpage_autofill_blacklist_desc">阻止 Vetra 在已勾选的应用内弹出自动填充建议。</string>
+    <string name="subpage_autofill_blacklist_search_hint">搜索已安装应用或包名</string>
+    <string name="subpage_autofill_blacklist_search_clear">清除应用搜索</string>
+    <string name="subpage_autofill_blacklist_loading">正在加载已安装应用…</string>
+    <string name="subpage_autofill_blacklist_empty">未找到匹配的已安装应用。</string>
+    <string name="subpage_autofill_blacklist_count">已排除 %1$d 个</string>
+    <string name="subpage_autofill_blacklist_manual_title">手动添加包名</string>
+    <string name="subpage_autofill_blacklist_remove_cd">从排除列表中移除 %1$s</string>
+    <string name="subpage_autofill_blacklist_toggle_cd">将 %1$s 加入或移出自动填充排除列表</string>
+
+    <!-- Passkey Full-Screen Subpage -->
+    <string name="subpage_passkey_title">通行密钥与凭据管理器</string>
+    <string name="subpage_passkey_status_supported">Android 14+ 已就绪</string>
+    <string name="subpage_passkey_status_unsupported">需要 Android 14+</string>
+    <string name="subpage_passkey_status_supported_desc">当前 Android API %1$d 支持系统 Credential Manager 通行密钥，并安全存储于本地 KDBX 4.1 密码库。</string>
+    <string name="subpage_passkey_status_unsupported_desc">当前 Android API %1$d 不支持第三方凭据提供程序，请升级至 Android 14 及以上版本以使用通行密钥。</string>
+    <string name="subpage_passkey_open_system_btn">打开系统凭据提供程序设置</string>
+    <string name="subpage_passkey_saved_count_title">本地已保存通行密钥</string>
+    <string name="subpage_passkey_saved_count_desc">当前 KDBX 密码库中共有 %1$d 个通行密钥</string>
+    <string name="subpage_passkey_section_security">验证策略</string>
+    <string name="subpage_passkey_strict_uv_title">严格用户验证</string>
+    <string name="subpage_passkey_strict_uv_desc">每次使用通行密钥认证时均强制要求生物识别或设备锁屏确认</string>
+    <string name="subpage_passkey_section_diagnostics">本地通行密钥诊断</string>
+    <string name="subpage_passkey_diag_desc">用于排查 Credential Manager 集成状态的非敏感本地摘要。</string>
+    <string name="subpage_passkey_copy_diag_btn">复制诊断摘要</string>
+    <string name="subpage_passkey_diag_copied">已复制通行密钥诊断摘要</string>
+    <string name="subpage_passkey_diag_summary_format">Vetra 通行密钥诊断（仅本地）\nAndroid SDK: %1$d\nCredential Manager API: %2$s\n已保存通行密钥: %3$d\n严格用户验证: %4$s\n存储模式: 本地 KDBX 4.1</string>
+    <string name="subpage_passkey_state_enabled">已启用</string>
+    <string name="subpage_passkey_state_disabled">已禁用</string>
+
+    <!-- Open Source Licenses Full-Screen Subpage -->
+    <string name="subpage_oss_search_hint">搜索开源库或协议</string>
+    <string name="subpage_oss_search_clear">清除开源许可搜索</string>
+    <string name="subpage_oss_empty">未找到匹配的开源组件。</string>
+    <string name="subpage_oss_detail_title">许可协议详情</string>
+    <string name="subpage_oss_lib_argon2_rustcrypto">Argon2 与 RustCrypto 密码学原语</string>
+    <string name="subpage_oss_lib_uniffi">Mozilla UniFFI</string>
+    <string name="subpage_oss_lib_jna">Java Native Access (JNA)</string>
+    <string name="subpage_oss_lib_molecule">Cash App Molecule Runtime</string>
+    <string name="subpage_oss_license_mit_apache2">MIT / Apache 2.0</string>
+    <string name="subpage_oss_license_mpl2">MPL 2.0</string>
+    <string name="subpage_oss_license_apache2_lgpl">Apache 2.0 / LGPL 2.1</string>
+    <string name="subpage_oss_cat_ui">界面框架</string>
+    <string name="subpage_oss_cat_language">语言与协程</string>
+    <string name="subpage_oss_cat_android">AndroidX 平台组件</string>
+    <string name="subpage_oss_cat_crypto">密码学与密钥派生</string>
+    <string name="subpage_oss_cat_ffi">Rust-Kotlin FFI 桥接</string>
+    <string name="subpage_oss_cat_qr">二维码与相机扫描</string>
+    <string name="subpage_oss_cat_architecture">状态管理架构</string>
+    <string name="subpage_oss_cat_design">UI 设计参考</string>
+    <string name="subpage_oss_text_apache2">本组件基于 Apache License 2.0 许可协议发布。您可以在 http://www.apache.org/licenses/LICENSE-2.0 获取完整协议副本。除适用法律要求或书面同意外，按本许可分发的软件均按“原样”提供，不附带任何明示或暗示的担保。</string>
+    <string name="subpage_oss_text_mit">特此免费授予任何获得本软件及相关文档文件副本的人不受限制地处理本软件的权利，包括但不限于使用、复制、修改、合并、发布、分发、再许可及销售本软件副本的权利，但须遵循标准 MIT 版权与免责声明。</string>
+    <string name="subpage_oss_text_mit_apache2">采用 Apache License 2.0 与 MIT 双重许可。涵盖 Vetra 原生编译的 RustCrypto Argon2id、AES-256-CBC、ChaCha20-Poly1305、SHA-256/512 与 HMAC 密码学实现。</string>
+    <string name="subpage_oss_text_mpl2">本源代码受 Mozilla Public License 2.0 条款约束。您可以在 https://mozilla.org/MPL/2.0/ 查阅完整协议文本。</string>
+    <string name="subpage_oss_text_apache2_lgpl">采用 Apache License 2.0 与 GNU LGPL 2.1+ 双重许可。Vetra 依据 Apache License 2.0 条款使用 JNA。</string>
+    <string name="subpage_oss_text_gpl3">Monica Pass 的界面交互参考理念采用 GNU General Public License v3.0 (GPLv3)。Vetra 保持独立的纯本地 KDBX 4.1 架构与独立 Kotlin/Rust 实现。</string>
+
+    <!-- Permission Diagnostics -->
+    <string name="perm_request_notif_action">请求通知权限</string>
+
+    <!-- Trash Settings Sheet -->
+    <string name="settings_trash_settings_title">回收站设置</string>
+    <string name="settings_trash_settings_desc">已启用 · %1$d 天后自动清理</string>
+    <string name="settings_trash_settings_desc_disabled">已关闭 · 删除条目将立即永久移除</string>
+    <string name="settings_trash_enable_title">启用回收站</string>
+    <string name="settings_trash_enable_desc">永久删除前先将条目移入回收站以防误删</string>
+    <string name="settings_trash_retention_title">保留期限</string>
+    <string name="settings_trash_retention_day_zero">立即清理 (0天)</string>
+    <string name="settings_trash_retention_days">%1$d 天</string>
+    <string name="settings_trash_retention_hint">超过保留期限的已删除条目将在下次打开密码库时自动彻底清除。</string>
+
+    <!-- Preset Custom Field Templates -->
+    <string name="settings_custom_fields_section_title">预设自定义字段模板</string>
+    <string name="settings_custom_fields_section_desc">编辑密码库条目时可一键套用的常用自定义字段。</string>
+    <string name="settings_custom_fields_empty">暂无预设模板，可添加安全问题、PIN 或备用邮箱等常用字段。</string>
+    <string name="settings_custom_fields_add_btn">添加字段模板</string>
+    <string name="settings_custom_fields_dialog_add_title">新建字段模板</string>
+    <string name="settings_custom_fields_dialog_edit_title">编辑字段模板</string>
+    <string name="settings_custom_fields_name_label">字段名称</string>
+    <string name="settings_custom_fields_type_label">字段类型</string>
+    <string name="settings_custom_fields_masked_title">默认遮罩显示</string>
+    <string name="settings_custom_fields_masked_desc">在条目详情中默认隐藏内容，点击后再显示</string>
+    <string name="settings_custom_fields_masked_badge">已遮罩</string>
+    <string name="settings_custom_fields_edit_cd">编辑模板 %1$s</string>
+    <string name="settings_custom_fields_delete_cd">删除模板 %1$s</string>
+    <string name="settings_custom_fields_save">保存</string>
+    <string name="settings_custom_fields_cancel">取消</string>
+    <string name="settings_custom_field_type_text">文本</string>
+    <string name="settings_custom_field_type_hidden">隐藏</string>
+    <string name="settings_custom_field_type_email">邮箱</string>
+    <string name="settings_custom_field_type_phone">电话</string>
+    <string name="settings_custom_field_type_date">日期</string>
+
+    <!-- Appearance Scale & Contrast -->
+    <string name="appearance_scale_slider_title">界面缩放</string>
+    <string name="appearance_scale_percent_dpi">%1$d%% · 约 %2$d DPI</string>
+    <string name="appearance_scale_reset_btn">重置 100%</string>
+    <string name="appearance_contrast_preview_title">对比度与强调色预览</string>
+    <string name="appearance_contrast_mode_high">纯色高对比度</string>
+    <string name="appearance_contrast_mode_standard">标准对比度</string>
+    <string name="appearance_contrast_glass_on">LiquidGlass 已开启</string>
+    <string name="appearance_contrast_glass_off">不透明纯色表面</string>
+    <string name="appearance_contrast_sample_title">主表面文字可读性示例</string>
+    <string name="appearance_contrast_sample_subtitle">强调色对比度与卡片描边将随主题设置实时变化。</string>
+    <string name="appearance_contrast_primary_chip">主色</string>
+    <string name="appearance_contrast_accent_chip">强调色</string>
+
+    <!-- Dock Enhancements -->
+    <string name="settings_dock_auto_hide_title">仅剩 1 个标签时自动隐藏底栏</string>
+    <string name="settings_dock_auto_hide_desc">当仅激活单个导航模块时隐藏悬浮底部导航栏</string>
+
+    <!-- Diagnostics Secondary Auth Gate -->
+    <string name="settings_diag_auth_title">查看诊断日志前请确认</string>
+    <string name="settings_diag_auth_body">诊断日志不包含主密码与密码库机密，但可能包含应用版本、时间戳及错误元数据。请确认以解锁日志预览与导出。</string>
+    <string name="settings_diag_auth_confirm">验证并继续</string>
+    <string name="settings_diag_auth_cancel">取消</string>
+    <string name="settings_diag_locked_hint">预览或导出诊断日志前需要进行二次安全确认。</string>
+    <string name="settings_diag_unlocked_badge">已验证</string>
+</resources>

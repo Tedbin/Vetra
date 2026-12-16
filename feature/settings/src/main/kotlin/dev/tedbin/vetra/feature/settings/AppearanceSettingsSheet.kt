@@ -88,6 +88,8 @@ fun AppearanceSettingsSheet(
     onReduceMotionChanged: (Boolean) -> Unit = {},
     solidHighContrastMode: Boolean = false,
     onSolidHighContrastModeChanged: (Boolean) -> Unit = {},
+    interfaceScalePercent: Int? = null,
+    onInterfaceScalePercentChanged: (Int) -> Unit = {},
 ) {
     VetraSheet(onDismissRequest = onDismiss) {
         Column(
@@ -115,12 +117,14 @@ fun AppearanceSettingsSheet(
                 uiScale = uiScale,
                 hapticsLevel = hapticsLevel,
                 reduceMotion = reduceMotion,
+                interfaceScalePercent = interfaceScalePercent,
                 onThemeModeChanged = onThemeModeChanged,
                 onAmoledBlackChanged = onAmoledBlackChanged,
                 onColorPaletteChanged = onColorPaletteChanged,
                 onSeedColorChanged = onSeedColorChanged,
                 onCatppuccinFlavorChanged = onCatppuccinFlavorChanged,
                 onUiScaleChanged = onUiScaleChanged,
+                onInterfaceScalePercentChanged = onInterfaceScalePercentChanged,
                 onHapticsLevelChanged = onHapticsLevelChanged,
                 onReduceMotionChanged = onReduceMotionChanged,
                 onGlassEffectChanged = onGlassEffectChanged,

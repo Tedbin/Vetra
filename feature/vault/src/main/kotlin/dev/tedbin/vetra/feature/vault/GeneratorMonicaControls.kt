@@ -5,11 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -41,8 +43,8 @@ import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import kotlin.math.roundToInt
 
 /**
- * Monica-style `IntegerSliderWithInput`: label + tappable numeric badge that opens inline
- * keyboard entry, paired with a Material 3 slider.
+ * Monica-style `IntegerSliderWithInput`: label + tappable numeric badge (`>= 48.dp` touch target)
+ * that opens inline keyboard entry, paired with a Material 3 slider.
  */
 @Composable
 internal fun MonicaIntegerSliderWithInput(
@@ -71,7 +73,7 @@ internal fun MonicaIntegerSliderWithInput(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -82,7 +84,8 @@ internal fun MonicaIntegerSliderWithInput(
                 text = label,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Medium,
-                color = scheme.onSurface,
+                color = if (enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.38f),
+                modifier = Modifier.weight(1f),
             )
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -92,7 +95,7 @@ internal fun MonicaIntegerSliderWithInput(
                     color = if (editing) scheme.primary else scheme.outlineVariant.copy(alpha = 0.6f),
                 ),
                 modifier = Modifier
-                    .widthIn(min = 52.dp)
+                    .sizeIn(minWidth = 52.dp, minHeight = 48.dp)
                     .clickable(enabled = enabled && !editing, role = Role.Button) {
                         haptics.segmentTick()
                         draft = value.toString()
@@ -129,12 +132,13 @@ internal fun MonicaIntegerSliderWithInput(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                             ),
-                            color = scheme.primary,
+                            color = if (enabled) scheme.primary else scheme.onSurface.copy(alpha = 0.38f),
                         )
                     }
                 }
             }
         }
+        @Suppress("DEPRECATION")
         Slider(
             value = value.toFloat(),
             onValueChange = { next ->
@@ -202,7 +206,7 @@ internal fun MonicaGeneratorToggleRow(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = scheme.onSurface,
+                color = if (enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.38f),
                 modifier = Modifier.weight(1f),
             )
             Switch(
@@ -213,6 +217,44 @@ internal fun MonicaGeneratorToggleRow(
                     onCheckedChange(next)
                 },
             )
+        }
+    }
+}
+
+/**
+ * M3E grouped settings card container used across Monica-aligned Generator parameter sections.
+ */
+@Composable
+internal fun MonicaGeneratorGroupCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailingHeader: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                trailingHeader?.invoke()
+            }
+            content()
         }
     }
 }

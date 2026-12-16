@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edit_saving">Saving…</string>
+    <string name="edit_load_existing_failed_title">Unable to load entry</string>
+    <string name="edit_load_existing_failed_message">The entry could not be loaded. Check your vault status and try again.</string>
+    <string name="edit_load_existing_retry">Retry</string>
+    <string name="edit_block_collapse">Collapse section</string>
+    <string name="edit_block_expand">Expand section</string>
+    <string name="edit_block_remove">Remove section</string>
+    <string name="edit_remove_block_confirm_title">Remove section?</string>
+    <string name="edit_remove_block_confirm_message">This section contains data. Removing it will clear its fields.</string>
+    <string name="edit_remove_block_confirm_action">Remove</string>
+
+    <string name="edit_custom_field_mark_sensitive">Mark as sensitive</string>
+    <string name="edit_custom_field_mark_plain">Mark as plain text</string>
+    <string name="edit_custom_field_delete_desc">Delete custom field</string>
+    <string name="edit_custom_field_templates_label">Saved templates</string>
+
+    <string name="edit_icon_clear">Clear icon</string>
+    <string name="edit_icon_import_image">Import image</string>
+    <string name="edit_icon_imported_label">Imported</string>
+    <string name="edit_icon_import_failed">Could not decode selected image</string>
+
+    <string name="edit_copy_username_desc">Copy username</string>
+    <string name="edit_generate_username_desc">Generate username</string>
+    <string name="edit_url_move_up_desc">Move URL up</string>
+    <string name="edit_url_move_down_desc">Move URL down</string>
+    <string name="edit_url_match_mode_desc">URL match mode</string>
+    <string name="edit_url_match_base_domain">Base domain</string>
+    <string name="edit_url_match_host">Host</string>
+    <string name="edit_url_match_starts_with">Starts with</string>
+    <string name="edit_url_match_exact">Exact</string>
+    <string name="edit_url_match_regex">Regex</string>
+    <string name="edit_url_match_never">Never</string>
+
+    <string name="edit_otp_params_action">OTP parameters</string>
+    <string name="edit_otp_params_title">OTP parameters</string>
+    <string name="edit_otp_type_label">Type</string>
+    <string name="edit_otp_type_totp">TOTP</string>
+    <string name="edit_otp_type_steam">Steam</string>
+    <string name="edit_otp_period_label">Period</string>
+    <string name="edit_otp_period_seconds">%1$ds</string>
+    <string name="edit_otp_digits_label">Digits</string>
+    <string name="edit_otp_algorithm_label">Algorithm</string>
+    <string name="edit_otp_params_apply">Apply</string>
+    <string name="edit_otp_params_need_secret">Enter a Base32 secret first to apply parameters.</string>
+</resources>

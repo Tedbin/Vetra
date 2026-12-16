@@ -94,6 +94,8 @@ fun AppearanceSettingsScreen(
     solidHighContrastMode: Boolean = false,
     onSolidHighContrastModeChanged: (Boolean) -> Unit = {},
     glassState: VetraGlassState = rememberVetraGlassState(),
+    interfaceScalePercent: Int? = null,
+    onInterfaceScalePercentChanged: (Int) -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
@@ -130,12 +132,14 @@ fun AppearanceSettingsScreen(
                     uiScale = uiScale,
                     hapticsLevel = hapticsLevel,
                     reduceMotion = reduceMotion,
+                    interfaceScalePercent = interfaceScalePercent,
                     onThemeModeChanged = onThemeModeChanged,
                     onAmoledBlackChanged = onAmoledBlackChanged,
                     onColorPaletteChanged = onColorPaletteChanged,
                     onSeedColorChanged = onSeedColorChanged,
                     onCatppuccinFlavorChanged = onCatppuccinFlavorChanged,
                     onUiScaleChanged = onUiScaleChanged,
+                    onInterfaceScalePercentChanged = onInterfaceScalePercentChanged,
                     onHapticsLevelChanged = onHapticsLevelChanged,
                     onReduceMotionChanged = onReduceMotionChanged,
                     onGlassEffectChanged = onGlassEffectChanged,
@@ -182,12 +186,14 @@ internal fun AppearanceSettingsContent(
     uiScale: VetraUiScale,
     hapticsLevel: VetraHapticsLevel,
     reduceMotion: Boolean,
+    interfaceScalePercent: Int? = null,
     onThemeModeChanged: (VetraThemeMode) -> Unit,
     onAmoledBlackChanged: (Boolean) -> Unit,
     onColorPaletteChanged: (VetraColorPalette) -> Unit,
     onSeedColorChanged: (VetraSeedColor?) -> Unit,
     onCatppuccinFlavorChanged: (VetraCatppuccinFlavor?) -> Unit,
     onUiScaleChanged: (VetraUiScale) -> Unit,
+    onInterfaceScalePercentChanged: (Int) -> Unit = {},
     onHapticsLevelChanged: (VetraHapticsLevel) -> Unit,
     onReduceMotionChanged: (Boolean) -> Unit,
     onGlassEffectChanged: (Boolean) -> Unit,
@@ -259,22 +265,13 @@ internal fun AppearanceSettingsContent(
         onTunePalette = { showTuneSheet = true },
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsSectionHeader(stringResource(R.string.appearance_ui_scale))
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            VetraUiScale.entries.forEachIndexed { idx, scale ->
-                SegmentedButton(
-                    selected = uiScale == scale,
-                    onClick = {
-                        performReliableVetraHaptic(view, hapticsLevel, VetraHapticIntent.SEGMENT_TICK)
-                        onUiScaleChanged(scale)
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = VetraUiScale.entries.size),
-                    label = { Text(scale.percentLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                )
-            }
-        }
-    }
+    AppearanceInterfaceScaleSliderSection(
+        uiScale = uiScale,
+        interfaceScalePercent = interfaceScalePercent,
+        hapticsLevel = hapticsLevel,
+        onUiScaleChanged = onUiScaleChanged,
+        onInterfaceScalePercentChanged = onInterfaceScalePercentChanged,
+    )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsSectionHeader(stringResource(R.string.appearance_haptics_level))
@@ -329,6 +326,11 @@ internal fun AppearanceSettingsContent(
             )
         }
     }
+
+    AppearanceContrastAccentPreviewCard(
+        solidHighContrastMode = solidHighContrastMode,
+        glassEffectEnabled = glassEffectEnabled,
+    )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsSectionHeader(stringResource(R.string.settings_language))

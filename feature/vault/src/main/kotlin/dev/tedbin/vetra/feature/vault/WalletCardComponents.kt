@@ -185,7 +185,8 @@ internal fun WalletStackCard(
  *   high-contrast `onPrimaryContainer` typography, card title + bank/issuer subtitle top-left,
  *   `MoreVert` overflow top-right, large spaced masked number, crisp white rounded network badge
  *   bottom-left, and `Expires` + `MM/YY` bottom-right.
- * - Custom photo (`photoBytes != null`): ID-1 tactile artwork clipped to `20.dp` corners.
+ * - Custom photo (`photoBytes != null`): ID-1 tactile artwork clipped to `20.dp` corners,
+ *   respecting `vetra_card_face_mode` (`ALL` / `CARD_NUMBER_ONLY` / `HIDDEN`).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -207,6 +208,9 @@ internal fun WalletHeroCardFace(
     val bankOrIssuer = bankName.ifBlank { detail.summary.title }
     val holder = detail.plainFieldAny("CardHolder", "Card Holder")
     val expiryText = detail.plainFieldAny("CardExpiry", "Card Expiry", "Expiry Date")
+    val faceMode = remember(detail.customFields) {
+        CardFaceDisplayMode.fromRaw(detail.plainField(CARD_FACE_MODE_FIELD))
+    }
     val networkBrand = remember(explicitBrand, bankOrIssuer) { detectCardBrand(explicitBrand.ifBlank { bankOrIssuer }, "") }
     val networkSpec = remember(detail) { resolveWalletCardNetworkSpec(detail) }
     val displayNumber = if (isScreenRecordingActive) "•••• •••• •••• ••••" else extractMaskedLastFour(detail)
@@ -227,39 +231,49 @@ internal fun WalletHeroCardFace(
                     modifier = Modifier.combinedClickable(onClick = onOpenDetail, onLongClick = onImportPhotoClick, role = Role.Button),
                     backgroundContent = { CardPhotoBackgroundLayer(photoBytes = photoBytes, isScreenRecordingActive = isScreenRecordingActive) },
                 ) {
-                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = bankOrIssuer,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (networkSpec != null) {
-                                Surface(shape = RoundedCornerShape(8.dp), color = Color.White.copy(alpha = 0.94f)) {
-                                    VetraCardNetworkBadge(spec = networkSpec, width = 44.dp, height = 26.dp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    if (faceMode != CardFaceDisplayMode.HIDDEN) {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                            if (faceMode == CardFaceDisplayMode.ALL) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = bankOrIssuer,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (networkSpec != null) {
+                                        Surface(shape = RoundedCornerShape(8.dp), color = Color.White.copy(alpha = 0.94f)) {
+                                            VetraCardNetworkBadge(spec = networkSpec, width = 44.dp, height = 26.dp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                        }
+                                    }
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                VetraEmvChipVector(width = 38.dp, height = 28.dp)
+                                VetraForceLtr {
+                                    Text(text = displayNumber, style = VetraSecretTypography.cardNumberMono, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            VetraEmvChipVector(width = 38.dp, height = 28.dp)
-                            VetraForceLtr {
-                                Text(text = displayNumber, style = VetraSecretTypography.cardNumberMono, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (faceMode == CardFaceDisplayMode.ALL) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(text = holder.ifBlank { detail.summary.title }, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.92f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (expiryText.isNotBlank()) VetraForceLtr { Text(expiryText, style = VetraSecretTypography.otpInline, color = Color.White.copy(alpha = 0.86f)) }
+                                    }
+                                    if (showExpiryAlert) CardExpiryStatusBadge(expiryInfo = expiryInfo)
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.height(4.dp))
                             }
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(text = holder.ifBlank { detail.summary.title }, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.92f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (expiryText.isNotBlank()) VetraForceLtr { Text(expiryText, style = VetraSecretTypography.otpInline, color = Color.White.copy(alpha = 0.86f)) }
-                            }
-                            if (showExpiryAlert) CardExpiryStatusBadge(expiryInfo = expiryInfo)
                         }
                     }
                 }
@@ -393,7 +407,7 @@ internal fun WalletHeroCardFace(
 
         if (isStacked) {
             WalletStackControls(
-                cardCount = stackBadgeCount!!,
+                cardCount = stackBadgeCount,
                 onToggleExpand = onToggleStack,
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
             )

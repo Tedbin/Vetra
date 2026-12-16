@@ -1,6 +1,7 @@
 package dev.tedbin.vetra.feature.settings
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +23,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -40,8 +44,11 @@ import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraM3eTokens
 import dev.tedbin.vetra.core.designsystem.VetraSegmentedCard
+import dev.tedbin.vetra.core.designsystem.VetraSettingsActionRow
 import dev.tedbin.vetra.core.designsystem.VetraSheet
+import dev.tedbin.vetra.core.designsystem.monicaFrostedCardColors
 import dev.tedbin.vetra.core.session.VetraSecurityPreferences
+import kotlinx.coroutines.delay
 
 enum class VetraDockModule(
     val id: String,
@@ -157,10 +164,24 @@ fun DockCustomizationSheet(
     currentTabIds: List<String>,
     onApplyTabIds: (List<String>) -> Unit,
     onDismiss: () -> Unit,
+    autoHideSingleTab: Boolean? = null,
+    onAutoHideSingleTabChanged: (Boolean) -> Unit = {},
 ) {
+    val context = LocalContext.current
     var draftTabs by remember(currentTabIds) { mutableStateOf(DockCustomizationRules.normalize(currentTabIds)) }
+    var autoHideSingle by remember(context, autoHideSingleTab) {
+        mutableStateOf(autoHideSingleTab ?: SettingsSubpagePreferences.loadDockAutoHideSingleTab(context))
+    }
+    var highlightedModuleId by remember { mutableStateOf<String?>(null) }
     val orderedModules = remember(draftTabs) { DockCustomizationRules.orderedDisplayModules(draftTabs) }
     val validationState = remember(draftTabs) { DockCustomizationRules.validate(draftTabs) }
+
+    LaunchedEffect(highlightedModuleId) {
+        if (highlightedModuleId != null) {
+            delay(550L)
+            highlightedModuleId = null
+        }
+    }
 
     VetraSheet(onDismissRequest = onDismiss) {
         Column(
@@ -190,12 +211,51 @@ fun DockCustomizationSheet(
                     )
                 }
             }
+            VetraSegmentedCard(
+                index = 0,
+                count = 1,
+                onClick = {
+                    val next = !autoHideSingle
+                    autoHideSingle = next
+                    SettingsSubpagePreferences.saveDockAutoHideSingleTab(context, next)
+                    onAutoHideSingleTabChanged(next)
+                },
+            ) {
+                VetraSettingsActionRow(
+                    icon = VetraActionIcons.Tune,
+                    title = stringResource(R.string.settings_dock_auto_hide_title),
+                    subtitle = stringResource(R.string.settings_dock_auto_hide_desc),
+                    trailing = {
+                        Switch(
+                            checked = autoHideSingle,
+                            onCheckedChange = {
+                                autoHideSingle = it
+                                SettingsSubpagePreferences.saveDockAutoHideSingleTab(context, it)
+                                onAutoHideSingleTabChanged(it)
+                            },
+                        )
+                    },
+                )
+            }
             Column(verticalArrangement = Arrangement.spacedBy(VetraM3eTokens.ConnectedCardSpacing)) {
                 orderedModules.forEachIndexed { idx, module ->
                     val enabledIndex = draftTabs.indexOf(module.id)
                     val isEnabled = enabledIndex >= 0
-                    VetraSegmentedCard(index = idx, count = orderedModules.size) {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val isHighlighted = highlightedModuleId == module.id
+                    val cardColor by animateColorAsState(
+                        targetValue = if (isHighlighted) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            monicaFrostedCardColors()
+                        },
+                        label = "dock_reorder_highlight",
+                    )
+                    VetraSegmentedCard(
+                        index = idx,
+                        count = orderedModules.size,
+                        containerColor = cardColor,
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             VetraIconBadge(icon = module.icon())
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -207,10 +267,22 @@ fun DockCustomizationSheet(
                                 Text(stringResource(module.descRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (isEnabled) {
-                                IconButton(onClick = { draftTabs = DockCustomizationRules.moveModule(draftTabs, module.id, -1) }, enabled = enabledIndex > 0) {
+                                IconButton(
+                                    onClick = {
+                                        draftTabs = DockCustomizationRules.moveModule(draftTabs, module.id, -1)
+                                        highlightedModuleId = module.id
+                                    },
+                                    enabled = enabledIndex > 0,
+                                ) {
                                     Icon(VetraExtraIcons.ExpandLess, contentDescription = stringResource(R.string.m5_t4_dock_move_up))
                                 }
-                                IconButton(onClick = { draftTabs = DockCustomizationRules.moveModule(draftTabs, module.id, +1) }, enabled = enabledIndex < draftTabs.lastIndex) {
+                                IconButton(
+                                    onClick = {
+                                        draftTabs = DockCustomizationRules.moveModule(draftTabs, module.id, +1)
+                                        highlightedModuleId = module.id
+                                    },
+                                    enabled = enabledIndex < draftTabs.lastIndex,
+                                ) {
                                     Icon(VetraExtraIcons.ExpandMore, contentDescription = stringResource(R.string.m5_t4_dock_move_down))
                                 }
                             }
@@ -220,13 +292,13 @@ fun DockCustomizationSheet(
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = { draftTabs = DockCustomizationRules.resetToDefault() }, modifier = Modifier.weight(1f)) {
+                OutlinedButton(onClick = { draftTabs = DockCustomizationRules.resetToDefault() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.m5_t4_dock_reset_default))
                 }
                 Button(
                     enabled = validationState == DockValidationState.VALID,
                     onClick = { onApplyTabIds(DockCustomizationRules.normalize(draftTabs)); onDismiss() },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.m5_t4_dock_save))
                 }

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mode names, result titles, and settings titles -->
+    <string name="gen_monica_mode_memorable">易记密码</string>
+    <string name="gen_monica_result_memorable">生成的易记密码</string>
+    <string name="gen_monica_settings_memorable">易记密码设置</string>
+    <string name="gen_monica_mode_username_alias">用户名与邮箱别名</string>
+    <string name="gen_monica_result_username_alias">生成的用户名 / 别名</string>
+    <string name="gen_monica_settings_username_alias">用户名与邮箱别名设置</string>
+
+    <!-- Split button dropdown sections -->
+    <string name="gen_monica_group_text_credentials">文本凭据</string>
+    <string name="gen_monica_group_crypto_keys">加密密钥</string>
+
+    <!-- Result card actions & feedback -->
+    <string name="gen_monica_copied_state">已复制</string>
+    <string name="gen_monica_more_actions">更多操作</string>
+    <string name="gen_monica_save_as_password">存为密码</string>
+    <string name="gen_monica_save_as_username">存为用户名</string>
+    <string name="gen_monica_entropy_bits">%1$d 位熵</string>
+    <string name="gen_monica_ssh_generating">正在生成 %1$s 密钥对…</string>
+    <string name="gen_monica_ssh_fingerprint_label">SHA-256 指纹</string>
+    <string name="gen_monica_ssh_algorithm_label">算法</string>
+
+    <!-- Password parameters -->
+    <string name="gen_monica_exclude_similar">排除相似字符 (0OlI1)</string>
+    <string name="gen_monica_exclude_ambiguous_chars">排除易混淆符号</string>
+    <string name="gen_monica_min_uppercase">最少大写字母</string>
+    <string name="gen_monica_min_lowercase">最少小写字母</string>
+    <string name="gen_monica_symbol_rules_title">自定义与排除符号</string>
+    <string name="gen_monica_symbol_rules_toggle">展开或收起符号规则</string>
+    <string name="gen_monica_custom_symbols_label">自定义符号集（可选）</string>
+    <string name="gen_monica_custom_symbols_hint">留空则使用默认符号集</string>
+    <string name="gen_monica_excluded_symbols_label">排除的符号（可选）</string>
+    <string name="gen_monica_excluded_symbols_hint">例如 &quot; \ `</string>
+
+    <!-- Memorable & Passphrase parameters -->
+    <string name="gen_monica_separator_label">词间分隔符</string>
+    <string name="gen_monica_separator_none">无</string>
+    <string name="gen_monica_custom_separator_label">自定义分隔符</string>
+    <string name="gen_monica_fixed_word_label">固定词（可选）</string>
+    <string name="gen_monica_fixed_word_hint">随机插入到短语中</string>
+    <string name="gen_monica_include_symbol">包含符号</string>
+
+    <!-- Username & Local Email Alias parameters -->
+    <string name="gen_monica_submode_username">随机用户名</string>
+    <string name="gen_monica_submode_email_alias">本地 + 邮箱别名</string>
+    <string name="gen_monica_username_prefix_label">前缀（可选）</string>
+    <string name="gen_monica_username_prefix_hint">例如 dev_</string>
+    <string name="gen_monica_base_email_label">基础邮箱地址</string>
+    <string name="gen_monica_base_email_hint">name@example.com</string>
+    <string name="gen_monica_alias_tag_length">随机标签长度：%1$d</string>
+    <string name="gen_monica_alias_local_note">纯离线 RFC 5233 加号别名（user+tag@domain），无任何网络请求。</string>
+
+    <!-- SSH Key parameters -->
+    <string name="gen_monica_ssh_key_type_label">密钥算法</string>
+    <string name="gen_monica_ssh_ed25519">Ed25519</string>
+    <string name="gen_monica_ssh_rsa_2048">RSA 2048</string>
+    <string name="gen_monica_ssh_rsa_3072">RSA 3072</string>
+    <string name="gen_monica_ssh_rsa_4096">RSA 4096</string>
+    <string name="gen_monica_ssh_local_note">100% 离线生成标准 OpenSSH 格式密钥，私钥绝不写入磁盘。</string>
+
+    <!-- History sheet -->
+    <string name="gen_monica_history_filter_all">全部</string>
+    <string name="gen_monica_history_filter_copied">已复制</string>
+    <string name="gen_monica_history_copied_badge">已复制</string>
+    <string name="gen_monica_history_view_full">查看完整内容</string>
+    <string name="gen_monica_history_delete_item">删除</string>
+    <string name="gen_monica_history_clear_title">清空本次会话历史？</string>
+    <string name="gen_monica_history_clear_message">确定移除本次会话中全部 %1$d 条生成记录？</string>
+    <string name="gen_monica_history_clear_confirm">全部清空</string>
+    <string name="gen_monica_history_full_value_title">完整生成内容</string>
+    <string name="gen_monica_history_empty_filter">当前筛选条件下暂无记录</string>
+    <string name="gen_monica_history_item_actions">记录操作</string>
+
+    <!-- Embedded sheet & panel -->
+    <string name="gen_monica_sheet_mode_password">密码</string>
+    <string name="gen_monica_sheet_mode_passphrase">短语</string>
+    <string name="gen_monica_sheet_mode_pin">PIN</string>
+    <string name="gen_monica_sheet_mode_alias">用户名 / 别名</string>
+    <string name="gen_monica_toggle_upper">大写字母 (A–Z)</string>
+    <string name="gen_monica_toggle_lower">小写字母 (a–z)</string>
+    <string name="gen_monica_toggle_digits">数字 (0–9)</string>
+    <string name="gen_monica_toggle_symbols">符号 (!@#)</string>
+    <string name="gen_monica_masked_preview">录屏保护中已隐藏</string>
+</resources>

@@ -1,11 +1,9 @@
 package dev.tedbin.vetra.feature.vault
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,42 +16,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Label
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.monicaFrostedCardBorder
-import dev.tedbin.vetra.core.designsystem.monicaFrostedCardColors
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.model.CustomIconMeta
@@ -62,6 +48,9 @@ import dev.tedbin.vetra.core.model.EntryKind
 import dev.tedbin.vetra.core.model.GroupSummary
 import dev.tedbin.vetra.core.model.VaultTemplateContract
 import dev.tedbin.vetra.core.session.toZeroizableCharArray
+import kotlinx.coroutines.delay
+
+private const val LOAD_EXISTING_TIMEOUT_MS = 6000L
 
 @Composable
 fun EntryEditScreen(
@@ -85,10 +74,21 @@ fun EntryEditScreen(
     onAttachDocumentPhoto: (() -> Unit)? = null,
     onAddAttachment: (() -> Unit)? = null,
     onRemoveAttachment: ((String) -> Unit)? = null,
+    onRetryLoadExisting: (() -> Unit)? = null,
+    customIconBytesProvider: ((String) -> ByteArray?)? = null,
+    onImportCustomIcon: ((uuid: String, pngBytes: ByteArray) -> Unit)? = null,
 ) {
     val haptics = rememberVetraHaptics()
-    val focusManager = LocalFocusManager.current
     val isLoadingExisting = existingEntryUuid != null && existingDetail == null
+    var loadRetryNonce by remember(existingEntryUuid) { mutableIntStateOf(0) }
+    var loadExistingTimedOut by remember(existingEntryUuid, loadRetryNonce) { mutableStateOf(false) }
+    LaunchedEffect(existingEntryUuid, existingDetail, loadRetryNonce) {
+        if (existingEntryUuid != null && existingDetail == null) {
+            delay(LOAD_EXISTING_TIMEOUT_MS)
+            loadExistingTimedOut = true
+        } else loadExistingTimedOut = false
+    }
+
     val formKey = "${existingEntryUuid.orEmpty()}:${existingDetail != null}:${defaultKind.name}"
     val initialKind = existingDetail?.summary?.kind ?: defaultKind
     val initialSubtype = existingDetail?.plainField(VaultTemplateContract.TEMPLATE_TYPE_KEY)
@@ -114,6 +114,7 @@ fun EntryEditScreen(
     var selectedGroupUuid by remember(formKey) { mutableStateOf(initialGroupUuid) }
     var isFavorite by remember(formKey) { mutableStateOf(initialFavorite) }
     var selectedIconKey by remember(formKey) { mutableStateOf(initialIconKey) }
+    val importedCustomIcons = remember(formKey) { mutableStateMapOf<String, ByteArray>() }
     var expiryDaysOption by remember(formKey) { mutableIntStateOf(initialExpiryOption) }
     var customExpiryEpochSec by remember(formKey) { mutableStateOf(initialCustomExpiry) }
     var title by remember(formKey) { mutableStateOf(initialTitle) }
@@ -125,7 +126,10 @@ fun EntryEditScreen(
     var noteMarkdown by remember(formKey) { mutableStateOf(initialNoteMarkdown) }
     var clearExistingTotp by remember(formKey) { mutableStateOf(false) }
     var blockOrder by remember(formKey) { mutableStateOf(initialBlockOrder) }
-    var explicitlyShownBlocks by remember(formKey) { mutableStateOf<Set<EntryContentBlock>>(emptySet()) }
+    var explicitlyShownBlocks by remember(formKey) {
+        mutableStateOf(if (existingEntryUuid == null && initialKind == EntryKind.Login) setOf(EntryContentBlock.URLS, EntryContentBlock.TOTP) else emptySet())
+    }
+    var hiddenOptionalBlocks by remember(formKey) { mutableStateOf<Set<EntryContentBlock>>(emptySet()) }
     var showValidationErrors by remember(formKey) { mutableStateOf(false) }
     var showAddContentSheet by remember { mutableStateOf(false) }
     var showTotpQrSheet by remember { mutableStateOf(false) }
@@ -133,9 +137,7 @@ fun EntryEditScreen(
     var showExpiryPicker by remember { mutableStateOf(false) }
     var showIconPickerDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember(formKey) { mutableStateOf(false) }
-    var metadataExpanded by remember(formKey) {
-        mutableStateOf(existingDetail?.summary?.tags?.isNotEmpty() == true || existingDetail?.summary?.expires == true || initialIconKey != null)
-    }
+    var metadataExpanded by remember(formKey) { mutableStateOf(existingDetail?.summary?.tags?.isNotEmpty() == true || existingDetail?.summary?.expires == true) }
 
     val initCardHolder = existingDetail?.plainField(VaultTemplateContract.CARD_HOLDER).orEmpty()
     val initCardExpiry = existingDetail?.plainField(VaultTemplateContract.CARD_EXPIRY).orEmpty()
@@ -202,11 +204,11 @@ fun EntryEditScreen(
     val supportedBlocks = remember(selectedKind) { supportedEntryBlocksFor(selectedKind) }
     val visibleBlocks = resolveVisibleEntryBlocks(
         blockOrder = blockOrder, kind = selectedKind,
-        hasExistingTotp = existingDetail?.summary?.hasTotp == true, hasTotpInput = totpState.text.isNotEmpty(),
-        hasUrls = urlsMultiline.isNotBlank() || androidAppsMultiline.isNotBlank(), hasNotes = notes.isNotBlank(),
-        hasCustomFields = customFields.isNotEmpty() || pendingProtectedFields.isNotEmpty() || newFieldKey.isNotBlank(),
+        hasExistingTotp = existingDetail?.summary?.hasTotp == true && !clearExistingTotp,
+        hasTotpInput = totpState.text.isNotEmpty(), hasUrls = urlsMultiline.isNotBlank() || androidAppsMultiline.isNotBlank(),
+        hasNotes = notes.isNotBlank(), hasCustomFields = customFields.isNotEmpty() || pendingProtectedFields.isNotEmpty() || newFieldKey.isNotBlank(),
         explicitlyShown = explicitlyShownBlocks,
-    )
+    ).filter { it !in hiddenOptionalBlocks }
     val addableBlocks = blockOrder.filter { it in supportedBlocks && it !in visibleBlocks }
 
     val initialSnapshot = remember(formKey) {
@@ -248,21 +250,28 @@ fun EntryEditScreen(
     }
 
     fun requestCancel() {
-        if (hasUnsavedChanges && !state.isSaving) showDiscardDialog = true
-        else { clearAllSecretStates(); onCancelClick() }
+        if (hasUnsavedChanges && !state.isSaving) showDiscardDialog = true else { clearAllSecretStates(); onCancelClick() }
     }
 
     BackHandler(enabled = hasUnsavedChanges && !state.isSaving) { showDiscardDialog = true }
 
+    val untitledNoteFallback = stringResource(R.string.vault_entry_untitled)
     fun submitSave() {
-        if (!validation.isValid) { showValidationErrors = true; haptics.reject(); return }
+        val resolvedTitle = if (selectedKind == EntryKind.SecureNote && title.isBlank() && notes.isNotBlank()) {
+            resolveMonicaNoteTitle(title, notes, untitledNoteFallback)
+        } else {
+            title
+        }
+        val effectiveValidation = if (resolvedTitle != title) {
+            validateEntryEditForm(title = resolvedTitle, totpInput = totpState.text, clearExistingTotp = clearExistingTotp)
+        } else {
+            validation
+        }
+        if (!effectiveValidation.isValid) { showValidationErrors = true; haptics.reject(); return }
+        if (resolvedTitle != title) { title = resolvedTitle }
         haptics.confirm()
         val pwChars = if (passwordState.text.isNotEmpty()) passwordState.text.toZeroizableCharArray() else null
-        val totpChars = when {
-            clearExistingTotp -> CharArray(0)
-            totpState.text.isNotEmpty() -> totpState.text.toZeroizableCharArray()
-            else -> null
-        }
+        val totpChars = when { clearExistingTotp -> CharArray(0); totpState.text.isNotEmpty() -> totpState.text.toZeroizableCharArray(); else -> null }
         val protectedMap = LinkedHashMap<String, CharArray>()
         when {
             selectedKind == EntryKind.BankCard -> {
@@ -274,17 +283,16 @@ fun EntryEditScreen(
             templateSubtype == VaultTemplateContract.TEMPLATE_SSH && sshPrivateKeyState.text.isNotEmpty() -> protectedMap[VaultTemplateContract.SSH_PRIVATE_KEY] = sshPrivateKeyState.text.toZeroizableCharArray()
             templateSubtype == VaultTemplateContract.TEMPLATE_WIFI && wifiPasswordState.text.isNotEmpty() -> protectedMap[VaultTemplateContract.WIFI_PASSWORD] = wifiPasswordState.text.toZeroizableCharArray()
         }
-        pendingProtectedFields.forEach { (k, chars) -> if (chars.isNotEmpty()) protectedMap[k] = chars.copyOf() }
+        pendingProtectedFields.forEach { (k, chars) -> if (k.isNotBlank() && chars.isNotEmpty()) protectedMap[k.trim()] = chars.copyOf() }
 
         val plainMap = LinkedHashMap<String, String>()
-        customFields.forEach { (k, v) -> plainMap[k] = v }
+        customFields.forEach { (k, v) -> if (k.isNotBlank()) plainMap[k.trim()] = v }
         serializeEntryBlockOrder(blockOrder, selectedKind)?.let { plainMap[VETRA_BLOCK_ORDER_KEY] = it }
         val urlList = urlsMultiline.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
         val appPkgs = androidAppsMultiline.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
         plainMap.putAll(buildKp2aUrlCustomFields(extraUrls = urlList.drop(1), androidPackages = appPkgs))
         collectTemplatePlainFields(
-            selectedKind, templateSubtype, noteMarkdown,
-            cardHolder, cardExpiry, cardBrand, cardBank, cardBilling,
+            selectedKind, templateSubtype, noteMarkdown, cardHolder, cardExpiry, cardBrand, cardBank, cardBilling,
             docType, fullName, issuingCountry, issuingAuthority, issueDate, docExpiryDate, birthDate,
             sshHost, sshPort, sshPublicKey, wifiSsid, wifiSecurity, wifiHidden, plainMap,
         )
@@ -292,7 +300,7 @@ fun EntryEditScreen(
         onEvent(
             EntryEditEvent.Save(
                 existingEntryUuid = existingEntryUuid, groupUuid = selectedGroupUuid, kind = selectedKind,
-                title = title, username = username, passwordChars = pwChars, totpUriChars = totpChars,
+                title = resolvedTitle, username = username, passwordChars = pwChars, totpUriChars = totpChars,
                 urls = urlList, tags = tagsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
                 notes = notes, isFavorite = isFavorite, iconKey = selectedIconKey,
                 plainCustomFields = plainMap, protectedCustomFieldsChars = protectedMap,
@@ -303,109 +311,103 @@ fun EntryEditScreen(
 
     DisposableEffect(formKey) { onDispose { clearAllSecretStates() } }
 
+    if (selectedKind == EntryKind.SecureNote && !isLoadingExisting) {
+        MonicaNoteEditorView(
+            isEditing = existingEntryUuid != null, title = title, onTitleChange = { title = it }, notes = notes, onNotesChange = { notes = it },
+            tagsCsv = tagsCsv, onTagsCsvChange = { tagsCsv = it }, isFavorite = isFavorite, onToggleFavorite = { isFavorite = !isFavorite },
+            availableGroups = availableGroups, selectedGroupUuid = selectedGroupUuid, onSelectGroup = { selectedGroupUuid = it },
+            isSaving = state.isSaving, isScreenRecordingActive = isScreenRecordingActive, errorMessage = state.errorMessage,
+            onBackClick = ::requestCancel, onSaveClick = ::submitSave, modifier = modifier,
+        )
+        if (showDiscardDialog) EntryEditDiscardChangesDialog({ showDiscardDialog = false; clearAllSecretStates(); onCancelClick() }, { showDiscardDialog = false })
+        return
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                EntryEditTopBar(
-                    isEditing = existingEntryUuid != null, isSaving = state.isSaving, isLoadingExisting = isLoadingExisting,
-                    isFavorite = isFavorite, onCancel = ::requestCancel, onToggleFavorite = { haptics.segmentTick(); isFavorite = !isFavorite },
-                )
+                EntryEditTopBar(existingEntryUuid != null, state.isSaving, isLoadingExisting, isFavorite, ::requestCancel) { haptics.segmentTick(); isFavorite = !isFavorite }
                 VetraScreenRecordingBanner(isScreenRecordingActive, message = stringResource(R.string.detail_screen_recording_warning))
             }
         },
-        floatingActionButton = { if (!isLoadingExisting) EntryEditSaveFab(enabled = !state.isSaving, onClick = ::submitSave) },
+        floatingActionButton = { if (!isLoadingExisting) EntryEditSavingFab(isSaving = state.isSaving, onClick = ::submitSave) },
     ) { innerPadding ->
         if (isLoadingExisting) {
-            Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator()
-                    Text(stringResource(R.string.edit_loading_existing), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (loadExistingTimedOut || state.errorMessage != null) {
+                EntryEditLoadErrorState(state.errorMessage, { loadExistingTimedOut = false; loadRetryNonce += 1; onRetryLoadExisting?.invoke() }, onCancelClick, Modifier.padding(innerPadding))
+            } else {
+                Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator()
+                        Text(stringResource(R.string.edit_loading_existing), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             return@Scaffold
         }
 
-        val selectIconDesc = stringResource(R.string.edit_select_icon)
+        val customAvatarBitmap = remember(selectedIconKey, importedCustomIcons.size) {
+            val uuid = selectedIconKey?.removePrefix("custom:")?.takeIf { selectedIconKey?.startsWith("custom:") == true }
+            decodeBytesToImageBitmap(uuid?.let { importedCustomIcons[it] ?: customIconBytesProvider?.invoke(it) })
+        }
         Column(
-            modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             state.errorMessage?.let { err -> VaultBannerCard(err, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer) }
             EntryEditGroupSelectorRow(availableGroups, selectedGroupUuid) { selectedGroupUuid = it }
             EntryEditKindChipsRow(
-                selectedKind = selectedKind, isFavorite = isFavorite,
-                onSelectKind = { nextKind -> selectedKind = nextKind; if (existingDetail == null) blockOrder = defaultEntryBlockOrder(nextKind) },
+                selectedKind = selectedKind, isFavorite = isFavorite, enabled = existingEntryUuid == null && !state.isSaving,
+                onSelectKind = { nextKind ->
+                    selectedKind = nextKind
+                    if (existingDetail == null) {
+                        blockOrder = defaultEntryBlockOrder(nextKind); hiddenOptionalBlocks = emptySet()
+                        explicitlyShownBlocks = if (nextKind == EntryKind.Login) setOf(EntryContentBlock.URLS, EntryContentBlock.TOTP) else emptySet()
+                    }
+                },
                 onToggleFavorite = { haptics.segmentTick(); isFavorite = !isFavorite },
                 templateSubtype = templateSubtype, onSelectTemplateSubtype = { templateSubtype = it },
             )
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = monicaFrostedCardColors(),
-                border = monicaFrostedCardBorder(),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Box(Modifier.clip(RoundedCornerShape(16.dp)).clickable(enabled = !state.isSaving) { showIconPickerDialog = true }.semantics { contentDescription = selectIconDesc }) {
-                        VaultThreeTierEntryAvatar(
-                            title = title.ifBlank { "?" }, urls = urlsMultiline.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList(),
-                            iconKey = selectedIconKey, fallbackIcon = entryKindFallbackIcon(selectedKind), size = 56.dp, cornerRadius = 16.dp,
-                        )
-                    }
-                    OutlinedTextField(
-                        value = title, onValueChange = { title = it }, label = { Text(stringResource(R.string.edit_title_label)) },
-                        leadingIcon = { Icon(Icons.Default.Label, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        isError = titleErrorText != null, supportingText = titleErrorText?.let { msg -> { Text(msg) } },
-                        singleLine = true, enabled = !state.isSaving, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                        shape = RoundedCornerShape(14.dp), colors = entryEditBorderlessFieldColors(), modifier = Modifier.weight(1f).bringIntoViewOnFocus(),
-                    )
-                }
-            }
+            EntryEditTitleAvatarCard(
+                title = title, onTitleChange = { title = it }, titleErrorText = titleErrorText,
+                urls = urlsMultiline.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList(),
+                selectedKind = selectedKind, selectedIconKey = selectedIconKey, customAvatarBitmap = customAvatarBitmap,
+                enabled = !state.isSaving, onOpenIconPicker = { showIconPickerDialog = true },
+            )
 
-            visibleBlocks.forEach { block ->
-                MonicaEditSectionCard(icon = entryContentBlockIcon(block), title = stringResource(block.labelRes())) {
-                    when (block) {
-                        EntryContentBlock.CREDENTIALS -> when {
-                            selectedKind == EntryKind.BankCard -> BankCardEditorSection(
-                                cardNumberState, cardCvvState, cardPinState, cardHolder, { cardHolder = it },
-                                cardExpiry, { cardExpiry = it }, cardBrand, { cardBrand = it },
-                                cardBank, { cardBank = it }, cardBilling, { cardBilling = it }, !state.isSaving, isScreenRecordingActive,
-                            )
-                            selectedKind == EntryKind.IdentityDoc -> IdentityDocEditorSection(
-                                docType, { docType = it }, fullName, { fullName = it }, docNumberState,
-                                issuingCountry, { issuingCountry = it }, issuingAuthority, { issuingAuthority = it },
-                                issueDate, { issueDate = it }, docExpiryDate, { docExpiryDate = it },
-                                birthDate, { birthDate = it }, !state.isSaving, isScreenRecordingActive, onAttachDocumentPhoto,
-                            )
-                            templateSubtype == VaultTemplateContract.TEMPLATE_SSH -> SshKeyEditorSection(
-                                username, { username = it }, sshHost, { sshHost = it }, sshPort, { sshPort = it },
-                                sshPublicKey, { sshPublicKey = it }, sshPrivateKeyState, !state.isSaving, isScreenRecordingActive,
-                            )
-                            templateSubtype == VaultTemplateContract.TEMPLATE_WIFI -> WifiEditorSection(
-                                wifiSsid, { wifiSsid = it }, wifiSecurity, { wifiSecurity = it },
-                                wifiPasswordState, wifiHidden, { wifiHidden = !wifiHidden }, !state.isSaving, isScreenRecordingActive,
-                            )
-                            else -> EntryEditLoginCredentialsFields(
-                                existingEntryUuid != null, state.isSaving, isScreenRecordingActive,
-                                username, { username = it }, passwordState, { showGeneratorSheet = true },
-                            )
-                        }
-                        EntryContentBlock.TOTP -> EntryEditTotpBlockFields(
-                            state.isSaving, isScreenRecordingActive, totpState, totpErrorText,
-                            existingDetail?.summary?.hasTotp == true, clearExistingTotp, { clearExistingTotp = !clearExistingTotp }, { showTotpQrSheet = true },
-                        )
-                        EntryContentBlock.URLS -> EntryEditUrlsBlockFields(urlsMultiline, { urlsMultiline = it }, !state.isSaving, androidAppsMultiline, { androidAppsMultiline = it })
-                        EntryContentBlock.NOTES -> EntryEditNotesBlockFields(selectedKind == EntryKind.SecureNote, noteMarkdown, { noteMarkdown = it }, notes, { notes = it }, !state.isSaving)
-                        EntryContentBlock.CUSTOM_FIELDS -> CustomFieldsEditorSection(
-                            selectedKind, customFields, pendingProtectedFields, newFieldKey, { newFieldKey = it },
-                            newFieldValue, { newFieldValue = it }, newFieldProtected, { newFieldProtected = !newFieldProtected },
-                            newProtectedFieldState, isScreenRecordingActive,
-                        )
+            EntryEditReorderableBlocksList(
+                visibleBlocks = visibleBlocks, enabled = !state.isSaving,
+                onReorderVisible = { fromIdx, toIdx -> blockOrder = reorderVisibleBlocksInFullOrder(blockOrder, visibleBlocks, fromIdx, toIdx) },
+                onMoveUp = { b -> val i = visibleBlocks.indexOf(b); if (i > 0) blockOrder = reorderVisibleBlocksInFullOrder(blockOrder, visibleBlocks, i, i - 1) },
+                onMoveDown = { b -> val i = visibleBlocks.indexOf(b); if (i in 0 until visibleBlocks.lastIndex) blockOrder = reorderVisibleBlocksInFullOrder(blockOrder, visibleBlocks, i, i + 1) },
+                isBlockRemovable = { b -> isEntryBlockRemovable(b, selectedKind) },
+                isBlockNonEmpty = { b -> isEntryBlockNonEmpty(b, totpState.text.isNotEmpty(), existingDetail?.summary?.hasTotp == true && !clearExistingTotp, urlsMultiline.isNotBlank() || androidAppsMultiline.isNotBlank(), notes.isNotBlank(), customFields.isNotEmpty() || pendingProtectedFields.isNotEmpty() || newFieldKey.isNotBlank() || newFieldValue.isNotBlank() || newProtectedFieldState.text.isNotEmpty()) },
+                onRemoveBlock = { b ->
+                    when (b) {
+                        EntryContentBlock.TOTP -> { totpState.clearText(); if (existingDetail?.summary?.hasTotp == true) clearExistingTotp = true }
+                        EntryContentBlock.URLS -> { urlsMultiline = ""; androidAppsMultiline = "" }
+                        EntryContentBlock.NOTES -> notes = ""
+                        EntryContentBlock.CUSTOM_FIELDS -> { customFields.clear(); pendingProtectedFields.forEach { it.second.fill(' ') }; pendingProtectedFields.clear(); newFieldKey = ""; newFieldValue = ""; newProtectedFieldState.clearText() }
+                        EntryContentBlock.CREDENTIALS -> Unit
                     }
+                    explicitlyShownBlocks -= b; hiddenOptionalBlocks += b
+                },
+            ) { block ->
+                when (block) {
+                    EntryContentBlock.CREDENTIALS -> when {
+                        selectedKind == EntryKind.BankCard -> BankCardEditorSection(cardNumberState, cardCvvState, cardPinState, cardHolder, { cardHolder = it }, cardExpiry, { cardExpiry = it }, cardBrand, { cardBrand = it }, cardBank, { cardBank = it }, cardBilling, { cardBilling = it }, !state.isSaving, isScreenRecordingActive)
+                        selectedKind == EntryKind.IdentityDoc -> IdentityDocEditorSection(docType, { docType = it }, fullName, { fullName = it }, docNumberState, issuingCountry, { issuingCountry = it }, issuingAuthority, { issuingAuthority = it }, issueDate, { issueDate = it }, docExpiryDate, { docExpiryDate = it }, birthDate, { birthDate = it }, !state.isSaving, isScreenRecordingActive, onAttachDocumentPhoto)
+                        templateSubtype == VaultTemplateContract.TEMPLATE_SSH -> SshKeyEditorSection(username, { username = it }, sshHost, { sshHost = it }, sshPort, { sshPort = it }, sshPublicKey, { sshPublicKey = it }, sshPrivateKeyState, !state.isSaving, isScreenRecordingActive)
+                        templateSubtype == VaultTemplateContract.TEMPLATE_WIFI -> WifiEditorSection(wifiSsid, { wifiSsid = it }, wifiSecurity, { wifiSecurity = it }, wifiPasswordState, wifiHidden, { wifiHidden = !wifiHidden }, !state.isSaving, isScreenRecordingActive)
+                        else -> EntryEditLoginCredentialsFields(existingEntryUuid != null, state.isSaving, isScreenRecordingActive, username, { username = it }, passwordState) { showGeneratorSheet = true }
+                    }
+                    EntryContentBlock.TOTP -> EntryEditTotpBlockFields(state.isSaving, isScreenRecordingActive, totpState, totpErrorText, existingDetail?.summary?.hasTotp == true, clearExistingTotp, { clearExistingTotp = !clearExistingTotp }, { showTotpQrSheet = true }, title)
+                    EntryContentBlock.URLS -> EntryEditUrlsBlockFields(urlsMultiline, { urlsMultiline = it }, !state.isSaving, androidAppsMultiline, { androidAppsMultiline = it })
+                    EntryContentBlock.NOTES -> EntryEditNotesBlockFields(selectedKind == EntryKind.SecureNote, noteMarkdown, { noteMarkdown = it }, notes, { notes = it }, !state.isSaving)
+                    EntryContentBlock.CUSTOM_FIELDS -> CustomFieldsEditorSection(selectedKind, customFields, pendingProtectedFields, newFieldKey, { newFieldKey = it }, newFieldValue, { newFieldValue = it }, newFieldProtected, { newFieldProtected = !newFieldProtected }, newProtectedFieldState, isScreenRecordingActive, !state.isSaving)
                 }
             }
 
@@ -415,33 +417,27 @@ fun EntryEditScreen(
                     Text(stringResource(R.string.edit_add_content_action), modifier = Modifier.padding(start = 6.dp))
                 }
             }
-
-            AttachmentsEditSection(
-                attachments = existingDetail?.attachments.orEmpty(),
-                enabled = !state.isSaving,
-                onAddAttachment = onAddAttachment,
-                onRemoveAttachment = onRemoveAttachment,
-            )
-
+            AttachmentsEditSection(existingDetail?.attachments.orEmpty(), !state.isSaving, onAddAttachment, onRemoveAttachment)
             EntryEditMetadataSection(
-                expanded = metadataExpanded, onToggle = { metadataExpanded = !metadataExpanded },
-                tagsCsv = tagsCsv, onTagsChange = { tagsCsv = it }, selectedIconKey = selectedIconKey, onSelectIconKey = { selectedIconKey = it },
-                expiryDaysOption = expiryDaysOption,
-                onSelectExpiryDays = { days -> expiryDaysOption = days; if (days != EXPIRY_OPTION_CUSTOM_DATE) customExpiryEpochSec = null },
-                enabled = !state.isSaving, customExpiryEpochSec = customExpiryEpochSec,
-                onOpenCustomDatePicker = { showExpiryPicker = true }, availableCustomIcons = availableCustomIcons,
+                expanded = metadataExpanded, onToggle = { metadataExpanded = !metadataExpanded }, tagsCsv = tagsCsv, onTagsChange = { tagsCsv = it },
+                expiryDaysOption = expiryDaysOption, onSelectExpiryDays = { days -> expiryDaysOption = days; if (days != EXPIRY_OPTION_CUSTOM_DATE) customExpiryEpochSec = null },
+                enabled = !state.isSaving, customExpiryEpochSec = customExpiryEpochSec, onOpenCustomDatePicker = { showExpiryPicker = true },
             )
             Spacer(modifier = Modifier.navigationBarsPadding().height(88.dp))
         }
     }
 
-    if (showAddContentSheet) EntryEditAddContentSheet(addableBlocks, { explicitlyShownBlocks += it }, { showAddContentSheet = false }) { metadataExpanded = true; showExpiryPicker = true }
-    if (showIconPickerDialog) EntryIconPickerDialog(selectedIconKey, availableCustomIcons, { selectedIconKey = it }) { showIconPickerDialog = false }
+    if (showAddContentSheet) EntryEditAddContentSheet(addableBlocks, { hiddenOptionalBlocks -= it; explicitlyShownBlocks += it }, { showAddContentSheet = false }) { metadataExpanded = true; showExpiryPicker = true }
+    if (showIconPickerDialog) {
+        EntryEditMonicaIconPickerDialog(
+            selectedIconKey = selectedIconKey, availableCustomIcons = availableCustomIcons, importedCustomIcons = importedCustomIcons,
+            customIconBytesProvider = customIconBytesProvider, onSelectIconKey = { selectedIconKey = it }, onClearIcon = { selectedIconKey = null },
+            onImportCustomIcon = { uuid, pngBytes -> importedCustomIcons[uuid] = pngBytes; onImportCustomIcon?.invoke(uuid, pngBytes) },
+            onBeforeLaunchExternalPicker = onBeforeLaunchExternalPicker, onExternalPickerLaunchFailed = onExternalPickerLaunchFailed,
+            onDismiss = { showIconPickerDialog = false },
+        )
+    }
     if (showExpiryPicker) EntryExpiryPickerDialog(customExpiryEpochSec, { customExpiryEpochSec = it; expiryDaysOption = EXPIRY_OPTION_CUSTOM_DATE }) { showExpiryPicker = false }
-    EntryEditSheets(
-        showGeneratorSheet, showTotpQrSheet, passwordState, totpState, isScreenRecordingActive,
-        onBeforeLaunchExternalPicker, onExternalPickerLaunchFailed, { clearExistingTotp = false },
-        { showGeneratorSheet = false }, { showTotpQrSheet = false },
-    )
+    EntryEditSheets(showGeneratorSheet, showTotpQrSheet, passwordState, totpState, isScreenRecordingActive, onBeforeLaunchExternalPicker, onExternalPickerLaunchFailed, { clearExistingTotp = false }, { showGeneratorSheet = false }, { showTotpQrSheet = false })
     if (showDiscardDialog) EntryEditDiscardChangesDialog({ showDiscardDialog = false; clearAllSecretStates(); onCancelClick() }, { showDiscardDialog = false })
 }

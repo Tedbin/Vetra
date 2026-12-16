@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bank card face display overlay modes & customization -->
+    <string name="wallet_face_mode_label">卡面信息显示</string>
+    <string name="wallet_face_mode_all">显示全部</string>
+    <string name="wallet_face_mode_number_only">仅显示卡号</string>
+    <string name="wallet_face_mode_hidden">隐藏全部</string>
+    <string name="wallet_customize_card_face">自定义卡面</string>
+    <string name="wallet_customize_card_face_desc">自定义银行卡卡面照片</string>
+    <string name="wallet_card_face_preview">卡面预览</string>
+
+    <!-- Bank card detail semantic sections & editor fields -->
+    <string name="wallet_section_card_details">卡片详情</string>
+    <string name="wallet_section_billing_address">账单地址</string>
+    <string name="wallet_section_card_photos">卡片照片</string>
+    <string name="wallet_card_type_label">卡片类型</string>
+    <string name="wallet_card_type_debit">借记卡</string>
+    <string name="wallet_card_type_credit">信用卡</string>
+    <string name="wallet_card_type_prepaid">预付卡</string>
+    <string name="wallet_card_type_other">其他</string>
+    <string name="wallet_expiry_placeholder">MM/YY</string>
+    <string name="wallet_billing_address_toggle">账单地址（可选）</string>
+    <string name="wallet_billing_street">街道地址</string>
+    <string name="wallet_billing_city">城市</string>
+    <string name="wallet_billing_state">省 / 州</string>
+    <string name="wallet_billing_postal">邮政编码</string>
+    <string name="wallet_billing_country">国家 / 地区</string>
+    <string name="wallet_expand_billing_desc">展开或收起账单地址</string>
+
+    <!-- Encrypted dual-photo sections & zoom viewer -->
+    <string name="wallet_photo_section_doc">证件照片</string>
+    <string name="wallet_photo_front">正面照片</string>
+    <string name="wallet_photo_back">背面照片</string>
+    <string name="wallet_photo_add_front">添加正面</string>
+    <string name="wallet_photo_add_back">添加背面</string>
+    <string name="wallet_photo_replace">替换</string>
+    <string name="wallet_photo_remove">移除</string>
+    <string name="wallet_photo_empty_hint">未附加加密照片</string>
+    <string name="wallet_photo_encrypted_attached">已保存加密照片</string>
+    <string name="wallet_photo_tap_to_zoom">点击全屏查看</string>
+    <string name="wallet_photo_viewer_close">关闭照片查看器</string>
+    <string name="wallet_photo_viewer_protected">录屏保护生效，已隐藏照片</string>
+    <string name="wallet_photo_zoom_hint">双指缩放或拖动查看</string>
+
+    <!-- Identity document detail & create/edit -->
+    <string name="wallet_doc_section_details">证件详情</string>
+    <string name="wallet_doc_type_id_card">身份证</string>
+    <string name="wallet_doc_type_passport">护照</string>
+    <string name="wallet_doc_type_driver_license">驾驶证</string>
+    <string name="wallet_doc_type_social_security">社保卡</string>
+    <string name="wallet_doc_type_other">其他证件</string>
+    <string name="wallet_doc_nationality">国籍</string>
+    <string name="wallet_doc_date_placeholder">YYYY/MM/DD</string>
+    <string name="wallet_doc_number_hint_id">例如：110101199001011234</string>
+    <string name="wallet_doc_number_hint_passport">例如：E12345678</string>
+    <string name="wallet_doc_number_hint_driver">例如：D1234567890</string>
+    <string name="wallet_doc_number_hint_ssn">例如：123-45-6789</string>
+    <string name="wallet_doc_number_hint_other">输入证件号码</string>
+
+    <!-- Accessibility descriptions -->
+    <string name="wallet_copy_field_desc">复制%1$s</string>
+    <string name="wallet_reveal_field_desc">切换%1$s显示状态</string>
+    <string name="wallet_photo_front_desc">全屏查看正面照片</string>
+    <string name="wallet_photo_back_desc">全屏查看背面照片</string>
+</resources>

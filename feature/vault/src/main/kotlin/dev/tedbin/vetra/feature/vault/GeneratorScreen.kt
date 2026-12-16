@@ -2,11 +2,11 @@ package dev.tedbin.vetra.feature.vault
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -18,8 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
@@ -27,12 +27,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,12 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
-import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraGlassFab
 import dev.tedbin.vetra.core.designsystem.VetraGlassOverlayScaffold
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
@@ -57,12 +57,15 @@ import dev.tedbin.vetra.core.designsystem.VetraSimpleGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
 import dev.tedbin.vetra.core.designsystem.rememberVetraGlassState
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Standalone Monica-parity Generator screen supporting Password, Passphrase, PIN, Symbol,
- * local offline Ed25519 SSH Keypair, and local deterministic OpenPGP Key Info generation.
+ * Standalone Monica-parity Generator screen supporting 6 100%-offline local modes:
+ * Password, Memorable Password, Passphrase, PIN, Username & Local RFC 5233 Email Alias,
+ * and genuine OpenSSH Ed25519 / RSA (2048/3072/4096) Key Pairs.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GeneratorScreen(
     onBackClick: (() -> Unit)? = null,
@@ -70,22 +73,27 @@ fun GeneratorScreen(
     onSaveToVault: ((String) -> Unit)? = null,
     initialMode: GeneratorMode = GeneratorMode.PASSWORD,
     glassState: VetraGlassState = rememberVetraGlassState(),
+    onSaveAsUsername: ((String) -> Unit)? = null,
+    isScreenRecordingActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val haptics = rememberVetraHaptics()
+    @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val scrollState = rememberScrollState()
+    val listState = rememberLazyListState()
+
     val copiedMsg = stringResource(R.string.generator_copied_snackbar)
-    val sshPublicKeyLabel = stringResource(R.string.generator_ssh_public_key)
-    val sshPrivateKeyLabel = stringResource(R.string.generator_ssh_private_key)
-    val gpgKeyIdLabel = stringResource(R.string.generator_gpg_key_id)
-    val gpgFingerprintLabel = stringResource(R.string.generator_gpg_fingerprint)
-    val gpgPassphraseLabel = stringResource(R.string.generator_gpg_passphrase)
     val historyLabel = stringResource(R.string.generator_history_title)
 
-    var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
+    var prefs by remember {
+        val loaded = GeneratorPreferencesStore.load(context)
+        mutableStateOf(
+            if (initialMode != GeneratorMode.PASSWORD) loaded.copy(selectedMode = initialMode) else loaded,
+        )
+    }
     var showHistorySheet by remember { mutableStateOf(false) }
     val sessionHistory = remember { mutableStateListOf<GeneratorHistoryItem>() }
     var refreshSpinTarget by remember { mutableFloatStateOf(0f) }
@@ -95,88 +103,134 @@ fun GeneratorScreen(
         label = "generator_refresh_spin",
     )
 
-    // Password options
-    var pwLength by remember { mutableIntStateOf(20) }
-    var pwUpper by remember { mutableStateOf(true) }
-    var pwLower by remember { mutableStateOf(true) }
-    var pwDigits by remember { mutableStateOf(true) }
-    var pwSymbols by remember { mutableStateOf(true) }
-    var pwExcludeAmbiguous by remember { mutableStateOf(false) }
-    var pwMinDigits by remember { mutableIntStateOf(2) }
-    var pwMinSymbols by remember { mutableIntStateOf(2) }
-
-    // Passphrase options
-    var phraseWords by remember { mutableIntStateOf(5) }
-    var phraseSeparator by remember { mutableStateOf("-") }
-    var phraseCapitalize by remember { mutableStateOf(true) }
-    var phraseIncludeNumber by remember { mutableStateOf(true) }
-
-    // PIN & Symbol options
-    var pinLength by remember { mutableIntStateOf(6) }
-    var symbolLength by remember { mutableIntStateOf(16) }
-
-    // Outputs
     var currentResult by remember { mutableStateOf("") }
     var sshOutput by remember { mutableStateOf<LocalSshKeyPairOutput?>(null) }
-    var gpgOutput by remember { mutableStateOf<LocalGpgKeyOutput?>(null) }
+    var isGeneratingSsh by remember { mutableStateOf(false) }
+    var sshJob by remember { mutableStateOf<Job?>(null) }
+
+    val isScrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12 }
+    }
+    val isStickyCompact by remember {
+        derivedStateOf { listState.firstVisibleItemIndex >= 1 || listState.firstVisibleItemScrollOffset > 72 }
+    }
 
     fun recordHistory(mode: GeneratorMode, value: String) {
         if (value.isBlank()) return
         sessionHistory.add(0, GeneratorHistoryItem(mode = mode, value = value))
-        if (sessionHistory.size > 30) sessionHistory.removeAt(sessionHistory.lastIndex)
+        if (sessionHistory.size > 40) sessionHistory.removeAt(sessionHistory.lastIndex)
     }
 
-    fun regenerate(record: Boolean = true) {
-        when (selectedMode) {
-            GeneratorMode.PASSWORD -> {
-                currentResult = generatePasswordWithMinRules(
-                    length = pwLength,
-                    includeUppercase = pwUpper,
-                    includeLowercase = pwLower,
-                    includeDigits = pwDigits,
-                    includeSymbols = pwSymbols,
-                    excludeAmbiguous = pwExcludeAmbiguous,
-                    minDigits = pwMinDigits,
-                    minSymbols = pwMinSymbols,
-                )
-            }
-            GeneratorMode.PASSPHRASE -> {
-                currentResult = generatePassphraseValue(phraseWords, phraseSeparator, phraseCapitalize, phraseIncludeNumber)
-            }
-            GeneratorMode.PIN -> {
-                currentResult = generatePinValue(pinLength)
-            }
-            GeneratorMode.SYMBOL -> {
-                currentResult = generateSymbolValue(symbolLength)
-            }
-            GeneratorMode.SSH_KEY -> {
-                val kp = generateLocalSshKeyPair()
+    fun markHistoryCopied(value: String) {
+        val idx = sessionHistory.indexOfFirst { it.value == value }
+        if (idx >= 0 && !sessionHistory[idx].wasCopied) {
+            sessionHistory[idx] = sessionHistory[idx].copy(wasCopied = true)
+        }
+    }
+
+    fun regenerate(state: GeneratorPrefsState = prefs, record: Boolean = true) {
+        sshJob?.cancel()
+        if (state.selectedMode == GeneratorMode.SSH_KEY) {
+            isGeneratingSsh = true
+            sshJob = scope.launch {
+                val kp = generateLocalSshKeyPair(algorithm = state.sshAlgorithm)
                 sshOutput = kp
                 currentResult = kp.publicKeyOpenSsh
+                isGeneratingSsh = false
+                if (record) recordHistory(GeneratorMode.SSH_KEY, kp.publicKeyOpenSsh)
             }
-            GeneratorMode.GPG_KEY -> {
-                val gpg = generateLocalGpgKeyInfo()
-                gpgOutput = gpg
-                currentResult = gpg.passphrase
-            }
+            return
         }
-        if (record) recordHistory(selectedMode, currentResult)
+        isGeneratingSsh = false
+        currentResult = when (state.selectedMode) {
+            GeneratorMode.PASSWORD -> generatePasswordWithMinRules(
+                length = state.pwLength,
+                includeUppercase = state.pwUpper,
+                includeLowercase = state.pwLower,
+                includeDigits = state.pwDigits,
+                includeSymbols = state.pwSymbols,
+                excludeSimilar = state.pwExcludeSimilar,
+                excludeAmbiguous = state.pwExcludeAmbiguous,
+                minUppercase = state.pwMinUpper,
+                minLowercase = state.pwMinLower,
+                minDigits = state.pwMinDigits,
+                minSymbols = state.pwMinSymbols,
+                customSymbols = state.pwCustomSymbols,
+                excludedSymbols = state.pwExcludedSymbols,
+            )
+
+            GeneratorMode.MEMORABLE -> generateMemorablePasswordValue(
+                wordCount = state.memorableWords,
+                separator = state.memorableSeparator,
+                capitalize = state.memorableCapitalize,
+                includeDigits = state.memorableIncludeDigits,
+                includeSymbol = state.memorableIncludeSymbol,
+            )
+
+            GeneratorMode.PASSPHRASE -> generatePassphraseValue(
+                wordCount = state.phraseWords,
+                separator = state.phraseSeparator,
+                capitalize = state.phraseCapitalize,
+                includeNumber = state.phraseIncludeNumber,
+                fixedWord = state.phraseFixedWord,
+            )
+
+            GeneratorMode.PIN -> generatePinValue(state.pinLength)
+
+            GeneratorMode.USERNAME_ALIAS -> generateUsernameOrAliasValue(
+                subMode = state.aliasSubMode,
+                usernameLength = state.usernameLength,
+                usernameIncludeDigits = state.usernameIncludeDigits,
+                usernameCapitalize = state.usernameCapitalize,
+                usernamePrefix = state.usernamePrefix,
+                baseEmail = state.aliasBaseEmail,
+                aliasTagLength = state.aliasTagLength,
+            )
+
+            GeneratorMode.SSH_KEY -> currentResult
+        }
+        if (record) recordHistory(state.selectedMode, currentResult)
+    }
+
+    fun updatePrefs(next: GeneratorPrefsState, shouldRegenerate: Boolean) {
+        prefs = next
+        GeneratorPreferencesStore.save(context, next)
+        if (shouldRegenerate) regenerate(state = next, record = false)
     }
 
     fun copyValue(label: String, value: String) {
         if (value.isBlank()) return
         haptics.confirm()
-        if (onCopySensitive != null) onCopySensitive(label, value) else clipboard.setText(AnnotatedString(value))
+        if (onCopySensitive != null) {
+            onCopySensitive(label, value)
+        } else {
+            @Suppress("DEPRECATION")
+            clipboard.setText(AnnotatedString(value))
+        }
+        markHistoryCopied(value)
         scope.launch { snackbarHostState.showSnackbar(copiedMsg) }
     }
 
-    LaunchedEffect(selectedMode) { regenerate(record = true) }
+    LaunchedEffect(prefs.selectedMode) {
+        regenerate(state = prefs, record = true)
+    }
+
+    // Security invariant: clear in-memory secrets/history when leaving screen or on lock
+    DisposableEffect(Unit) {
+        onDispose {
+            sshJob?.cancel()
+            currentResult = ""
+            sshOutput = null
+            sessionHistory.clear()
+        }
+    }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockClearance = LocalVetraBottomDockClearance.current
     val effectiveBottomClearance = maxOf(dockClearance, navBarBottom)
     val topContentPadding = statusBarTop + VetraTopBarTokens.ContentHeight + 8.dp
+    val selectedModeLabel = stringResource(prefs.selectedMode.labelRes)
 
     VetraGlassOverlayScaffold(
         glassState = glassState,
@@ -185,17 +239,31 @@ fun GeneratorScreen(
             VetraSimpleGlassTopBar(
                 glassState = glassState,
                 title = stringResource(R.string.generator_screen_title),
-                scrolled = scrollState.value > 0,
+                scrolled = isScrolled,
                 navigationIcon = onBackClick?.let { back ->
                     {
-                        IconButton(onClick = back, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                            Icon(VetraIcons.Back, contentDescription = stringResource(R.string.detail_back), modifier = Modifier.size(VetraIconSize.Action))
+                        IconButton(
+                            onClick = back,
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = VetraIcons.Back,
+                                contentDescription = stringResource(R.string.detail_back),
+                                modifier = Modifier.size(VetraIconSize.Action),
+                            )
                         }
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showHistorySheet = true }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                        Icon(VetraExtraIcons.History, contentDescription = stringResource(R.string.generator_history_action), modifier = Modifier.size(VetraIconSize.Action))
+                    IconButton(
+                        onClick = { showHistorySheet = true },
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = VetraExtraIcons.History,
+                            contentDescription = stringResource(R.string.generator_history_action),
+                            modifier = Modifier.size(VetraIconSize.Action),
+                        )
                     }
                 },
             )
@@ -206,7 +274,7 @@ fun GeneratorScreen(
                 onClick = {
                     haptics.segmentTick()
                     refreshSpinTarget += 360f
-                    regenerate(record = true)
+                    regenerate(state = prefs, record = true)
                 },
                 expanded = false,
                 icon = {
@@ -221,146 +289,90 @@ fun GeneratorScreen(
         },
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(start = 16.dp, end = 16.dp, top = topContentPadding, bottom = effectiveBottomClearance + 96.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = topContentPadding,
+                    bottom = effectiveBottomClearance + 96.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                GeneratorModeSplitButton(
-                    selectedMode = selectedMode,
-                    onRegenerate = {
-                        haptics.segmentTick()
-                        refreshSpinTarget += 360f
-                        regenerate(record = true)
-                    },
-                    onSelectMode = { mode ->
-                        haptics.segmentTick()
-                        selectedMode = mode
-                    },
-                )
+                item(key = "mode_selector") {
+                    GeneratorModeSplitButton(
+                        selectedMode = prefs.selectedMode,
+                        onRegenerate = {
+                            haptics.segmentTick()
+                            refreshSpinTarget += 360f
+                            regenerate(state = prefs, record = true)
+                        },
+                        onSelectMode = { mode ->
+                            haptics.segmentTick()
+                            val next = prefs.copy(selectedMode = mode)
+                            prefs = next
+                            GeneratorPreferencesStore.save(context, next)
+                        },
+                    )
+                }
 
-                val selectedModeLabel = stringResource(selectedMode.labelRes)
-                GeneratorResultCard(
-                    mode = selectedMode,
-                    primaryValue = currentResult,
-                    onCopy = { copyValue(selectedModeLabel, currentResult) },
-                    onSaveToVault = onSaveToVault?.let { save -> { save(currentResult) } },
-                )
-
-                GeneratorSettingsCard(title = stringResource(selectedMode.settingsTitleRes)) {
-                    when (selectedMode) {
-                        GeneratorMode.PASSWORD -> {
-                            MonicaIntegerSliderWithInput(
-                                label = stringResource(R.string.gen_length, pwLength),
-                                value = pwLength,
-                                valueRange = 8..64,
-                                onValueChange = { pwLength = it },
-                                onValueChangeFinished = { regenerate(record = false) },
-                            )
-                            GeneratorCheckboxRow(stringResource(R.string.generator_uppercase), pwUpper, { pwUpper = it; regenerate(record = false) })
-                            GeneratorCheckboxRow(stringResource(R.string.generator_lowercase), pwLower, { pwLower = it; regenerate(record = false) })
-                            GeneratorCheckboxRow(stringResource(R.string.generator_digits), pwDigits, { pwDigits = it; regenerate(record = false) })
-                            GeneratorCheckboxRow(stringResource(R.string.generator_symbols), pwSymbols, { pwSymbols = it; regenerate(record = false) })
-                            GeneratorCheckboxRow(stringResource(R.string.generator_exclude_ambiguous), pwExcludeAmbiguous, { pwExcludeAmbiguous = it; regenerate(record = false) })
-                            Text(
-                                text = stringResource(R.string.generator_min_rules_title),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                            MonicaIntegerSliderWithInput(
-                                label = stringResource(R.string.generator_min_digits),
-                                value = pwMinDigits,
-                                valueRange = 0..8,
-                                enabled = pwDigits,
-                                onValueChange = { pwMinDigits = it },
-                                onValueChangeFinished = { regenerate(record = false) },
-                            )
-                            MonicaIntegerSliderWithInput(
-                                label = stringResource(R.string.generator_min_symbols),
-                                value = pwMinSymbols,
-                                valueRange = 0..8,
-                                enabled = pwSymbols,
-                                onValueChange = { pwMinSymbols = it },
-                                onValueChangeFinished = { regenerate(record = false) },
-                            )
-                        }
-
-                        GeneratorMode.PASSPHRASE -> {
-                            MonicaIntegerSliderWithInput(
-                                label = stringResource(R.string.gen_words_count, phraseWords),
-                                value = phraseWords,
-                                valueRange = 3..10,
-                                onValueChange = { phraseWords = it },
-                                onValueChangeFinished = { regenerate(record = false) },
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("-" to "-", "_" to "_", "." to ".", " " to "␣").forEach { (sep, label) ->
-                                    VetraFilterPill(
-                                        label = label,
-                                        selected = phraseSeparator == sep,
-                                        onClick = { phraseSeparator = sep; regenerate(record = false) },
-                                    )
-                                }
-                            }
-                            GeneratorCheckboxRow(stringResource(R.string.gen_capitalize), phraseCapitalize, { phraseCapitalize = it; regenerate(record = false) })
-                            GeneratorCheckboxRow(stringResource(R.string.gen_include_number), phraseIncludeNumber, { phraseIncludeNumber = it; regenerate(record = false) })
-                        }
-
-                        GeneratorMode.PIN -> {
-                            MonicaIntegerSliderWithInput(
-                                label = stringResource(R.string.gen_length, pinLength),
-                                value = pinLength,
-                                valueRange = 4..12,
-                                onValueChange = { pinLength = it },
-                                onValueChangeFinished = { regenerate(record = false) },
-                            )
-                        }
-
-                        GeneratorMode.SYMBOL -> {
-                            MonicaIntegerSliderWithInput(
-                                label = stringResource(R.string.gen_length, symbolLength),
-                                value = symbolLength,
-                                valueRange = 8..48,
-                                onValueChange = { symbolLength = it },
-                                onValueChangeFinished = { regenerate(record = false) },
-                            )
-                        }
-
-                        GeneratorMode.SSH_KEY -> {
-                            Text(
-                                text = stringResource(R.string.generator_ssh_key_info),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            sshOutput?.let { kp ->
-                                GeneratorCopyableKeyBlock(sshPublicKeyLabel, kp.publicKeyOpenSsh) { copyValue(sshPublicKeyLabel, it) }
-                                GeneratorCopyableKeyBlock(sshPrivateKeyLabel, kp.privateKeyPem) { copyValue(sshPrivateKeyLabel, it) }
-                            }
-                        }
-
-                        GeneratorMode.GPG_KEY -> {
-                            Text(
-                                text = stringResource(R.string.generator_gpg_key_info),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            gpgOutput?.let { gpg ->
-                                GeneratorCopyableKeyBlock(gpgKeyIdLabel, gpg.keyId) { copyValue(gpgKeyIdLabel, it) }
-                                GeneratorCopyableKeyBlock(gpgFingerprintLabel, gpg.fingerprintHex) { copyValue(gpgFingerprintLabel, it) }
-                                GeneratorCopyableKeyBlock(gpgPassphraseLabel, gpg.passphrase) { copyValue(gpgPassphraseLabel, it) }
-                            }
-                        }
+                stickyHeader(key = "sticky_result_card") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(vertical = 4.dp),
+                    ) {
+                        GeneratorResultCard(
+                            mode = prefs.selectedMode,
+                            primaryValue = currentResult,
+                            compact = isStickyCompact,
+                            isScreenRecordingActive = isScreenRecordingActive,
+                            isGeneratingSsh = isGeneratingSsh,
+                            sshOutput = sshOutput,
+                            onCopy = { copyValue(selectedModeLabel, currentResult) },
+                            onSaveAsPassword = onSaveToVault?.let { save -> { save(currentResult) } },
+                            onSaveAsUsername = (onSaveAsUsername ?: onSaveToVault)?.let { save ->
+                                { save(currentResult) }
+                            },
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                item(key = "parameters_${prefs.selectedMode.name}") {
+                    when (prefs.selectedMode) {
+                        GeneratorMode.PASSWORD -> PasswordParametersSection(prefs = prefs, onUpdate = ::updatePrefs)
+                        GeneratorMode.MEMORABLE -> MemorableParametersSection(prefs = prefs, onUpdate = ::updatePrefs)
+                        GeneratorMode.PASSPHRASE -> PassphraseParametersSection(prefs = prefs, onUpdate = ::updatePrefs)
+                        GeneratorMode.PIN -> PinParametersSection(prefs = prefs, onUpdate = ::updatePrefs)
+                        GeneratorMode.USERNAME_ALIAS -> UsernameAliasParametersSection(prefs = prefs, onUpdate = ::updatePrefs)
+                        GeneratorMode.SSH_KEY -> SshKeyParametersSection(
+                            prefs = prefs,
+                            isGenerating = isGeneratingSsh,
+                            sshOutput = sshOutput,
+                            isScreenRecordingActive = isScreenRecordingActive,
+                            onSelectAlgorithm = { algo ->
+                                val next = prefs.copy(sshAlgorithm = algo)
+                                prefs = next
+                                GeneratorPreferencesStore.save(context, next)
+                                regenerate(state = next, record = true)
+                            },
+                            onCopyBlock = ::copyValue,
+                        )
+                    }
+                }
+
+                item(key = "bottom_spacer") {
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
             }
+
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = effectiveBottomClearance + 8.dp, start = 16.dp, end = 16.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = effectiveBottomClearance + 8.dp, start = 16.dp, end = 16.dp),
             )
         }
     }
@@ -368,10 +380,17 @@ fun GeneratorScreen(
     if (showHistorySheet) {
         GeneratorHistorySheet(
             history = sessionHistory,
-            onCopyItem = { value ->
-                copyValue(historyLabel, value)
-                showHistorySheet = false
+            isScreenRecordingActive = isScreenRecordingActive,
+            onCopyItem = { item ->
+                copyValue(historyLabel, item.value)
             },
+            onSaveItemToVault = onSaveToVault?.let { save ->
+                { item ->
+                    showHistorySheet = false
+                    save(item.value)
+                }
+            },
+            onDeleteItem = { item -> sessionHistory.removeAll { it.id == item.id } },
             onClearHistory = { sessionHistory.clear() },
             onDismiss = { showHistorySheet = false },
         )

@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -36,9 +37,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.VetraElevatedCardSurface
-import dev.tedbin.vetra.core.designsystem.VetraForceLtr
-import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
-import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraSpacing
 import dev.tedbin.vetra.core.model.EntryDetail
 import dev.tedbin.vetra.core.model.EntryDraft
@@ -194,75 +192,63 @@ internal fun IdentityDocCardView(
     isScreenRecordingActive: Boolean,
     onToggleRevealField: (String) -> Unit,
     onQuickCopyProtected: (String) -> Unit,
+    onCopyPlain: ((label: String, value: String) -> Unit)? = null,
+    frontPhotoBytes: ByteArray? = null,
+    backPhotoBytes: ByteArray? = null,
+    onImportFrontPhoto: (() -> Unit)? = null,
+    onImportBackPhoto: (() -> Unit)? = null,
+    onPreviewAttachment: ((String) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val copyHandler: (String, String) -> Unit = onCopyPlain
+        ?: { label, value -> copySensitiveFallbackToClipboard(context, label, value) }
+
     val docType = detail.plainField("DocType").ifBlank { detail.summary.title }
     val fullName = detail.plainField("DocFullName")
     val country = detail.plainField("DocIssuingCountry")
     val authority = detail.plainField("DocIssuingAuthority")
     val issueDate = detail.plainField("DocIssueDate")
+    val expiryDate = detail.plainFieldAny("DocExpiryDate", "Expiry Date")
+    val nationality = detail.plainFieldAny("DocNationality", "Nationality")
     val birthDate = detail.plainField("DocBirthDate")
     val revealedDocNum = if (isScreenRecordingActive) null else revealedProtectedFields["DocNumber"]
     val expiryInfo = remember(detail) { parseCardOrDocExpiry(detail) }
     val showExpiryAlert = expiryInfo != null && expiryInfo.status != WalletExpiryStatus.VALID
 
-    VetraElevatedCardSurface(
-        shape = RoundedCornerShape(20.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentPadding = PaddingValues(VetraSpacing.HeroCardPadding),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = docType,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (showExpiryAlert) CardExpiryStatusBadge(expiryInfo = expiryInfo)
-                    if (country.isNotBlank()) {
-                        Text(country, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            }
-            if (fullName.isNotBlank()) {
-                Text(fullName, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-            }
-            if (isScreenRecordingActive) {
-                VetraMaskedSecretBox(accessibilityDescription = stringResource(R.string.wallet_doc_number_hidden))
-            } else {
-                VetraForceLtr {
-                    Text(
-                        text = revealedDocNum ?: extractMaskedDocLastFour(detail),
-                        style = VetraSecretTypography.passwordMono,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-            if (detail.hasProtectedField("DocNumber")) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!isScreenRecordingActive) {
-                        TextButton(onClick = { onToggleRevealField("DocNumber") }, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(stringResource(if (revealedDocNum == null) R.string.detail_reveal else R.string.detail_hide))
-                        }
-                    }
-                    TextButton(onClick = { onQuickCopyProtected("DocNumber") }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.detail_copy))
-                    }
-                }
-            }
-            listOfNotNull(
-                authority.takeIf { it.isNotBlank() }?.let { "${stringResource(R.string.id_authority)}: $it" },
-                birthDate.takeIf { it.isNotBlank() }?.let { "${stringResource(R.string.id_birth_date)}: $it" },
-                issueDate.takeIf { it.isNotBlank() }?.let { "${stringResource(R.string.id_issue_date)}: $it" },
-            ).forEach { line ->
-                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap)) {
+        IdentityDocHeaderCard(
+            detail = detail,
+            docType = docType,
+            fullName = fullName,
+            revealedDocNum = revealedDocNum,
+            isScreenRecordingActive = isScreenRecordingActive,
+            expiryInfo = expiryInfo,
+            showExpiryAlert = showExpiryAlert,
+            onToggleRevealField = onToggleRevealField,
+            onQuickCopyProtected = onQuickCopyProtected,
+            onCopyPlain = copyHandler,
+        )
+        IdentityDocSemanticDetailsSection(
+            issueDate = issueDate,
+            expiryDate = expiryDate,
+            authority = authority,
+            country = country,
+            nationality = nationality,
+            birthDate = birthDate,
+            onCopyPlain = copyHandler,
+        )
+        WalletDualPhotoDetailSection(
+            sectionTitle = stringResource(R.string.wallet_photo_section_doc),
+            frontAttachmentName = DOC_FRONT_PHOTO_ATTACHMENT,
+            backAttachmentName = DOC_BACK_PHOTO_ATTACHMENT,
+            attachments = detail.attachments,
+            frontPhotoBytes = frontPhotoBytes,
+            backPhotoBytes = backPhotoBytes,
+            isScreenRecordingActive = isScreenRecordingActive,
+            onImportFrontPhoto = onImportFrontPhoto,
+            onImportBackPhoto = onImportBackPhoto,
+            onPreviewAttachment = onPreviewAttachment,
+        )
     }
 }
 

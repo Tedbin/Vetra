@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Secure Notes list filters & multi-selection -->
+    <string name="notes_monica_group_all">All Groups</string>
+    <string name="notes_monica_group_filter_cd">Filter by group</string>
+    <string name="notes_monica_selected_count">%1$d selected</string>
+    <string name="notes_monica_select_all">Select all</string>
+    <string name="notes_monica_clear_selection">Clear selection</string>
+    <string name="notes_monica_move_to_group">Move</string>
+    <string name="notes_monica_batch_delete">Delete</string>
+    <string name="notes_monica_batch_delete_title">Delete %1$d notes?</string>
+    <string name="notes_monica_batch_delete_message">Selected notes will be moved to the Recycle Bin.</string>
+    <string name="notes_monica_move_dialog_title">Move %1$d notes to group</string>
+    <string name="notes_monica_moved_feedback">Moved %1$d notes</string>
+    <string name="notes_monica_deleted_feedback">Moved %1$d notes to Recycle Bin</string>
+    <string name="notes_monica_card_selected_cd">Selected</string>
+
+    <!-- Note Detail Monica view -->
+    <string name="notes_monica_detail_copy_note">Copy note</string>
+    <string name="notes_monica_detail_copy_code">Copy code</string>
+    <string name="notes_monica_detail_code_expand">Expand code</string>
+    <string name="notes_monica_detail_code_collapse">Collapse code</string>
+    <string name="notes_monica_detail_code_block">Code</string>
+    <string name="notes_monica_detail_code_lines">%1$d lines</string>
+    <string name="notes_monica_detail_updated_at">Updated %1$s</string>
+    <string name="notes_monica_detail_empty_body">No note content yet.</string>
+    <string name="notes_monica_detail_recording_masked">Note hidden during screen recording</string>
+
+    <!-- Note Editor Monica view & Markdown toolbar -->
+    <string name="notes_monica_editor_new_title">New Note</string>
+    <string name="notes_monica_editor_edit_title">Edit Note</string>
+    <string name="notes_monica_editor_title_hint">Title</string>
+    <string name="notes_monica_editor_content_hint">Start writing in Markdown…</string>
+    <string name="notes_monica_editor_tags_hint">Tags (comma separated)</string>
+    <string name="notes_monica_editor_tags_cd">Note tags</string>
+    <string name="notes_monica_editor_fullscreen_enter">Full screen</string>
+    <string name="notes_monica_editor_fullscreen_exit">Exit full screen</string>
+    <string name="notes_monica_editor_tab_edit">Edit</string>
+    <string name="notes_monica_editor_tab_preview">Preview</string>
+    <string name="notes_monica_editor_preview_empty">Nothing to preview yet.</string>
+    <string name="notes_monica_editor_save">Save note</string>
+    <string name="notes_monica_md_bullet">Bullet list</string>
+    <string name="notes_monica_md_checkbox">Checklist</string>
+    <string name="notes_monica_md_heading">Heading</string>
+    <string name="notes_monica_md_bold">Bold</string>
+    <string name="notes_monica_md_italic">Italic</string>
+    <string name="notes_monica_md_underline">Underline</string>
+    <string name="notes_monica_md_strikethrough">Strikethrough</string>
+    <string name="notes_monica_md_quote">Quote</string>
+    <string name="notes_monica_md_code_block">Code block</string>
+    <string name="notes_monica_md_divider">Divider</string>
+</resources>

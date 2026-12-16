@@ -318,7 +318,7 @@ internal fun EntryEditSheets(
     onDismissTotpQr: () -> Unit,
 ) {
     if (showGeneratorSheet) {
-        EntryPasswordGeneratorDialog(passwordState, isScreenRecordingActive, onDismissGenerator)
+        GeneratorSheet(targetState = passwordState, isScreenRecordingActive = isScreenRecordingActive, onDismiss = onDismissGenerator)
     }
     if (showTotpQrSheet) {
         QrScannerSheet(
