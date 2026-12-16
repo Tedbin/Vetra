@@ -62,6 +62,15 @@ jobs:
       - name: Run Rust test/clippy/deny/audit, NDK cross-compile & UniFFI bindgen
         run: ./scripts/build_rust_android.sh
 
+      - name: Verify committed UniFFI Kotlin bindings are in sync with Rust FFI
+        run: |
+          if [ -n "$(git status --porcelain -- core/vault-native/src/main/kotlin/uniffi/)" ]; then
+            echo "::error::Committed UniFFI Kotlin bindings are out of date. Run ./scripts/build_rust_android.sh and commit core/vault-native/src/main/kotlin/uniffi/."
+            git status --short -- core/vault-native/src/main/kotlin/uniffi/
+            git diff --stat -- core/vault-native/src/main/kotlin/uniffi/
+            exit 1
+          fi
+
       - name: Upload native JNI libs and generated UniFFI bindings
         uses: actions/upload-artifact@v7
         with:

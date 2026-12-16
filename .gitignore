@@ -19,9 +19,8 @@ captures/
 rust/target/
 **/*.rs.bk
 
-# Generated native libraries & bindings (built via cargo-ndk / uniffi-bindgen)
+# Generated native JNI binaries (built via cargo-ndk; UniFFI Kotlin bindings under uniffi/ are committed)
 core/vault-native/src/main/jniLibs/
-core/vault-native/src/main/kotlin/uniffi/
 
 # OS & Editors
 .DS_Store
