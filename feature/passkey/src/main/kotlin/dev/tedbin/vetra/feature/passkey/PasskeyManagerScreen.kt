@@ -12,10 +12,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -59,8 +60,9 @@ import kotlinx.coroutines.withContext
 import java.util.Arrays
 
 /**
- * Unified Passkey Manager distinguishing Vault Passkeys (`KPEX_PASSKEY_*`, FIDO CXF/CXP)
- * from USB-C/NFC CTAP2 Physical Hardware Security Keys.
+ * Monica Pass aligned Passkey overview screen: clean transparent searchable top bar with
+ * overflow menu (Vault Passkeys / USB-NFC Hardware Keys / FIDO CXF-CXP exchange), direct
+ * `16.dp` passkey list cards, frameless centered empty state, and dedicated `PasskeyDetailScreen`.
  */
 @Composable
 fun PasskeyManagerScreen(
@@ -119,6 +121,9 @@ fun PasskeyManagerScreen(
 
     BackHandler(enabled = selectedPasskey != null) {
         selectedPasskeyKey = null
+    }
+    BackHandler(enabled = selectedPasskey == null && activeTab == PasskeyManagerTab.HARDWARE_KEYS) {
+        activeTab = PasskeyManagerTab.VAULT_PASSKEYS
     }
 
     LaunchedEffect(selectedPasskey != null) {
@@ -271,7 +276,7 @@ fun PasskeyManagerScreen(
         val listContentPadding = PaddingValues(
             start = VetraM3eTokens.ListHorizontalPadding,
             end = VetraM3eTokens.ListHorizontalPadding,
-            top = topBarHeightDp + 12.dp,
+            top = topBarHeightDp + 8.dp,
             bottom = listBottomPadding,
         )
 
@@ -291,7 +296,6 @@ fun PasskeyManagerScreen(
                             )
                         }
                     }
-                    item(key = "tab_selector") { PasskeyTabRow(activeTab) { activeTab = it } }
                     statusMsg?.let { msg -> item(key = "status_msg") { Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) } }
                     errorMsg?.let { msg -> item(key = "error_msg") { Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
                     item(key = "hardware_key_section") {
@@ -305,6 +309,11 @@ fun PasskeyManagerScreen(
                         )
                     }
                 }
+            } else if (filteredPasskeys.isEmpty() && statusMsg == null && errorMsg == null && !isScreenRecordingActive) {
+                PasskeyEmptyState(
+                    searchQuery = searchQuery,
+                    modifier = Modifier.padding(top = topBarHeightDp, bottom = listBottomPadding),
+                )
             } else {
                 LazyColumn(
                     state = vaultListState,
@@ -320,43 +329,34 @@ fun PasskeyManagerScreen(
                             )
                         }
                     }
-                    item(key = "tab_selector") { PasskeyTabRow(activeTab) { activeTab = it } }
                     statusMsg?.let { msg -> item(key = "status_msg") { Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) } }
                     errorMsg?.let { msg -> item(key = "error_msg") { Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
-                    item(key = "cxf_summary_card") {
-                        PasskeyCxfSummaryCard(
-                            passkeyCount = filteredPasskeys.size,
-                            isBusy = isBusy,
-                            onOpenCxfDialog = { showCxfDialog = true },
-                        )
-                    }
-
                     if (filteredPasskeys.isEmpty()) {
                         item(key = "empty_passkeys") {
-                            PasskeyEmptyStateCard(searchQuery = searchQuery)
+                            PasskeyEmptyState(searchQuery = searchQuery)
                         }
                     } else {
-                        itemsIndexed(
+                        items(
                             items = filteredPasskeys,
-                            key = { _, item -> passkeySelectionKey(item) },
-                        ) { index, item ->
+                            key = { passkeySelectionKey(it) },
+                        ) { item ->
                             VaultPasskeyCard(
                                 item = item,
-                                index = index,
-                                totalCount = filteredPasskeys.size,
-                                isReadOnly = isReadOnly,
-                                isBusy = isBusy,
                                 onOpenEntry = { selectedPasskeyKey = passkeySelectionKey(item) },
-                                onRequestDelete = { pendingDelete = item },
                             )
                         }
                     }
                 }
             }
 
+            val topBarTitle = if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) {
+                stringResource(R.string.passkey_tab_hardware)
+            } else {
+                stringResource(R.string.passkey_manager_title)
+            }
             VetraSearchableGlassTopBar(
                 glassState = glassState,
-                title = stringResource(R.string.passkey_manager_title),
+                title = topBarTitle,
                 searchQuery = searchQuery,
                 isSearchExpanded = isSearchExpanded,
                 onSearchExpandedChange = { isSearchExpanded = it },
@@ -368,6 +368,16 @@ fun PasskeyManagerScreen(
                     hwListState.canScrollBackward
                 } else {
                     vaultListState.canScrollBackward
+                },
+                moreContentDescription = stringResource(R.string.passkey_more_options),
+                overflowMenuContent = { dismiss ->
+                    PasskeyTopBarOverflowMenuContent(
+                        activeTab = activeTab,
+                        isBusy = isBusy,
+                        onDismiss = dismiss,
+                        onSelectTab = { tab -> activeTab = tab },
+                        onOpenCxfDialog = { showCxfDialog = true },
+                    )
                 },
                 modifier = Modifier
                     .align(Alignment.TopCenter)

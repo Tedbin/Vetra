@@ -22,4 +22,13 @@
     <string name="steam_consent_batch_allow_body">向 %2$s 发送 %1$d 次按需 HTTPS 允许请求？</string>
     <string name="steam_consent_batch_reject_title">批量拒绝 %1$d 项确认？</string>
     <string name="steam_consent_batch_reject_body">向 %2$s 发送 %1$d 次按需 HTTPS 拒绝请求？</string>
+    <string name="steam_credentials_section">凭据信息</string>
+    <string name="steam_account_label">Steam 账号</string>
+    <string name="steam_device_label">设备 ID</string>
+    <string name="steam_empty_field">—</string>
+    <string name="steam_identity_tap_for_details">点击查看全部 Steam ID 格式</string>
+    <string name="steam_identity_dialog_title">Steam 身份信息</string>
+    <string name="steam_identity_dialog_subtitle">点击右侧按钮可复制任意格式的 Steam ID。</string>
+    <string name="steam_identity_open_profile">打开 Steam 社区主页</string>
+    <string name="steam_close">关闭</string>
 </resources>

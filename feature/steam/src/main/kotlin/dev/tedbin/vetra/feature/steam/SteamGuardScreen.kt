@@ -4,8 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -62,7 +57,6 @@ import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.designsystem.vetraGlassScrollSource
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SteamGuardScreen(
     state: SteamGuardUiState,
@@ -145,6 +139,7 @@ fun SteamGuardScreen(
 
     val isCodeListMode = hasAccounts && selectedSection == SteamSection.CODE && (!isViewingAccountDetail || searchQuery.isNotBlank())
     val showUnifiedProgressBar = isCodeListMode && sampleOtp != null
+    val isDetailMode = hasAccounts && selectedSection == SteamSection.CODE && isViewingAccountDetail && searchQuery.isBlank() && selected != null
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -250,41 +245,32 @@ fun SteamGuardScreen(
                             )
                         }
                     }
-                } else {
-                    if (selected != null) {
-                        item(key = "hero_card") {
-                            SteamTokenHeroCard(
-                                account = selected,
-                                otp = otp,
-                                timeOffsetSec = state.timeOffsetSec,
-                                isScreenRecordingActive = isScreenRecordingActive,
-                                onCopyCode = { code -> haptics.confirm(); onCopyCode(code) },
-                                nextCode = state.nextCodeByEntryUuid[selected.entryUuid],
-                            )
-                        }
-                        item(key = "action_buttons") {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(enabled = !state.isBusy, onClick = { haptics.segmentTick(); showQrLoginDialog = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                    Text(stringResource(R.string.steam_qr_login), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                }
-                                OutlinedButton(enabled = !state.isBusy, onClick = { haptics.segmentTick(); showTokenDialog = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                    Text(stringResource(R.string.steam_tokens), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                }
-                                OutlinedButton(enabled = !state.isBusy, onClick = { haptics.segmentTick(); onExportMaFileClick(selected.entryUuid) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                    Text(stringResource(R.string.steam_export_mafile), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                        item(key = "identity_and_recovery") {
-                            SteamIdentityAndRecoveryCard(
-                                steamIdRaw = selected.steamId,
-                                revealedRecoveryCode = if (state.recoveryCodeMasked) null else state.revealedRecoveryCode,
-                                isScreenRecordingActive = isScreenRecordingActive,
-                                onCopyValue = { value -> haptics.confirm(); onCopyCode(value) },
-                                onRequestRevealRecoveryCode = { haptics.segmentTick(); showRecoveryConfirmDialog = true },
-                                onHideRecoveryCode = { haptics.segmentTick(); onEvent(SteamGuardEvent.HideRecoveryCode) },
-                            )
-                        }
+                } else if (selected != null) {
+                    item(key = "hero_card") {
+                        SteamTokenHeroCard(
+                            account = selected,
+                            otp = otp,
+                            timeOffsetSec = state.timeOffsetSec,
+                            isScreenRecordingActive = isScreenRecordingActive,
+                            onCopyCode = { code -> haptics.confirm(); onCopyCode(code) },
+                            nextCode = state.nextCodeByEntryUuid[selected.entryUuid],
+                        )
+                    }
+                    item(key = "credentials_card") {
+                        SteamAccountCredentialCard(
+                            account = selected,
+                            revealedRecoveryCode = if (state.recoveryCodeMasked) null else state.revealedRecoveryCode,
+                            isScreenRecordingActive = isScreenRecordingActive,
+                            onCopyValue = { value -> haptics.confirm(); onCopyCode(value) },
+                            onRequestRevealRecoveryCode = { haptics.segmentTick(); showRecoveryConfirmDialog = true },
+                            onHideRecoveryCode = { haptics.segmentTick(); onEvent(SteamGuardEvent.HideRecoveryCode) },
+                        )
+                    }
+                    item(key = "identity_card") {
+                        SteamIdentityInfoCard(
+                            steamIdRaw = selected.steamId,
+                            onCopyValue = { value -> haptics.confirm(); onCopyCode(value) },
+                        )
                     }
                     steamConfirmationsSectionItems(
                         keyPrefix = "detail_confirmations",
@@ -292,7 +278,7 @@ fun SteamGuardScreen(
                         selectedConfirmationIds = selectedConfirmationIds,
                         isBusy = state.isBusy,
                         showEmptyState = false,
-                        canRefresh = selected != null,
+                        canRefresh = true,
                         searchQuery = "",
                         onRefresh = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.RefreshConfirmations },
                         onSelectAll = { haptics.segmentTick(); selectedConfirmationIds = state.confirmations.map { it.id }.toSet() },
@@ -310,63 +296,73 @@ fun SteamGuardScreen(
             }
         }
 
-        val showInternalDetailBack = hasAccounts && selectedSection == SteamSection.CODE && isViewingAccountDetail
-        BackHandler(enabled = showInternalDetailBack) { isViewingAccountDetail = false }
-        val topBarNavIcon: (@Composable () -> Unit)? = when {
-            showInternalDetailBack -> ({
-                IconButton(onClick = { haptics.segmentTick(); isViewingAccountDetail = false }, modifier = Modifier.size(48.dp)) {
-                    Icon(VetraIcons.Back, contentDescription = stringResource(R.string.steam_back_to_accounts), modifier = Modifier.size(20.dp))
-                }
-            })
-            showBackButton -> ({
-                IconButton(onClick = { haptics.segmentTick(); onBackClick() }, modifier = Modifier.size(48.dp)) {
-                    Icon(VetraIcons.Back, contentDescription = stringResource(R.string.steam_back), modifier = Modifier.size(20.dp))
-                }
-            })
-            else -> null
-        }
+        BackHandler(enabled = isDetailMode) { isViewingAccountDetail = false }
 
-        val searchPlaceholderRes = if (selectedSection == SteamSection.CONFIRMATIONS) {
-            R.string.steam_search_confirmations_placeholder
+        val detailAccount = selected.takeIf { isDetailMode }
+        if (detailAccount != null) {
+            SteamDetailTopBar(
+                title = detailAccount.accountName.ifBlank { detailAccount.steamId },
+                isBusy = state.isBusy,
+                onBack = { haptics.segmentTick(); isViewingAccountDetail = false },
+                onOpenSessionTokens = { haptics.segmentTick(); showTokenDialog = true },
+                onExportMaFile = { haptics.segmentTick(); onExportMaFileClick(detailAccount.entryUuid) },
+                onAlignTime = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.AlignTime },
+                onRefreshConfirmations = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.RefreshConfirmations },
+                modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { size ->
+                    if (size.height > 0 && size.height != measuredTopBarHeightPx) measuredTopBarHeightPx = size.height
+                },
+            )
         } else {
-            R.string.steam_search_placeholder
+            val topBarNavIcon: (@Composable () -> Unit)? = if (showBackButton) {
+                {
+                    IconButton(onClick = { haptics.segmentTick(); onBackClick() }, modifier = Modifier.size(48.dp)) {
+                        Icon(VetraIcons.Back, contentDescription = stringResource(R.string.steam_back), modifier = Modifier.size(20.dp))
+                    }
+                }
+            } else null
+
+            val searchPlaceholderRes = if (selectedSection == SteamSection.CONFIRMATIONS) {
+                R.string.steam_search_confirmations_placeholder
+            } else {
+                R.string.steam_search_placeholder
+            }
+            VetraSearchableGlassTopBar(
+                glassState = glassState,
+                title = stringResource(R.string.steam_topbar_title),
+                searchQuery = searchQuery,
+                isSearchExpanded = isSearchExpanded,
+                onSearchExpandedChange = { isSearchExpanded = it },
+                onSearchQueryChange = { searchQuery = it },
+                searchPlaceholder = stringResource(searchPlaceholderRes),
+                searchContentDescription = stringResource(R.string.steam_search_action),
+                clearSearchContentDescription = stringResource(R.string.steam_search_clear),
+                scrolled = listState.canScrollBackward,
+                navigationIcon = topBarNavIcon,
+                moreContentDescription = stringResource(R.string.steam_more_actions),
+                overflowMenuContent = { dismiss ->
+                    SteamTopBarOverflowMenuContent(
+                        selectedSection = selectedSection,
+                        hasSelectedAccount = selected != null,
+                        pendingConfirmationCount = state.confirmations.size,
+                        isBusy = state.isBusy,
+                        onDismiss = dismiss,
+                        onAddAccount = { haptics.segmentTick(); showBindDialog = true },
+                        onAlignTime = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.AlignTime },
+                        onRefreshConfirmations = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.RefreshConfirmations },
+                        onSelectSection = { section ->
+                            haptics.segmentTick()
+                            selectedSection = section
+                            isViewingAccountDetail = false
+                            searchQuery = ""
+                            isSearchExpanded = false
+                        },
+                    )
+                },
+                modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { size ->
+                    if (size.height > 0 && size.height != measuredTopBarHeightPx) measuredTopBarHeightPx = size.height
+                },
+            )
         }
-        VetraSearchableGlassTopBar(
-            glassState = glassState,
-            title = stringResource(R.string.steam_topbar_title),
-            searchQuery = searchQuery,
-            isSearchExpanded = isSearchExpanded,
-            onSearchExpandedChange = { isSearchExpanded = it },
-            onSearchQueryChange = { searchQuery = it },
-            searchPlaceholder = stringResource(searchPlaceholderRes),
-            searchContentDescription = stringResource(R.string.steam_search_action),
-            clearSearchContentDescription = stringResource(R.string.steam_search_clear),
-            scrolled = listState.canScrollBackward,
-            navigationIcon = topBarNavIcon,
-            moreContentDescription = stringResource(R.string.steam_more_actions),
-            overflowMenuContent = { dismiss ->
-                SteamTopBarOverflowMenuContent(
-                    selectedSection = selectedSection,
-                    hasSelectedAccount = selected != null,
-                    pendingConfirmationCount = state.confirmations.size,
-                    isBusy = state.isBusy,
-                    onDismiss = dismiss,
-                    onAddAccount = { haptics.segmentTick(); showBindDialog = true },
-                    onAlignTime = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.AlignTime },
-                    onRefreshConfirmations = { haptics.segmentTick(); pendingNetworkAction = PendingSteamNetworkAction.RefreshConfirmations },
-                    onSelectSection = { section ->
-                        haptics.segmentTick()
-                        selectedSection = section
-                        isViewingAccountDetail = false
-                        searchQuery = ""
-                        isSearchExpanded = false
-                    },
-                )
-            },
-            modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { size ->
-                if (size.height > 0 && size.height != measuredTopBarHeightPx) measuredTopBarHeightPx = size.height
-            },
-        )
 
         if (hasAccounts) {
             VetraGlassFab(

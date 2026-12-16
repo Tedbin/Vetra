@@ -3,122 +3,115 @@ package dev.tedbin.vetra.feature.passkey
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.ConnectedCardPosition
+import dev.tedbin.vetra.core.designsystem.MonicaItemCard
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
-import dev.tedbin.vetra.core.designsystem.VetraConnectedCard
 import dev.tedbin.vetra.core.designsystem.VetraDialog
-import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
-import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
 import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraSecurePasswordField
-import dev.tedbin.vetra.core.designsystem.VetraSpacing
-import dev.tedbin.vetra.core.designsystem.VetraStatusPill
 import dev.tedbin.vetra.core.model.PasskeyMatch
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.text.DateFormat
-import java.util.Date
 
 internal const val MAX_CXF_IMPORT_BYTES = 16 * 1024 * 1024
 
 internal enum class PasskeyManagerTab { VAULT_PASSKEYS, HARDWARE_KEYS }
 
 @Composable
-internal fun PasskeyTabRow(
+internal fun ColumnScope.PasskeyTopBarOverflowMenuContent(
     activeTab: PasskeyManagerTab,
-    onSelectTab: (PasskeyManagerTab) -> Unit,
-) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(
-            selected = activeTab == PasskeyManagerTab.VAULT_PASSKEYS,
-            onClick = { onSelectTab(PasskeyManagerTab.VAULT_PASSKEYS) },
-            label = { Text(stringResource(R.string.passkey_tab_vault)) },
-            modifier = Modifier.heightIn(min = 48.dp),
-        )
-        FilterChip(
-            selected = activeTab == PasskeyManagerTab.HARDWARE_KEYS,
-            onClick = { onSelectTab(PasskeyManagerTab.HARDWARE_KEYS) },
-            label = { Text(stringResource(R.string.passkey_tab_hardware)) },
-            modifier = Modifier.heightIn(min = 48.dp),
-        )
-    }
-}
-
-@Composable
-internal fun PasskeyCxfSummaryCard(
-    passkeyCount: Int,
     isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onSelectTab: (PasskeyManagerTab) -> Unit,
     onOpenCxfDialog: () -> Unit,
 ) {
-    VetraConnectedCard(
-        position = ConnectedCardPosition.Single,
-        contentPadding = PaddingValues(horizontal = VetraSpacing.CardPaddingHorizontal, vertical = 10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VetraStatusPill(text = stringResource(R.string.passkey_manager_count, passkeyCount))
-            FilledTonalButton(
-                enabled = !isBusy,
-                onClick = onOpenCxfDialog,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.passkey_cxf_button)) }
-        }
-    }
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.passkey_tab_vault), maxLines = 1) },
+        leadingIcon = { Icon(VetraIcons.Key, contentDescription = null) },
+        trailingIcon = {
+            if (activeTab == PasskeyManagerTab.VAULT_PASSKEYS) {
+                Icon(VetraActionIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
+        },
+        onClick = { onDismiss(); onSelectTab(PasskeyManagerTab.VAULT_PASSKEYS) },
+    )
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.passkey_tab_hardware), maxLines = 1) },
+        leadingIcon = { Icon(VetraIcons.Security, contentDescription = null) },
+        trailingIcon = {
+            if (activeTab == PasskeyManagerTab.HARDWARE_KEYS) {
+                Icon(VetraActionIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
+        },
+        onClick = { onDismiss(); onSelectTab(PasskeyManagerTab.HARDWARE_KEYS) },
+    )
+    HorizontalDivider()
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.passkey_menu_cxf_exchange), maxLines = 1) },
+        leadingIcon = { Icon(VetraActionIcons.Sync, contentDescription = null) },
+        enabled = !isBusy,
+        onClick = { onDismiss(); onOpenCxfDialog() },
+    )
 }
 
+/**
+ * Monica Pass `PasskeyListScreen` frameless centered empty state:
+ * `64.dp` Key icon (`onSurfaceVariant`), `bodyLarge` title, `bodySmall` (`0.7f` alpha) subtitle.
+ */
 @Composable
-internal fun PasskeyEmptyStateCard(
+internal fun PasskeyEmptyState(
     searchQuery: String,
+    modifier: Modifier = Modifier,
 ) {
-    VetraConnectedCard(
-        position = ConnectedCardPosition.Single,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp, vertical = 48.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            VetraEmptyIllustration(
-                kind = if (searchQuery.isNotBlank()) VetraEmptyIllustrationKind.NO_SEARCH_RESULTS else VetraEmptyIllustrationKind.EMPTY_VAULT,
-                size = 84.dp,
+            Icon(
+                imageVector = VetraIcons.Key,
+                contentDescription = null,
+                modifier = Modifier.size(64.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text = if (searchQuery.isNotBlank()) {
@@ -126,10 +119,19 @@ internal fun PasskeyEmptyStateCard(
                 } else {
                     stringResource(R.string.passkey_manager_empty)
                 },
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp),
             )
+            if (searchQuery.isBlank()) {
+                Text(
+                    text = stringResource(R.string.passkey_empty_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
@@ -219,33 +221,28 @@ internal fun PasskeyDeleteDialog(
 }
 
 /**
- * Monica Pass `PasskeyListItem` anatomy: `Surface(RoundedCornerShape(16.dp), surfaceContainerLow)`,
- * `16.dp` padding, `40.dp` unboxed icon + `12.dp` spacer + `titleMedium` Bold `displayTitle`
- * + `bodySmall` `rpName` + trailing `Delete` / `ArrowForward`, clickable whole row.
+ * Monica Pass `PasskeyListItem` anatomy: `16.dp` rounded frosted card, `16.dp` padding,
+ * `40.dp` leading icon/monogram + `12.dp` spacer + `titleMedium` Bold title + `bodySmall`
+ * subtitle + trailing `ArrowForward` only (delete action lives in `PasskeyDetailScreen`).
  */
-@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun VaultPasskeyCard(
     item: PasskeyMatch,
-    index: Int = 0,
-    totalCount: Int = 1,
-    isReadOnly: Boolean,
-    isBusy: Boolean,
     onOpenEntry: () -> Unit,
-    onRequestDelete: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val displayTitle = item.entryTitle.ifBlank { item.rpId }
     val userLabel = item.userName.ifBlank { item.userDisplayName }
-    val subtitle = if (userLabel.isNotBlank()) "${item.rpId} · $userLabel" else item.rpId
+    val subtitle = when {
+        userLabel.isNotBlank() && item.rpId.isNotBlank() && item.rpId != displayTitle -> "$userLabel · ${item.rpId}"
+        userLabel.isNotBlank() -> userLabel
+        else -> item.rpId
+    }
+    val initial = displayTitle.trim().firstOrNull()?.uppercaseChar()?.toString()
 
-    Surface(
-        onClick = onOpenEntry,
+    MonicaItemCard(
         shape = RoundedCornerShape(16.dp),
-        color = scheme.surfaceContainerLow,
-        contentColor = scheme.onSurface,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+        onClick = onOpenEntry,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -254,12 +251,30 @@ internal fun VaultPasskeyCard(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = VetraIcons.Key,
-                contentDescription = null,
-                tint = scheme.primary,
-                modifier = Modifier.size(40.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(scheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (initial != null) {
+                    Text(
+                        text = initial,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onPrimaryContainer,
+                        maxLines = 1,
+                    )
+                } else {
+                    Icon(
+                        imageVector = VetraIcons.Key,
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
             Spacer(modifier = Modifier.width(12.dp))
             Column(
                 modifier = Modifier.weight(1f),
@@ -273,43 +288,19 @@ internal fun VaultPasskeyCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                VetraForceLtr {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (item.createdAtEpochSec > 0L) {
-                    val formatted = remember(item.createdAtEpochSec) {
-                        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                            .format(Date(item.createdAtEpochSec * 1000L))
+                if (subtitle.isNotBlank()) {
+                    VetraForceLtr {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text(
-                        text = stringResource(R.string.passkey_manager_created, formatted),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
-            if (!isReadOnly) {
-                IconButton(
-                    enabled = !isBusy,
-                    onClick = onRequestDelete,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        imageVector = VetraActionIcons.Delete,
-                        contentDescription = stringResource(R.string.passkey_manager_delete),
-                        tint = scheme.error,
-                        modifier = Modifier.size(VetraIconSize.Action),
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.width(8.dp))
             Icon(
                 imageVector = VetraIcons.Forward,
                 contentDescription = stringResource(R.string.passkey_detail_title),

@@ -22,4 +22,13 @@
     <string name="steam_consent_batch_allow_body">Send %1$d on-demand HTTPS approvals to %2$s?</string>
     <string name="steam_consent_batch_reject_title">Reject %1$d Confirmations?</string>
     <string name="steam_consent_batch_reject_body">Send %1$d on-demand HTTPS rejections to %2$s?</string>
+    <string name="steam_credentials_section">Credentials</string>
+    <string name="steam_account_label">Steam Account</string>
+    <string name="steam_device_label">Device ID</string>
+    <string name="steam_empty_field">—</string>
+    <string name="steam_identity_tap_for_details">Tap to view all Steam ID formats</string>
+    <string name="steam_identity_dialog_title">Steam Identity</string>
+    <string name="steam_identity_dialog_subtitle">Tap copy next to any format to copy it to your clipboard.</string>
+    <string name="steam_identity_open_profile">Open Steam Community Profile</string>
+    <string name="steam_close">Close</string>
 </resources>

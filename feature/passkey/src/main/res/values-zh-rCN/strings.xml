@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="passkey_manager_title">通行密钥总览</string>
+    <string name="passkey_manager_title">通行密钥</string>
     <string name="passkey_manager_back">返回</string>
     <string name="passkey_manager_count">密码库中共存有 %1$d 个通行密钥</string>
     <string name="passkey_manager_empty">当前 KDBX 密码库中暂无通行密钥。</string>
+    <string name="passkey_empty_subtitle">在浏览器或应用中保存的通行密钥会自动显示在这里。</string>
+    <string name="passkey_more_options">更多选项</string>
+    <string name="passkey_menu_cxf_exchange">FIDO CXF / CXP 导入导出</string>
     <string name="passkey_manager_open_entry">查看条目</string>
     <string name="passkey_manager_delete">解绑移除</string>
     <string name="passkey_manager_delete_title">确认移除通行密钥？</string>
@@ -44,6 +47,18 @@
     <!-- 通行密钥详情页 -->
     <string name="passkey_detail_title">通行密钥详情</string>
     <string name="passkey_detail_section_identity">依赖方与账户</string>
+    <string name="passkey_detail_section_activity">使用记录</string>
+    <string name="passkey_detail_section_binding">关联密码</string>
+    <string name="passkey_detail_binding_desc">该通行密钥存储在其关联的 KDBX 密码条目中，便于统一备份与管理。</string>
+    <string name="passkey_detail_section_security">安全与存储</string>
+    <string name="passkey_detail_storage_label">存储格式</string>
+    <string name="passkey_detail_storage_value">KeePass KDBX 4.1 (KPEX)</string>
+    <string name="passkey_detail_portability_label">可移植性</string>
+    <string name="passkey_detail_section_technical">技术信息</string>
+    <string name="passkey_detail_algorithm_label">签名算法</string>
+    <string name="passkey_detail_algorithm_value">ES256 (ECDSA P-256)</string>
+    <string name="passkey_detail_delete_section">删除</string>
+    <string name="passkey_detail_delete_desc">将从 KDBX 条目中永久移除 %1$s（%2$s）的通行密钥，请确保您有其他方式登录该账户。</string>
     <string name="passkey_detail_rp_label">依赖方</string>
     <string name="passkey_detail_rp_name_label">依赖方名称</string>
     <string name="passkey_detail_rp_id_label">依赖方 ID</string>

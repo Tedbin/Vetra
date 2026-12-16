@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="passkey_manager_title">Passkey Manager</string>
+    <string name="passkey_manager_title">Passkeys</string>
     <string name="passkey_manager_back">Back</string>
     <string name="passkey_manager_count">%1$d stored passkeys in vault</string>
     <string name="passkey_manager_empty">No passkeys stored in this KDBX vault yet.</string>
+    <string name="passkey_empty_subtitle">Passkeys saved from browsers or apps will appear here automatically.</string>
+    <string name="passkey_more_options">More options</string>
+    <string name="passkey_menu_cxf_exchange">FIDO CXF / CXP Import &amp; Export</string>
     <string name="passkey_manager_open_entry">Open Entry</string>
     <string name="passkey_manager_delete">Remove</string>
     <string name="passkey_manager_delete_title">Remove Passkey?</string>
@@ -44,6 +47,18 @@
     <!-- Passkey Detail Screen -->
     <string name="passkey_detail_title">Passkey Details</string>
     <string name="passkey_detail_section_identity">Relying Party &amp; Account</string>
+    <string name="passkey_detail_section_activity">Activity</string>
+    <string name="passkey_detail_section_binding">Linked Password</string>
+    <string name="passkey_detail_binding_desc">Stored inside its linked KDBX password entry for unified backup and management.</string>
+    <string name="passkey_detail_section_security">Security &amp; Storage</string>
+    <string name="passkey_detail_storage_label">Storage Format</string>
+    <string name="passkey_detail_storage_value">KeePass KDBX 4.1 (KPEX)</string>
+    <string name="passkey_detail_portability_label">Portability</string>
+    <string name="passkey_detail_section_technical">Technical Details</string>
+    <string name="passkey_detail_algorithm_label">Algorithm</string>
+    <string name="passkey_detail_algorithm_value">ES256 (ECDSA P-256)</string>
+    <string name="passkey_detail_delete_section">Delete</string>
+    <string name="passkey_detail_delete_desc">Remove the passkey for %1$s (%2$s) from its KDBX entry. Make sure you have another way to sign in.</string>
     <string name="passkey_detail_rp_label">Relying Party</string>
     <string name="passkey_detail_rp_name_label">RP Name</string>
     <string name="passkey_detail_rp_id_label">RP ID</string>
