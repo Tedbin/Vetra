@@ -145,10 +145,10 @@ fn strip_utf8_bom_and_trim(raw: &str) -> &str {
 
 fn remove_ci_string(map: &mut serde_json::Map<String, serde_json::Value>, keys: &[&str]) -> String {
     for &key in keys {
-        if let Some(val) = map.remove(key) {
-            if let Some(s) = json_value_to_non_empty_string(Some(&val)) {
-                return s;
-            }
+        if let Some(val) = map.remove(key)
+            && let Some(s) = json_value_to_non_empty_string(Some(&val))
+        {
+            return s;
         }
     }
     String::new()
@@ -217,10 +217,11 @@ fn parse_plaintext_mafile_json(trimmed: &str) -> Option<SteamMaFile> {
         _ => None,
     };
 
-    if shared_secret.trim().is_empty() && !uri.trim().is_empty() {
-        if let Some(raw_bytes) = parse_steam_uri_secret(&uri) {
-            shared_secret = BASE64_STD.encode(raw_bytes.as_slice());
-        }
+    if shared_secret.trim().is_empty()
+        && !uri.trim().is_empty()
+        && let Some(raw_bytes) = parse_steam_uri_secret(&uri)
+    {
+        shared_secret = BASE64_STD.encode(raw_bytes.as_slice());
     }
     if shared_secret.trim().is_empty() {
         return None;
