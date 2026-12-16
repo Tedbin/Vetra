@@ -1,6 +1,13 @@
 package dev.tedbin.vetra.core.designsystem
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,10 +29,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Pure frame-level OTP progress helper from millisecond remaining time.
@@ -216,9 +226,10 @@ fun VetraOtpLinearProgress(
 }
 
 /**
- * Monica Pass M3E disconnected linear progress indicator (`height = 12.dp`, `height * 0.6f` stroke,
- * rounded caps, `8.dp` disconnected gap between filled elapsed track and remaining
- * `surfaceVariant@0.3f` track, `error` color when [isWarning] else `primary`).
+ * Monica Pass M3E wavy disconnected progress indicator (`height = 12.dp`, wavy filled segment with
+ * `height * 0.5f` stroke and `35.dp` wavelength, `8.dp` disconnected gap, straight remaining
+ * `surfaceVariant@0.5f` track, `error` color when [isWarning] else `primary`), honoring reduced
+ * motion for static phase rendering.
  */
 @Composable
 fun MonicaM3eProgressIndicator(
@@ -226,13 +237,39 @@ fun MonicaM3eProgressIndicator(
     isWarning: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val reducedMotion = isVetraReducedMotionEnabled
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    val animatedProgress = if (reducedMotion) {
+        clampedProgress
+    } else {
+        val animated by animateFloatAsState(
+            targetValue = clampedProgress,
+            animationSpec = tween(durationMillis = 50, easing = FastOutSlowInEasing),
+            label = "monica_m3e_wave_progress",
+        )
+        animated
+    }
+    val wavePhase = if (reducedMotion) {
+        0f
+    } else {
+        val waveTransition = rememberInfiniteTransition(label = "monica_m3e_wave_animation")
+        val phase by waveTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 2f * PI.toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "monica_m3e_wave_phase",
+        )
+        phase
+    }
     val progressColor = if (isWarning) {
         MaterialTheme.colorScheme.error
     } else {
         MaterialTheme.colorScheme.primary
     }
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-    val clampedProgress = progress.coerceIn(0f, 1f)
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
 
     Canvas(
         modifier = modifier
@@ -243,20 +280,14 @@ fun MonicaM3eProgressIndicator(
         val height = size.height
         if (width <= 0f || height <= 0f) return@Canvas
 
-        val strokeWidth = height * 0.6f
+        val strokeWidth = height * 0.5f
         val centerY = height / 2f
-        val progressWidth = width * clampedProgress
-        val gap = 8.dp.toPx()
+        val amplitude = height * 0.25f
+        val wavelength = 35.dp.toPx()
+        if (wavelength <= 0f) return@Canvas
 
-        if (progressWidth > strokeWidth) {
-            drawLine(
-                color = progressColor,
-                start = Offset(strokeWidth / 2f, centerY),
-                end = Offset(progressWidth, centerY),
-                strokeWidth = strokeWidth,
-                cap = StrokeCap.Round,
-            )
-        }
+        val progressWidth = width * animatedProgress
+        val gap = 8.dp.toPx()
 
         val trackStartX = progressWidth + gap
         if (trackStartX < width - strokeWidth / 2f) {
@@ -266,6 +297,28 @@ fun MonicaM3eProgressIndicator(
                 end = Offset(width - strokeWidth / 2f, centerY),
                 strokeWidth = strokeWidth,
                 cap = StrokeCap.Round,
+            )
+        }
+
+        if (progressWidth > strokeWidth) {
+            val startX = strokeWidth / 2f
+            val progressPath = Path().apply {
+                var x = startX
+                val startPhase = (x / wavelength) * 2f * PI.toFloat() + wavePhase
+                moveTo(x, centerY + amplitude * sin(startPhase))
+                while (x <= progressWidth) {
+                    val phase = (x / wavelength) * 2f * PI.toFloat() + wavePhase
+                    lineTo(x, centerY + amplitude * sin(phase))
+                    x += 2f
+                }
+            }
+            drawPath(
+                path = progressPath,
+                color = progressColor,
+                style = Stroke(
+                    width = strokeWidth,
+                    cap = StrokeCap.Round,
+                ),
             )
         }
     }

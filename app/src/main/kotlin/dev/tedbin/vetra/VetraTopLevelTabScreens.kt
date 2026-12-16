@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -46,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
+import dev.tedbin.vetra.core.designsystem.MonicaUnifiedTotpProgressBar
 import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraExtraIcons
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
@@ -53,6 +56,7 @@ import dev.tedbin.vetra.core.designsystem.VetraIcons
 import dev.tedbin.vetra.core.designsystem.VetraScreenRecordingBanner
 import dev.tedbin.vetra.core.designsystem.VetraSearchableGlassTopBar
 import dev.tedbin.vetra.core.designsystem.VetraTopBarTokens
+import dev.tedbin.vetra.core.designsystem.isVetraReducedMotionEnabled
 import dev.tedbin.vetra.core.designsystem.rememberVetraHaptics
 import dev.tedbin.vetra.core.designsystem.vetraGlassScrollSource
 import dev.tedbin.vetra.core.model.EntrySummary
@@ -235,49 +239,63 @@ internal fun AuthenticatorTotpPane(
     val topBarHeightDp = with(density) {
         if (measuredTopBarHeightPx > 0) measuredTopBarHeightPx.toDp() else VetraTopBarTokens.ContentHeight + statusBarTopPadding
     }
-    val unifiedBarExtraPadding = if (unifiedProgressBar && filteredEntries.isNotEmpty()) 52.dp else 0.dp
+    val showPinnedUnifiedBar = unifiedProgressBar && filteredEntries.isNotEmpty()
     val totpContentPadding = PaddingValues(
         start = 12.dp,
         end = 12.dp,
-        top = topBarHeightDp + 8.dp,
-        bottom = bottomClearance + 16.dp + unifiedBarExtraPadding,
+        top = if (showPinnedUnifiedBar) 4.dp else 8.dp,
+        bottom = bottomClearance + 16.dp,
     )
     val isScrolled = if (twoColumn) totpGridState.canScrollBackward else totpListState.canScrollBackward
+    val reducedMotion = isVetraReducedMotionEnabled
+    val unifiedSmoothRemaining = rememberSmoothRemainingProgress(unifiedRemainingSec, 30, reducedMotion)
+    val unifiedElapsedProgress = (1f - unifiedSmoothRemaining).coerceIn(0f, 1f)
+    val unifiedIsWarning = unifiedRemainingSec in 1..5
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (twoColumn && filteredEntries.isNotEmpty()) {
-            AuthenticatorTotpTileGrid(
-                entries = filteredEntries, steamEntryUuids = steamEntryUuids, snapshots = otpByUuid, nextSnapshots = nextOtpByUuid,
-                isScreenRecordingActive = isScreenRecordingActive, pinnedEntryId = pinnedLiveEntryId,
-                onCardClick = { entry -> if (isSteamAuthenticatorEntry(entry, steamEntryUuids)) onOpenSteamGuard() else onOpenEntry(entry.uuid) },
-                onCopyResolved = ::handleResolvedCopy, onPinLiveNotification = ::handleTogglePin,
-                onEditEntry = { entry -> if (isSteamAuthenticatorEntry(entry, steamEntryUuids)) onOpenSteamGuard() else onOpenEntry(entry.uuid) },
-                onShowQrEntry = { entry -> onOpenEntry(entry.uuid) },
-                onDeleteEntry = if (!isReadOnly) ::handleDeleteTotpEntry else null,
-                gridState = totpGridState, contentPadding = totpContentPadding,
-                headerContent = {
-                    item(key = "totp_grid_header", span = { GridItemSpan(maxLineSpan) }) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Spacer(modifier = Modifier.height(topBarHeightDp))
+            if (showPinnedUnifiedBar) {
+                MonicaUnifiedTotpProgressBar(
+                    progress = unifiedElapsedProgress,
+                    remainingSec = unifiedRemainingSec,
+                    isWarning = unifiedIsWarning,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+            if (twoColumn && filteredEntries.isNotEmpty()) {
+                AuthenticatorTotpTileGrid(
+                    entries = filteredEntries, steamEntryUuids = steamEntryUuids, snapshots = otpByUuid, nextSnapshots = nextOtpByUuid,
+                    isScreenRecordingActive = isScreenRecordingActive, pinnedEntryId = pinnedLiveEntryId,
+                    onCardClick = { entry -> if (isSteamAuthenticatorEntry(entry, steamEntryUuids)) onOpenSteamGuard() else onOpenEntry(entry.uuid) },
+                    onCopyResolved = ::handleResolvedCopy, onPinLiveNotification = ::handleTogglePin,
+                    onEditEntry = { entry -> if (isSteamAuthenticatorEntry(entry, steamEntryUuids)) onOpenSteamGuard() else onOpenEntry(entry.uuid) },
+                    onShowQrEntry = { entry -> onOpenEntry(entry.uuid) },
+                    onDeleteEntry = if (!isReadOnly) ::handleDeleteTotpEntry else null,
+                    gridState = totpGridState, contentPadding = totpContentPadding,
+                    headerContent = {
+                        item(key = "totp_grid_header", span = { GridItemSpan(maxLineSpan) }) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.authenticator_screen_recording_banner))
+                                AuthenticatorFilterRow(filter, entries.size, totpCount, steamCount) { filter = it }
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f).fillMaxWidth().vetraGlassScrollSource(glassState),
+                )
+            } else {
+                LazyColumn(
+                    state = totpListState,
+                    modifier = Modifier.weight(1f).fillMaxWidth().vetraGlassScrollSource(glassState),
+                    contentPadding = totpContentPadding,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "totp_list_header") {
                         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.authenticator_screen_recording_banner))
                             AuthenticatorFilterRow(filter, entries.size, totpCount, steamCount) { filter = it }
                         }
                     }
-                },
-                modifier = Modifier.fillMaxSize().vetraGlassScrollSource(glassState),
-            )
-        } else {
-            LazyColumn(
-                state = totpListState,
-                modifier = Modifier.fillMaxSize().vetraGlassScrollSource(glassState),
-                contentPadding = totpContentPadding,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "totp_list_header") {
-                    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VetraScreenRecordingBanner(visible = isScreenRecordingActive, message = stringResource(R.string.authenticator_screen_recording_banner))
-                        AuthenticatorFilterRow(filter, entries.size, totpCount, steamCount) { filter = it }
-                    }
-                }
                 if (filteredEntries.isEmpty()) {
                     item(key = "totp_empty_state") {
                         AuthenticatorEmptyStateCard(
@@ -290,24 +308,38 @@ internal fun AuthenticatorTotpPane(
                         val snap = otpByUuid[entry.uuid]
                         val nextSnap = nextOtpByUuid[entry.uuid]
                         val isSteam = isSteamAuthenticatorEntry(entry, steamEntryUuids)
+                        val periodSec = (snap?.periodSec ?: 30).coerceAtLeast(1)
                         val copyNow = {
                             val resolved = resolveCopyableOtpCode(snap?.code.orEmpty(), nextSnap?.code, snap?.remainingSec ?: 0)
                             handleResolvedCopy(entry, resolved)
                         }
-                        AuthenticatorTotpCard(
-                            entry = entry, isSteam = isSteam, snapshot = snap, nextSnapshot = nextSnap,
-                            isScreenRecordingActive = isScreenRecordingActive, onCardClick = copyNow, onCopyClick = copyNow,
-                            onCopyResolved = { handleResolvedCopy(entry, it) }, onPinLiveNotification = { handleTogglePin(entry) },
-                            isPinnedLiveNotification = pinnedLiveEntryId == entry.uuid,
-                            onEditClick = { if (isSteam) onOpenSteamGuard() else onOpenEntry(entry.uuid) },
-                            onShowQrClick = { onOpenEntry(entry.uuid) },
-                            onDeleteClick = if (!isReadOnly) ({ handleDeleteTotpEntry(entry) }) else null,
-                        )
+                        if (unifiedProgressBar && periodSec == 30) {
+                            AuthenticatorCleanTotpCard(
+                                entry = entry, isSteam = isSteam, snapshot = snap, nextSnapshot = nextSnap,
+                                isScreenRecordingActive = isScreenRecordingActive, onCardClick = copyNow, onCopyClick = copyNow,
+                                onCopyResolved = { handleResolvedCopy(entry, it) }, onPinLiveNotification = { handleTogglePin(entry) },
+                                isPinnedLiveNotification = pinnedLiveEntryId == entry.uuid,
+                                onEditClick = { if (isSteam) onOpenSteamGuard() else onOpenEntry(entry.uuid) },
+                                onShowQrClick = { onOpenEntry(entry.uuid) },
+                                onDeleteClick = if (!isReadOnly) ({ handleDeleteTotpEntry(entry) }) else null,
+                            )
+                        } else {
+                            AuthenticatorTotpCard(
+                                entry = entry, isSteam = isSteam, snapshot = snap, nextSnapshot = nextSnap,
+                                isScreenRecordingActive = isScreenRecordingActive, onCardClick = copyNow, onCopyClick = copyNow,
+                                onCopyResolved = { handleResolvedCopy(entry, it) }, onPinLiveNotification = { handleTogglePin(entry) },
+                                isPinnedLiveNotification = pinnedLiveEntryId == entry.uuid,
+                                onEditClick = { if (isSteam) onOpenSteamGuard() else onOpenEntry(entry.uuid) },
+                                onShowQrClick = { onOpenEntry(entry.uuid) },
+                                onDeleteClick = if (!isReadOnly) ({ handleDeleteTotpEntry(entry) }) else null,
+                            )
+                        }
                     }
                 }
             }
         }
 
+        }
         VetraSearchableGlassTopBar(
             glassState = glassState, title = stringResource(R.string.authenticator_title),
             badgeCount = entries.size,
@@ -341,15 +373,6 @@ internal fun AuthenticatorTotpPane(
                 )
             },
         )
-
-        if (unifiedProgressBar && filteredEntries.isNotEmpty()) {
-            AuthenticatorUnifiedProgressBar(
-                remainingSec = unifiedRemainingSec,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = 16.dp, end = 84.dp, bottom = bottomClearance + 8.dp),
-            )
-        }
 
         SnackbarHost(
             hostState = snackbarHostState,

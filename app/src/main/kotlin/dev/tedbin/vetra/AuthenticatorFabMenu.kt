@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,9 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.tedbin.vetra.core.designsystem.LocalVetraExtendedColors
 import dev.tedbin.vetra.core.designsystem.LocalVetraVisualPolicy
-import dev.tedbin.vetra.core.designsystem.MonicaM3eProgressIndicator
 import dev.tedbin.vetra.core.designsystem.VetraGlassFab
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
 import dev.tedbin.vetra.core.designsystem.VetraIcons
@@ -196,69 +193,6 @@ private fun AuthenticatorPasskeySwitchSmallFab(
                 contentDescription = contentDesc,
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-/**
- * Sleek unified 30s countdown bar pinned above the bottom dock when
- * `authenticatorUnifiedProgressBar` is enabled in Settings.
- */
-@Composable
-internal fun AuthenticatorUnifiedProgressBar(
-    remainingSec: Int,
-    periodSec: Int = 30,
-    modifier: Modifier = Modifier,
-) {
-    val safePeriod = periodSec.coerceAtLeast(1)
-    val clampedRemaining = remainingSec.coerceIn(0, safePeriod)
-    val progress = (clampedRemaining.toFloat() / safePeriod.toFloat()).coerceIn(0f, 1f)
-    val isWarning = clampedRemaining <= 5
-    val policy = LocalVetraVisualPolicy.current
-    val isSolidFallback = policy.isSolidSurfaceForced || policy.isPowerSaveMode
-    val containerColor = if (isSolidFallback) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
-    }
-    val border = if (isSolidFallback) {
-        VetraM3eTokens.chromeBorderStroke()
-    } else {
-        monicaFrostedCardBorder()
-    }
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = containerColor,
-        border = border,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            MonicaM3eProgressIndicator(
-                progress = progress,
-                isWarning = isWarning,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = stringResource(R.string.authenticator_unified_progress_label, clampedRemaining),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isWarning) {
-                    LocalVetraExtendedColors.current.otpWarning
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-                maxLines = 1,
-                softWrap = false,
             )
         }
     }

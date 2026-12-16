@@ -8,13 +8,41 @@ import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
 
-enum class GeneratorMode(val labelRes: Int) {
-    PASSWORD(R.string.generator_mode_password),
-    PASSPHRASE(R.string.generator_mode_passphrase),
-    PIN(R.string.generator_mode_pin),
-    SYMBOL(R.string.generator_mode_symbol),
-    SSH_KEY(R.string.generator_mode_ssh_key),
-    GPG_KEY(R.string.generator_mode_gpg_key),
+enum class GeneratorMode(
+    val labelRes: Int,
+    val generatedTitleRes: Int,
+    val settingsTitleRes: Int,
+) {
+    PASSWORD(
+        labelRes = R.string.generator_mode_password,
+        generatedTitleRes = R.string.generator_result_password,
+        settingsTitleRes = R.string.generator_settings_password,
+    ),
+    PASSPHRASE(
+        labelRes = R.string.generator_mode_passphrase,
+        generatedTitleRes = R.string.generator_result_passphrase,
+        settingsTitleRes = R.string.generator_settings_passphrase,
+    ),
+    PIN(
+        labelRes = R.string.generator_mode_pin,
+        generatedTitleRes = R.string.generator_result_pin,
+        settingsTitleRes = R.string.generator_settings_pin,
+    ),
+    SYMBOL(
+        labelRes = R.string.generator_mode_symbol,
+        generatedTitleRes = R.string.generator_result_symbol,
+        settingsTitleRes = R.string.generator_settings_symbol,
+    ),
+    SSH_KEY(
+        labelRes = R.string.generator_mode_ssh_key,
+        generatedTitleRes = R.string.generator_result_ssh_key,
+        settingsTitleRes = R.string.generator_settings_ssh_key,
+    ),
+    GPG_KEY(
+        labelRes = R.string.generator_mode_gpg_key,
+        generatedTitleRes = R.string.generator_result_gpg_key,
+        settingsTitleRes = R.string.generator_settings_gpg_key,
+    ),
 }
 
 internal data class GeneratorHistoryItem(

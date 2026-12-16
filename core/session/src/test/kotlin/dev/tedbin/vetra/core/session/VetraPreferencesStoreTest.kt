@@ -27,7 +27,7 @@ class VetraPreferencesStoreTest {
         assertFalse(snapshot.immediateFlushEnabled)
         assertFalse(snapshot.authenticatorTwoColumn)
         assertFalse(snapshot.authenticatorLiveNotificationEnabled)
-        assertFalse(snapshot.authenticatorUnifiedProgressBar)
+        assertTrue(snapshot.authenticatorUnifiedProgressBar)
         assertEquals(VetraSecurityPreferences.CARD_CONTENT_SHOW_ALL, snapshot.vaultCardContentMode)
         assertEquals(100, snapshot.uiScalePercent)
         assertEquals("LIGHT", snapshot.hapticsLevelName)

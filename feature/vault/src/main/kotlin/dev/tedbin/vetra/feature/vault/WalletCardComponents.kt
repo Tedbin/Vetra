@@ -16,10 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -44,25 +43,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.tedbin.vetra.core.designsystem.MonicaBankCardShape
-import dev.tedbin.vetra.core.designsystem.MonicaItemCard
-import dev.tedbin.vetra.core.designsystem.MonicaItemCardShape
 import dev.tedbin.vetra.core.designsystem.VETRA_ID1_CARD_ASPECT_RATIO
-import dev.tedbin.vetra.core.designsystem.VetraActionIcons
 import dev.tedbin.vetra.core.designsystem.VetraCardNetworkBadge
 import dev.tedbin.vetra.core.designsystem.VetraElevatedCardSurface
 import dev.tedbin.vetra.core.designsystem.VetraEmvChipVector
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustration
 import dev.tedbin.vetra.core.designsystem.VetraEmptyIllustrationKind
 import dev.tedbin.vetra.core.designsystem.VetraForceLtr
-import dev.tedbin.vetra.core.designsystem.VetraIconSize
 import dev.tedbin.vetra.core.designsystem.VetraIcons
-import dev.tedbin.vetra.core.designsystem.VetraMaskedSecretBox
 import dev.tedbin.vetra.core.designsystem.VetraSecretTypography
 import dev.tedbin.vetra.core.designsystem.VetraTactileCardSurface
 import dev.tedbin.vetra.core.designsystem.monicaFrostedCardBorder
 import dev.tedbin.vetra.core.model.EntryDetail
 import java.util.Locale
+
+private val WalletBankCardShape = RoundedCornerShape(20.dp)
 
 @Composable
 internal fun WalletEmptyState(
@@ -73,7 +68,7 @@ internal fun WalletEmptyState(
 ) {
     VetraElevatedCardSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = WalletBankCardShape,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
     ) {
         Column(
@@ -101,9 +96,7 @@ internal fun WalletEmptyState(
 
 /**
  * Monica `WalletStackBackplates` port:
- * Decorative layered cards behind a stacked wallet cover clipped to [MonicaBankCardShape] (`6%`),
- * with `scaleX = 1f - layer * 0.035f`, `translationY = (layer * 4).dp`, `TransformOrigin(0.5f, 1f)`,
- * and `shadow(2.dp, MonicaBankCardShape)`.
+ * Decorative layered cards behind a stacked wallet cover clipped to [WalletBankCardShape] (`20.dp`).
  */
 @Composable
 internal fun WalletStackBackplates(
@@ -122,8 +115,8 @@ internal fun WalletStackBackplates(
                         translationY = (layer * 4).dp.toPx()
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
-                    .shadow(2.dp, MonicaBankCardShape)
-                    .clip(MonicaBankCardShape)
+                    .shadow(2.dp, WalletBankCardShape)
+                    .clip(WalletBankCardShape)
                     .background(lerp(color, edge, layer * 0.14f)),
             )
         }
@@ -187,12 +180,12 @@ internal fun WalletStackCard(
 }
 
 /**
- * Monica `BankCardCard` / `CustomCardFaceCard` aligned wallet bank card:
- * - Default (`photoBytes == null`): crisp [MonicaItemCard] clipped to [MonicaBankCardShape] (`6%`),
- *   Title + Bank Name, trailing Favorite + MoreVert, masked number (`titleLarge` Bold `2.sp`),
- *   bottom `CardBrandIcon` + Expiry.
- * - Custom photo (`photoBytes != null`): ID-1 tactile artwork clipped to [MonicaBankCardShape].
- * - Floating [WalletStackControls] pill positioned at `Alignment.TopEnd` when stacked.
+ * Monica `BankCardCard` aligned wallet bank card:
+ * - Default (`photoBytes == null`): rich `primaryContainer` surface (`20.dp` corners),
+ *   high-contrast `onPrimaryContainer` typography, card title + bank/issuer subtitle top-left,
+ *   `MoreVert` overflow top-right, large spaced masked number, crisp white rounded network badge
+ *   bottom-left, and `Expires` + `MM/YY` bottom-right.
+ * - Custom photo (`photoBytes != null`): ID-1 tactile artwork clipped to `20.dp` corners.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -206,6 +199,7 @@ internal fun WalletHeroCardFace(
     stackBadgeCount: Int? = null,
     onToggleStack: (() -> Unit)? = null,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val expiryInfo = remember(detail) { parseCardOrDocExpiry(detail) }
     val showExpiryAlert = expiryInfo != null && expiryInfo.status != WalletExpiryStatus.VALID
     val explicitBrand = detail.plainFieldAny("CardBrand", "Brand")
@@ -224,11 +218,11 @@ internal fun WalletHeroCardFace(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(VETRA_ID1_CARD_ASPECT_RATIO)
-                    .clip(MonicaBankCardShape),
+                    .clip(WalletBankCardShape),
             ) {
                 VetraTactileCardSurface(
                     gradientColors = listOf(networkBrand.startColor, networkBrand.endColor),
-                    cornerRadius = 14.dp,
+                    cornerRadius = 20.dp,
                     contentPadding = 18.dp,
                     modifier = Modifier.combinedClickable(onClick = onOpenDetail, onLongClick = onImportPhotoClick, role = Role.Button),
                     backgroundContent = { CardPhotoBackgroundLayer(photoBytes = photoBytes, isScreenRecordingActive = isScreenRecordingActive) },
@@ -271,17 +265,20 @@ internal fun WalletHeroCardFace(
                 }
             }
         } else {
-            MonicaItemCard(
-                shape = MonicaBankCardShape,
+            Surface(
+                shape = WalletBankCardShape,
+                color = scheme.primaryContainer,
+                contentColor = scheme.onPrimaryContainer,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(WalletBankCardShape)
                     .combinedClickable(onClick = onOpenDetail, onLongClick = onImportPhotoClick, role = Role.Button),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -296,7 +293,7 @@ internal fun WalletHeroCardFace(
                                 text = detail.summary.title.ifBlank { bankOrIssuer },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = scheme.onPrimaryContainer,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -304,27 +301,29 @@ internal fun WalletHeroCardFace(
                                 Text(
                                     text = bankName,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = scheme.onPrimaryContainer.copy(alpha = 0.78f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                         if (!isStacked) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (onQuickCopyClick != null && !isScreenRecordingActive) {
+                                IconButton(onClick = onQuickCopyClick, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                                    Icon(
+                                        imageVector = VetraIcons.Copy,
+                                        contentDescription = stringResource(R.string.detail_copy),
+                                        tint = scheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            } else {
                                 Icon(
-                                    imageVector = if (detail.summary.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    imageVector = VetraIcons.MoreVert,
                                     contentDescription = null,
-                                    tint = if (detail.summary.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = scheme.onPrimaryContainer.copy(alpha = 0.82f),
                                     modifier = Modifier.size(20.dp),
                                 )
-                                if (onQuickCopyClick != null && !isScreenRecordingActive) {
-                                    IconButton(onClick = onQuickCopyClick, modifier = Modifier.size(32.dp)) {
-                                        Icon(VetraIcons.Copy, contentDescription = stringResource(R.string.detail_copy), modifier = Modifier.size(18.dp))
-                                    }
-                                } else {
-                                    Icon(VetraIcons.MoreVert, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                                }
                             }
                         }
                     }
@@ -336,7 +335,7 @@ internal fun WalletHeroCardFace(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 2.sp,
                             ),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = scheme.onPrimaryContainer,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -348,22 +347,22 @@ internal fun WalletHeroCardFace(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (networkSpec != null) {
-                            Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Surface(shape = RoundedCornerShape(8.dp), color = Color.White) {
                                 VetraCardNetworkBadge(
                                     spec = networkSpec,
                                     width = 52.dp,
                                     height = 34.dp,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
                         } else {
-                            Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Surface(shape = RoundedCornerShape(8.dp), color = Color.White) {
                                 Text(
                                     text = explicitBrand.ifBlank { networkBrand.displayName }.uppercase(Locale.ROOT),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    color = scheme.primary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 )
                             }
                         }
@@ -371,16 +370,16 @@ internal fun WalletHeroCardFace(
                             if (expiryText.isNotBlank()) {
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = stringResource(R.string.card_expiry),
+                                        text = stringResource(R.string.wallet_card_expires),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = scheme.onPrimaryContainer.copy(alpha = 0.75f),
                                     )
                                     VetraForceLtr {
                                         Text(
                                             text = expiryText,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = scheme.onPrimaryContainer,
                                         )
                                     }
                                 }
@@ -401,4 +400,3 @@ internal fun WalletHeroCardFace(
         }
     }
 }
-

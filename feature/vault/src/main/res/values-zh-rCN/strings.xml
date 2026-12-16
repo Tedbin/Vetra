@@ -350,4 +350,22 @@
     <string name="generator_exclude_ambiguous">排除易混淆字符 (0O1lI)</string>
     <string name="secure_notes_switch_to_list">切换为列表视图</string>
     <string name="secure_notes_switch_to_grid">切换为网格视图</string>
+    <string name="wallet_card_expires">有效期</string>
+    <string name="wallet_filter_category">按分类筛选</string>
+    <string name="wallet_clear_filter">清除筛选</string>
+    <string name="generator_select_mode">选择生成模式</string>
+    <string name="generator_strength_label">强度</string>
+    <string name="generator_length_chars">长度：%1$d 字符</string>
+    <string name="generator_result_password">已生成密码</string>
+    <string name="generator_result_passphrase">已生成密码短语</string>
+    <string name="generator_result_pin">已生成 PIN 码</string>
+    <string name="generator_result_symbol">已生成符号密码</string>
+    <string name="generator_result_ssh_key">已生成 SSH 密钥</string>
+    <string name="generator_result_gpg_key">已生成 GPG 密钥</string>
+    <string name="generator_settings_password">密码生成器</string>
+    <string name="generator_settings_passphrase">密码短语生成器</string>
+    <string name="generator_settings_pin">PIN 码生成器</string>
+    <string name="generator_settings_symbol">符号密码生成器</string>
+    <string name="generator_settings_ssh_key">SSH 密钥生成器</string>
+    <string name="generator_settings_gpg_key">GPG 密钥生成器</string>
 </resources>

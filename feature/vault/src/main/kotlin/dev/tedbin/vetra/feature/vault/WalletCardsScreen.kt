@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +21,16 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,10 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.tedbin.vetra.core.designsystem.LocalVetraBottomDockClearance
 import dev.tedbin.vetra.core.designsystem.VetraConnectedGroupHeader
-import dev.tedbin.vetra.core.designsystem.VetraFilterPill
 import dev.tedbin.vetra.core.designsystem.VetraGlassFab
 import dev.tedbin.vetra.core.designsystem.VetraGlassOverlayScaffold
 import dev.tedbin.vetra.core.designsystem.VetraGlassState
@@ -76,6 +80,7 @@ fun WalletCardsScreen(
     val isReadOnly = remember(handle) { handle.isReadOnlyLegacyKdbx3() }
     val listState = rememberLazyListState()
     var selectedCategory by remember { mutableStateOf(WalletCardCategory.ALL) }
+    var showFilterMenu by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var isSearchExpanded by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
@@ -197,7 +202,50 @@ fun WalletCardsScreen(
                             }
                         }
                     } else null,
-                    actions = {},
+                    actions = {
+                        Box {
+                            IconButton(
+                                onClick = { showFilterMenu = true },
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = VetraIcons.MoreVert,
+                                    contentDescription = stringResource(R.string.wallet_filter_category),
+                                    modifier = Modifier.size(VetraIconSize.Action),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showFilterMenu,
+                                onDismissRequest = { showFilterMenu = false },
+                            ) {
+                                WalletCardCategory.entries.forEach { category ->
+                                    val isSelected = selectedCategory == category
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(category.labelRes),
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            )
+                                        },
+                                        trailingIcon = if (isSelected) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        } else null,
+                                        onClick = {
+                                            selectedCategory = category
+                                            showFilterMenu = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    },
                 )
                 VetraScreenRecordingBanner(
                     visible = isScreenRecordingActive,
@@ -242,18 +290,23 @@ fun WalletCardsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(VetraSpacing.CardGap),
             ) {
-                item(key = "wallet_category_chips") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        WalletCardCategory.entries.forEach { category ->
-                            VetraFilterPill(
-                                label = stringResource(category.labelRes),
-                                selected = selectedCategory == category,
-                                onClick = { selectedCategory = category },
+                if (selectedCategory != WalletCardCategory.ALL) {
+                    item(key = "wallet_active_filter_chip") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            InputChip(
+                                selected = true,
+                                onClick = { selectedCategory = WalletCardCategory.ALL },
+                                label = { Text(stringResource(selectedCategory.labelRes)) },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = VetraIcons.Close,
+                                        contentDescription = stringResource(R.string.wallet_clear_filter),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
                             )
                         }
                     }

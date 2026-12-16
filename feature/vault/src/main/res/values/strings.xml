@@ -350,4 +350,22 @@
     <string name="generator_exclude_ambiguous">Exclude Ambiguous (0O1lI)</string>
     <string name="secure_notes_switch_to_list">Switch to list view</string>
     <string name="secure_notes_switch_to_grid">Switch to grid view</string>
+    <string name="wallet_card_expires">Expires</string>
+    <string name="wallet_filter_category">Filter by category</string>
+    <string name="wallet_clear_filter">Clear filter</string>
+    <string name="generator_select_mode">Select generator mode</string>
+    <string name="generator_strength_label">Strength</string>
+    <string name="generator_length_chars">Length: %1$d chars</string>
+    <string name="generator_result_password">Generated Password</string>
+    <string name="generator_result_passphrase">Generated Passphrase</string>
+    <string name="generator_result_pin">Generated PIN</string>
+    <string name="generator_result_symbol">Generated Symbols</string>
+    <string name="generator_result_ssh_key">Generated SSH Key</string>
+    <string name="generator_result_gpg_key">Generated GPG Key</string>
+    <string name="generator_settings_password">Password Generator</string>
+    <string name="generator_settings_passphrase">Passphrase Generator</string>
+    <string name="generator_settings_pin">PIN Generator</string>
+    <string name="generator_settings_symbol">Symbol Password Generator</string>
+    <string name="generator_settings_ssh_key">SSH Key Generator</string>
+    <string name="generator_settings_gpg_key">GPG Key Generator</string>
 </resources>

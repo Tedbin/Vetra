@@ -51,7 +51,7 @@ data class VetraSecurityPreferences(
     val showListQuickCopy: Boolean = true,
     val allowOnlineFaviconFetch: Boolean = false,
     val vaultCardContentMode: String = DEFAULT_CARD_CONTENT_MODE,
-    val authenticatorUnifiedProgressBar: Boolean = false,
+    val authenticatorUnifiedProgressBar: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_VAULT_ID = "default"

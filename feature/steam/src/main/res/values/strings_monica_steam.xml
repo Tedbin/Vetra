@@ -2,11 +2,17 @@
 <resources>
     <string name="steam_topbar_title">Steam</string>
     <string name="steam_search_placeholder">Search Steam accounts…</string>
+    <string name="steam_search_confirmations_placeholder">Search confirmations…</string>
     <string name="steam_search_action">Search Steam accounts</string>
     <string name="steam_search_clear">Clear search</string>
     <string name="steam_search_empty">No Steam accounts match \"%1$s\"</string>
     <string name="steam_accounts_section">Steam Accounts (%1$d)</string>
     <string name="steam_back_to_accounts">Back to accounts</string>
+    <string name="steam_more_actions">More actions</string>
+    <string name="steam_menu_add_account">Add Account</string>
+    <string name="steam_menu_refresh_confirmations">Refresh Confirmations</string>
+    <string name="steam_section_code">Guard Codes</string>
+    <string name="steam_section_confirmations">Confirmations</string>
     <string name="steam_batch_selected_count">%1$d selected</string>
     <string name="steam_batch_select_all">Select all</string>
     <string name="steam_batch_clear">Clear</string>

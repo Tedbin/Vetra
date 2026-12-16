@@ -96,7 +96,7 @@ class VetraPreferencesStore internal constructor(
             vaultCardContentMode = VetraSecurityPreferences.normalizeCardContentMode(
                 prefs.getString(KEY_VAULT_CARD_CONTENT_MODE, VetraSecurityPreferences.DEFAULT_CARD_CONTENT_MODE),
             ),
-            authenticatorUnifiedProgressBar = prefs.getBoolean(KEY_AUTH_UNIFIED_PROGRESS_BAR, false),
+            authenticatorUnifiedProgressBar = prefs.getBoolean(KEY_AUTH_UNIFIED_PROGRESS_BAR, true),
         )
     }
 

@@ -10,7 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -60,7 +59,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -81,14 +79,12 @@ import androidx.compose.ui.unit.sp
 
 private const val PILL_MORPH_MILLIS = 300
 private const val SWIPE_DRAG_THRESHOLD_PX = 40f
-internal val MonicaTopBarShape = RoundedCornerShape(28.dp)
 
 @Composable
 internal fun monicaTitleStyle(title: String, isTopLevel: Boolean): TextStyle = when {
-    !isTopLevel -> MaterialTheme.typography.titleLarge
-    title.length > 18 -> MaterialTheme.typography.bodyLarge
-    title.length > 10 -> MaterialTheme.typography.titleMedium
-    else -> MaterialTheme.typography.headlineLarge
+    !isTopLevel -> MaterialTheme.typography.headlineSmall
+    title.length > 14 -> MaterialTheme.typography.headlineSmall
+    else -> MaterialTheme.typography.headlineMedium
 }
 
 @Composable
@@ -121,9 +117,9 @@ internal fun TopBarOverflowMenu(
 }
 
 /**
- * Monica Pass Expressive TopBar: floating `28.dp` frosted glass card, dynamic title scaling,
- * right-anchored `56.dp` capsule (`Color.Transparent` when collapsed, `surfaceContainerLowest@0.6f`
- * when expanded), horizontal swipe-to-search, and two-stage Back handling.
+ * Monica Expressive TopBar: transparent outer bar with bare bold headline title on the left and a
+ * compact floating `48.dp` `RoundedCornerShape(50)` action pill capsule on the right that morphs
+ * cleanly into a full-width `56.dp` search capsule when expanded.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Suppress("UNUSED_PARAMETER")
@@ -198,196 +194,185 @@ fun VetraSearchableGlassTopBar(
         animationSpec = if (reducedMotion) snap() else tween(200),
         label = "monica_topbar_title_alpha",
     )
-    val isLongTitle = title.length > 10
+
+    val capsuleBorder = BorderStroke(
+        width = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+    )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .then(topBarInsetModifier(consumeStatusBarInsets))
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .heightIn(min = 56.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Surface(
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 68.dp),
-            shape = MonicaTopBarShape,
-            color = monicaFrostedCardColors(),
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            border = monicaFrostedCardBorder(),
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
+                .align(Alignment.CenterStart)
+                .graphicsLayer { alpha = titleAlpha }
+                .padding(end = if (isSearchExpanded) 0.dp else 156.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
+            navigationIcon?.invoke()
+            val titleStyle = monicaTitleStyle(title, isTopLevel = navigationIcon == null)
+            Text(
+                text = title,
+                style = titleStyle,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = if (titleStyle.fontSize < 14.sp) titleStyle.fontSize else 14.sp,
+                    maxFontSize = titleStyle.fontSize,
+                    stepSize = 1.sp,
+                ),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 68.dp)
-                    .padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .graphicsLayer { alpha = titleAlpha }
-                        .padding(start = 12.dp, end = if (isSearchExpanded) 0.dp else 156.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    navigationIcon?.invoke()
-                    val titleStyle = monicaTitleStyle(title, isTopLevel = true)
-                    Text(
-                        text = title,
-                        style = titleStyle,
-                        autoSize = TextAutoSize.StepBased(
-                            minFontSize = if (titleStyle.fontSize < 14.sp) titleStyle.fontSize else 14.sp,
-                            maxFontSize = titleStyle.fontSize,
-                            stepSize = 1.sp,
-                        ),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = if (isLongTitle) 2 else 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .semantics { heading() },
-                    )
-                    if (badgeCount != null && badgeCount > 0) VetraStatusPill(text = badgeCount.toString())
-                }
+                    .weight(1f, fill = false)
+                    .semantics { heading() },
+            )
+        }
 
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    Surface(
-                        modifier = Modifier
-                            .height(56.dp)
-                            .pointerInput(isSearchExpanded, layoutDirection) {
-                                var totalDrag = 0f
-                                detectHorizontalDragGestures(
-                                    onDragStart = { totalDrag = 0f },
-                                    onDragEnd = { totalDrag = 0f },
-                                    onDragCancel = { totalDrag = 0f },
-                                ) { change, dragAmount ->
-                                    totalDrag += dragAmount
-                                    val isRtl = layoutDirection == LayoutDirection.Rtl
-                                    val expand = if (isRtl) totalDrag > SWIPE_DRAG_THRESHOLD_PX else totalDrag < -SWIPE_DRAG_THRESHOLD_PX
-                                    val collapse = if (isRtl) totalDrag < -SWIPE_DRAG_THRESHOLD_PX else totalDrag > SWIPE_DRAG_THRESHOLD_PX
-                                    if (!isSearchExpanded && expand) {
-                                        change.consume()
-                                        latestOnSearchExpandedChange(true)
-                                        totalDrag = 0f
-                                    } else if (isSearchExpanded && collapse) {
-                                        change.consume()
-                                        closeSearch()
-                                        totalDrag = 0f
-                                    }
-                                }
-                            },
-                        shape = RoundedCornerShape(50),
-                        color = if (isSearchExpanded) {
-                            MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.6f)
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Surface(
+                modifier = Modifier
+                    .then(
+                        if (isSearchExpanded) {
+                            Modifier.fillMaxWidth().height(56.dp)
                         } else {
-                            Color.Transparent
+                            Modifier.height(48.dp)
                         },
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp,
-                    ) {
-                        AnimatedContent(
-                            targetState = isSearchExpanded,
-                            contentAlignment = Alignment.CenterEnd,
-                            transitionSpec = {
-                                if (reducedMotion) {
-                                    (fadeIn(snap()) togetherWith fadeOut(snap()))
-                                        .using(SizeTransform(clip = false) { _, _ -> snap() })
-                                } else {
-                                    (fadeIn(tween(PILL_MORPH_MILLIS)) togetherWith fadeOut(tween(PILL_MORPH_MILLIS)))
-                                        .using(SizeTransform(clip = false) { _, _ -> tween(PILL_MORPH_MILLIS, easing = FastOutSlowInEasing) })
+                    )
+                    .pointerInput(isSearchExpanded, layoutDirection) {
+                        var totalDrag = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { totalDrag = 0f },
+                            onDragEnd = { totalDrag = 0f },
+                            onDragCancel = { totalDrag = 0f },
+                        ) { change, dragAmount ->
+                            totalDrag += dragAmount
+                            val isRtl = layoutDirection == LayoutDirection.Rtl
+                            val expand = if (isRtl) totalDrag > SWIPE_DRAG_THRESHOLD_PX else totalDrag < -SWIPE_DRAG_THRESHOLD_PX
+                            val collapse = if (isRtl) totalDrag < -SWIPE_DRAG_THRESHOLD_PX else totalDrag > SWIPE_DRAG_THRESHOLD_PX
+                            if (!isSearchExpanded && expand) {
+                                change.consume()
+                                latestOnSearchExpandedChange(true)
+                                totalDrag = 0f
+                            } else if (isSearchExpanded && collapse) {
+                                change.consume()
+                                closeSearch()
+                                totalDrag = 0f
+                            }
+                        }
+                    },
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = capsuleBorder,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+            ) {
+                AnimatedContent(
+                    targetState = isSearchExpanded,
+                    contentAlignment = Alignment.CenterEnd,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            (fadeIn(snap()) togetherWith fadeOut(snap()))
+                                .using(SizeTransform(clip = false) { _, _ -> snap() })
+                        } else {
+                            (fadeIn(tween(PILL_MORPH_MILLIS)) togetherWith fadeOut(tween(PILL_MORPH_MILLIS)))
+                                .using(SizeTransform(clip = false) { _, _ -> tween(PILL_MORPH_MILLIS, easing = FastOutSlowInEasing) })
+                        }
+                    },
+                    label = "monica_topbar_pill_content",
+                ) { expanded ->
+                    if (expanded) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier.weight(1f).padding(start = 16.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = searchPlaceholder,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                            },
-                            label = "monica_topbar_pill_content",
-                        ) { expanded ->
-                            if (expanded) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
-                                        modifier = Modifier.weight(1f).padding(start = 16.dp),
-                                        contentAlignment = Alignment.CenterStart,
-                                    ) {
-                                        if (searchQuery.isEmpty()) {
-                                            Text(
-                                                text = searchPlaceholder,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        BasicTextField(
-                                            value = resolvedFieldValue,
-                                            enabled = isSearchExpanded,
-                                            onValueChange = { newValue ->
-                                                fieldValueState = newValue
-                                                if (newValue.text != searchQuery) onSearchQueryChange(newValue.text)
-                                            },
-                                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                            keyboardActions = KeyboardActions(
-                                                onDone = { keyboardController?.hide() },
-                                                onSearch = { keyboardController?.hide() },
-                                            ),
-                                            interactionSource = searchInteractionSource,
-                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                                        )
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (searchQuery.isNotEmpty()) {
-                                            IconButton(
-                                                onClick = { onSearchQueryChange("") },
-                                                modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 48.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = VetraIcons.Close,
-                                                    contentDescription = clearSearchContentDescription,
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(VetraIconSize.Action),
-                                                )
-                                            }
-                                        }
-                                        IconButton(
-                                            onClick = { closeSearch() },
-                                            modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 48.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                                contentDescription = clearSearchContentDescription,
-                                                tint = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.size(VetraIconSize.Action),
-                                            )
-                                        }
-                                    }
-                                }
-                                LaunchedEffect(isSearchExpanded) {
-                                    if (isSearchExpanded) {
-                                        runCatching { focusRequester.requestFocus() }
-                                        keyboardController?.show()
-                                    }
-                                }
-                            } else {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
+                                BasicTextField(
+                                    value = resolvedFieldValue,
+                                    enabled = isSearchExpanded,
+                                    onValueChange = { newValue ->
+                                        fieldValueState = newValue
+                                        if (newValue.text != searchQuery) onSearchQueryChange(newValue.text)
+                                    },
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = { keyboardController?.hide() },
+                                        onSearch = { keyboardController?.hide() },
+                                    ),
+                                    interactionSource = searchInteractionSource,
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (searchQuery.isNotEmpty()) {
                                     IconButton(
-                                        onClick = { onSearchExpandedChange(true) },
+                                        onClick = { onSearchQueryChange("") },
                                         modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 48.dp),
                                     ) {
-                                        Icon(VetraIcons.Search, searchContentDescription, Modifier.size(VetraIconSize.Action))
-                                    }
-                                    actions()
-                                    if (overflowMenuContent != null) {
-                                        TopBarOverflowMenu(moreContentDescription, overflowMenuContent)
+                                        Icon(
+                                            imageVector = VetraIcons.Close,
+                                            contentDescription = clearSearchContentDescription,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(VetraIconSize.Action),
+                                        )
                                     }
                                 }
+                                IconButton(
+                                    onClick = { closeSearch() },
+                                    modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = clearSearchContentDescription,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(VetraIconSize.Action),
+                                    )
+                                }
+                            }
+                        }
+                        LaunchedEffect(isSearchExpanded) {
+                            if (isSearchExpanded) {
+                                runCatching { focusRequester.requestFocus() }
+                                keyboardController?.show()
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(
+                                onClick = { onSearchExpandedChange(true) },
+                                modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(VetraIcons.Search, searchContentDescription, Modifier.size(VetraIconSize.Action))
+                            }
+                            actions()
+                            if (overflowMenuContent != null) {
+                                TopBarOverflowMenu(moreContentDescription, overflowMenuContent)
                             }
                         }
                     }

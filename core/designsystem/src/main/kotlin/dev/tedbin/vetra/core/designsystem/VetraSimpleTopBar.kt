@@ -24,7 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** Simple floating frosted-glass Monica Expressive top bar for secondary and non-search pages. */
+/** Transparent Monica Expressive top bar for secondary, Generator, and Settings pages. */
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun VetraSimpleGlassTopBar(
@@ -39,46 +39,30 @@ fun VetraSimpleGlassTopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val isTopLevel = navigationIcon == null
-    Box(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .then(topBarInsetModifier(consumeStatusBarInsets))
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(
+        navigationIcon?.invoke()
+        Text(
+            text = title,
+            style = monicaTitleStyle(title, isTopLevel = isTopLevel),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 68.dp),
-            shape = MonicaTopBarShape,
-            color = monicaFrostedCardColors(),
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            border = monicaFrostedCardBorder(),
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 68.dp)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                navigationIcon?.invoke()
-                Text(
-                    text = title,
-                    style = monicaTitleStyle(title, isTopLevel = isTopLevel),
-                    fontWeight = if (isTopLevel) FontWeight.Bold else FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = if (isTopLevel && title.length > 10) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                actions()
-                if (overflowMenuContent != null) {
-                    TopBarOverflowMenu(moreContentDescription, overflowMenuContent)
-                }
-            }
+                .weight(1f)
+                .semantics { heading() },
+        )
+        actions()
+        if (overflowMenuContent != null) {
+            TopBarOverflowMenu(moreContentDescription, overflowMenuContent)
         }
     }
 }

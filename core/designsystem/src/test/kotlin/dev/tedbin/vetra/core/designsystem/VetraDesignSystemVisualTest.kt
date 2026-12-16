@@ -58,13 +58,16 @@ class VetraDesignSystemVisualTest {
         composeRule.waitForIdle()
 
         val topBar = composeRule.onNodeWithTag("ds_topbar")
+        val progressBar = composeRule.onNodeWithTag("ds_unified_progress")
         val accountGroup = composeRule.onNodeWithTag("ds_account_group")
         val otpGroup = composeRule.onNodeWithTag("ds_otp_group")
 
         topBar.assertNonZeroBounds("topBar(${scenario.id})")
+        progressBar.assertNonZeroBounds("progressBar(${scenario.id})")
         accountGroup.assertNonZeroBounds("accountGroup(${scenario.id})")
         otpGroup.assertNonZeroBounds("otpGroup(${scenario.id})")
-        assertNoOverlap(topBar, accountGroup, "topBar vs accountGroup (${scenario.id})")
+        assertNoOverlap(topBar, progressBar, "topBar vs progressBar (${scenario.id})")
+        assertNoOverlap(progressBar, accountGroup, "progressBar vs accountGroup (${scenario.id})")
         assertNoOverlap(accountGroup, otpGroup, "accountGroup vs otpGroup (${scenario.id})")
 
         composeRule
@@ -106,6 +109,14 @@ private fun DesignSystemBenchmarkSurface() {
                     onClick = dismiss,
                 )
             },
+        )
+        MonicaUnifiedTotpProgressBar(
+            progress = 0.35f,
+            remainingSec = 23,
+            isWarning = false,
+            modifier = Modifier
+                .padding(horizontal = 16.dp)
+                .testTag("ds_unified_progress"),
         )
         Column(
             modifier = Modifier
